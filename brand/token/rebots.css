@@ -1,0 +1,15 @@
+/* Token merek rebots. Nama dan pemakaian: brand/README.md */
+:root {
+  --rebots-karbon: #17123a;
+  --rebots-bulu: #b9a7ff;
+  --rebots-bulu-gelap: #8e78f0;
+  --rebots-bulu-tua: #5b45c9;
+  --rebots-bulu-terang: #d9cfff;
+  --rebots-jagung: #ffd43b;
+  --rebots-kaki: #ff4b6e;
+  --rebots-leher: #5fd6a8;
+  --rebots-kertas: #f6f3ff;
+  --rebots-putih: #ffffff;
+  --rebots-font: "Plus Jakarta Sans", system-ui, sans-serif;
+  --rebots-font-mono: "JetBrains Mono", ui-monospace, monospace;
+}

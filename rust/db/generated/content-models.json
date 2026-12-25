@@ -1,0 +1,375 @@
+[
+  {
+    "table": "messages",
+    "owner": "threadId",
+    "space": {
+      "parent": "threads"
+    },
+    "search": "han-pairs",
+    "fields": [
+      {
+        "column": "blocks",
+        "plainKeys": [
+          "kind",
+          "status",
+          "channelId",
+          "serverId",
+          "artifactId",
+          "peerInline"
+        ],
+        "hidden": false
+      },
+      {
+        "column": "toolHistory",
+        "plainKeys": null,
+        "hidden": true
+      },
+      {
+        "column": "replyQuotes",
+        "plainKeys": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "events",
+    "owner": "threadId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "payload",
+        "plainKeys": [
+          "messageId",
+          "notice",
+          "state",
+          "updatedAt",
+          "streaming"
+        ],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "routine_items",
+    "owner": "routineId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "itemKey",
+        "plainKeys": null,
+        "hidden": true
+      }
+    ]
+  },
+  {
+    "table": "native_calendar_requests",
+    "owner": "userId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "operation",
+        "plainKeys": [],
+        "hidden": false
+      },
+      {
+        "column": "result",
+        "plainKeys": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "meeting_sessions",
+    "owner": "userId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "meetingUrl",
+        "plainKeys": null,
+        "hidden": true
+      },
+      {
+        "column": "transcript",
+        "plainKeys": null,
+        "hidden": true
+      },
+      {
+        "column": "attendees",
+        "plainKeys": null,
+        "hidden": true
+      }
+    ]
+  },
+  {
+    "table": "phone_calls",
+    "owner": "userId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "toNumber",
+        "plainKeys": null,
+        "hidden": true
+      },
+      {
+        "column": "toLabel",
+        "plainKeys": null,
+        "hidden": true
+      },
+      {
+        "column": "goal",
+        "plainKeys": null,
+        "hidden": true
+      },
+      {
+        "column": "outcome",
+        "plainKeys": null,
+        "hidden": true
+      },
+      {
+        "column": "facts",
+        "plainKeys": [],
+        "hidden": true
+      },
+      {
+        "column": "transcript",
+        "plainKeys": [],
+        "hidden": true
+      }
+    ]
+  },
+  {
+    "table": "memory_documents",
+    "owner": "userId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "content",
+        "plainKeys": null,
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "memory_revisions",
+    "owner": "documentId",
+    "space": {
+      "parent": "memory_documents"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "content",
+        "plainKeys": null,
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "member_memory_documents",
+    "owner": "botId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "content",
+        "plainKeys": null,
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "member_memory_revisions",
+    "owner": "documentId",
+    "space": {
+      "parent": "member_memory_documents"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "content",
+        "plainKeys": null,
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "memory_suggestions",
+    "owner": "botId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "content",
+        "plainKeys": null,
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "threads",
+    "owner": "userId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "historyCompactionSummary",
+        "plainKeys": null,
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "tasks",
+    "owner": "threadId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "prompt",
+        "plainKeys": null,
+        "hidden": false
+      },
+      {
+        "column": "routineScript",
+        "plainKeys": null,
+        "hidden": true
+      },
+      {
+        "column": "codeModeActivity",
+        "plainKeys": null,
+        "hidden": true
+      }
+    ]
+  },
+  {
+    "table": "messaging_outbound",
+    "owner": "idempotencyKey",
+    "space": {
+      "scope": "system:messaging_outbound"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "body",
+        "plainKeys": null,
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "page_reader_states",
+    "owner": "userId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "values",
+        "plainKeys": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "external_messages",
+    "owner": "externalConversationId",
+    "space": {
+      "parent": "external_conversations"
+    },
+    "search": null,
+    "fields": [
+      {
+        "column": "content",
+        "plainKeys": null,
+        "hidden": false
+      },
+      {
+        "column": "batchContext",
+        "plainKeys": null,
+        "hidden": false
+      },
+      {
+        "column": "engagementReason",
+        "plainKeys": null,
+        "hidden": false
+      },
+      {
+        "column": "voiceTranscripts",
+        "plainKeys": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "collection_records",
+    "owner": "collectionId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": "prefix",
+    "fields": [
+      {
+        "column": "values",
+        "plainKeys": [],
+        "hidden": false
+      }
+    ]
+  },
+  {
+    "table": "bot_email_messages",
+    "owner": "botId",
+    "space": {
+      "column": "spaceId"
+    },
+    "search": "prefix",
+    "fields": [
+      {
+        "column": "fromAddress",
+        "plainKeys": null,
+        "hidden": false
+      },
+      {
+        "column": "fromName",
+        "plainKeys": null,
+        "hidden": false
+      },
+      {
+        "column": "subject",
+        "plainKeys": null,
+        "hidden": false
+      },
+      {
+        "column": "text",
+        "plainKeys": null,
+        "hidden": false
+      }
+    ]
+  }
+]

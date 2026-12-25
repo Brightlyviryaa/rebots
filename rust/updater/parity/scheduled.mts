@@ -1,7 +1,8 @@
-// Runs one scheduled update now and prints how it went, for `compare.mjs`.
-import { createUpdaterApp } from "../../../infra/updater/src/index.js";
-import { applyStableUpdate } from "../../../infra/updater/src/schedule.js";
-import { resolveUpdaterConfig } from "../../../infra/updater/src/updater-logic.js";
+// Runs one scheduled update now and prints how it went. `compare.mjs` bundles it and says where
+// `updater` is.
+import { createUpdaterApp } from "updater/index.js";
+import { applyStableUpdate } from "updater/schedule.js";
+import { resolveUpdaterConfig } from "updater/updater-logic.js";
 
 const config = resolveUpdaterConfig(process.env);
 const app = createUpdaterApp(config);

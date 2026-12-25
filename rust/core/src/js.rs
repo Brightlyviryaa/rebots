@@ -106,6 +106,45 @@ pub fn trim_end(text: &str) -> &str {
     text.trim_end_matches(is_space)
 }
 
+struct NumbersAsWritten;
+
+impl serde_json::ser::Formatter for NumbersAsWritten {
+    fn write_f64<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        value: f64,
+    ) -> std::io::Result<()> {
+        writer.write_all(number_text(value).as_bytes())
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn write_i64<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        value: i64,
+    ) -> std::io::Result<()> {
+        self.write_f64(writer, value as f64)
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn write_u64<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        value: u64,
+    ) -> std::io::Result<()> {
+        self.write_f64(writer, value as f64)
+    }
+}
+
+/// `JSON.stringify`: `serde_json` keeps the fraction of `1.0` and digits a double cannot hold.
+pub fn json_text(value: &Value) -> String {
+    let mut text = Vec::new();
+    let mut writer = serde_json::Serializer::with_formatter(&mut text, NumbersAsWritten);
+    // A `Value` always serializes, and memory takes every write.
+    let _ = serde::Serialize::serialize(value, &mut writer);
+    String::from_utf8(text).unwrap_or_default()
+}
+
 /// `JSON.parse`. Text cut inside an emoji leaves half of it as an escape, which JavaScript accepts
 /// and Rust strings cannot hold; it becomes the replacement character JavaScript also sends once
 /// such text is written as UTF-8.
@@ -166,6 +205,9 @@ mod tests {
         }
         assert_eq!(number(2.0).to_string(), "2");
         assert_eq!(number(-2.5).to_string(), "-2.5");
+        let value = serde_json::json!({"a": [1.0, 9_007_199_254_740_993_i64, 1e30], "b": "\u{1}é"});
+        let text = "{\"a\":[1,9007199254740992,1e+30],\"b\":\"\\u0001é\"}";
+        assert_eq!(json_text(&value), text);
         assert_eq!(round(-2.5), -2.0);
         assert_eq!(parse_number(" 1e3 "), Some(1_000.0));
         assert_eq!(parse_number("inf"), None);

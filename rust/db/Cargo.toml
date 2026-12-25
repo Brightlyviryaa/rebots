@@ -1,0 +1,37 @@
+[package]
+name = "rakazo-db"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aws-lc-rs.workspace = true
+base64.workspace = true
+bytes.workspace = true
+deadpool = { version = "0.13.1", default-features = false, features = ["managed", "rt_tokio_1"] }
+futures-util.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+percent-encoding.workspace = true
+postgres-types = { version = "0.2.15", features = ["with-serde_json-1"] }
+rakazo-core.workspace = true
+rustix = { workspace = true, features = ["system"] }
+rustls.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-postgres = "0.7.19"
+tokio-postgres-rustls = "0.14.0"
+tokio-util.workspace = true
+# Search tokens have to be the ones Node 24 makes, and that has Unicode 17.
+unicode-normalization = "=0.1.25"
+unicode-properties = "=0.1.4"
+unicode-script = "=0.5.8"
+url.workspace = true
+zeroize = "1"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-std", "test-util"] }

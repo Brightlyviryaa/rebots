@@ -22,6 +22,7 @@ hyper-util.workspace = true
 regress.workspace = true
 rustix.workspace = true
 rustls.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 socket2 = "0.6.7"

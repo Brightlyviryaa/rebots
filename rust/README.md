@@ -6,16 +6,17 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 
 ## Status
 
-| Piece                                         | TypeScript                          | Rust         |
-| --------------------------------------------- | ----------------------------------- | ------------ |
-| Logging, redaction, serving, outgoing HTTP    | `packages/logging`, `packages/core` | `core`       |
-| Web server: files, API proxy, screen proxy    | `apps/web/server`                   | `web`        |
-| Computer supervisor                           | `infra/sandboxes/supervisor`        | `supervisor` |
-| Updater                                       | `infra/updater`                     | `updater`    |
-| Database access, sessions, encryption         | `packages/db`, `packages/auth`      | not started  |
-| API procedures, webhooks, bot API, MCP server | `apps/api`                          | not started  |
-| Jobs and sweeps                               | `apps/worker`                       | not started  |
-| Run engine, tools, computers, providers       | `packages/adapters`                 | not started  |
+| Piece                                         | TypeScript                              | Rust         |
+| --------------------------------------------- | --------------------------------------- | ------------ |
+| Logging, redaction, serving, outgoing HTTP    | `packages/logging`, `packages/core`     | `core`       |
+| Web server: files, API proxy, screen proxy    | `apps/web/server`                       | `web`        |
+| Computer supervisor                           | `infra/sandboxes/supervisor`            | `supervisor` |
+| Updater                                       | `infra/updater`                         | `updater`    |
+| Database connections, scopes, encryption      | `packages/db/src/{database,encryption}` | `db`         |
+| Sessions and sign-in                          | `packages/auth`                         | not started  |
+| API procedures, webhooks, bot API, MCP server | `apps/api`                              | not started  |
+| Jobs and sweeps                               | `apps/worker`                           | not started  |
+| Run engine, tools, computers, providers       | `packages/adapters`                     | not started  |
 
 No deployment uses a Rust piece yet. Compose, Railway and the desktop app still start the
 TypeScript ones.
@@ -75,6 +76,28 @@ run with which environment, the `.env` after each step, and the log.
 Set `MALLOC_MMAP_THRESHOLD_=131072` where it is deployed: the C library otherwise holds on to the
 memory of a command's large output.
 
+## Database
+
+`db` is a library. It connects to Postgres and lends each statement a connection that reaches only
+the rows of its Space and user, or all rows for a stated reason. It also retries conflicts, waits
+out failovers, holds leases, and seals and opens the content columns. `pnpm db:migrate` and
+the Prisma schema stay as they are, and so does the content migration command.
+
+```bash
+cd rust && cargo build -p rakazo-db --example parity && cd .. && npx tsx rust/db/parity/compare.mjs rust/target/debug
+```
+
+This runs both sides on one migrated database, which `DATABASE_URL` and `DATABASE_MIGRATION_URL`
+name. It has to be made for this: the scenarios add rows and remove the key of queued messages. It
+prints every difference in what each side seals, opens, finds, sees and is refused.
+`RAKAZO_TEST_DATABASE_URL` lets `cargo test` run `db/tests/postgres.rs` on such a database too.
+
+`db/generated` holds the encrypted columns and search samples taken from the TypeScript source.
+`packages/db/src/encryption/rust-content-fixtures.test.ts` keeps them up to date the same way.
+
+Search tokens depend on the Unicode version. `db/Cargo.toml` pins the one Node 24 has; change it
+together with Node.
+
 ## Logging
 
 `core/src/logging` writes the lines `packages/logging` writes and redacts them with the same
@@ -100,6 +123,10 @@ All deliberate:
 - The updater refuses a request over 64 KiB, and before it stops it finishes every update, also one
   whose caller waited for the answer and left.
 - A screen authority answer over 256 KiB and a request or response head over 64 KiB are refused.
+- The database password is not looked up in `~/.pgpass`, and a connection string has to start with
+  `postgres://` or `postgresql://`.
+- Statements of a database transaction stop when its time is up. TypeScript lets the running one
+  finish first.
 
 ## Rules
 

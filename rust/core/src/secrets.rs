@@ -45,6 +45,32 @@ fn dev_secret_allowed(env: Env) -> bool {
         || matches!(env("NODE_ENV").as_deref(), Some("development" | "test"))
 }
 
+const DEV_ENCRYPTION_KEY: &str = "dev-encryption-key";
+
+/// The key stored credentials are encrypted with. It is used as written, spaces included.
+pub fn encryption_key(env: Env) -> Result<Secret, String> {
+    let value = env("ENCRYPTION_KEY").unwrap_or_default();
+    match trim(&value) {
+        "" if dev_secret_allowed(env) => Ok(Secret::new(DEV_ENCRYPTION_KEY)),
+        DEV_ENCRYPTION_KEY if dev_secret_allowed(env) => Ok(Secret::new(value)),
+        "" | DEV_ENCRYPTION_KEY => Err("Set BETTER_AUTH_SECRET and ENCRYPTION_KEY to long random strings before starting Rakazo outside local development or tests.".into()),
+        _ => Ok(Secret::new(value)),
+    }
+}
+
+/// Whether new content is encrypted at rest. Existing ciphertext is decrypted either way, so
+/// switching off never strands data. Unset, it is on, except in local development.
+pub fn content_encryption(env: Env) -> Result<bool, String> {
+    let value = env("CONTENT_ENCRYPTION").unwrap_or_default();
+    match trim(&value).to_lowercase().as_str() {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        "" => Ok(env("NODE_ENV").as_deref() != Some("development")
+            && env("RAKAZO_ALLOW_DEV_SECRETS").as_deref() != Some("1")),
+        _ => Err("CONTENT_ENCRYPTION must be \"on\" or \"off\".".into()),
+    }
+}
+
 struct Dedicated {
     name: &'static str,
     /// Credentials it must not be a copy of: a leak at one boundary must not open another.

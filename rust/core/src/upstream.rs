@@ -25,9 +25,9 @@ const MAX_HEAD_BYTES: usize = 64 * 1024;
 
 /// Mozilla's roots, plus the operator's own file when `NODE_EXTRA_CA_CERTS` names one. Also
 /// returns why that file could not be read, for the caller to log.
-pub fn connector(
+pub fn trusted_roots(
     env: &dyn Fn(&str) -> Option<String>,
-) -> Result<(Connector, Option<String>), rustls::Error> {
+) -> (rustls::RootCertStore, Option<String>) {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let mut ignored = None;
@@ -39,6 +39,14 @@ pub fn connector(
             Err(error) => ignored = Some(error.to_string()),
         }
     }
+    (roots, ignored)
+}
+
+/// How connections to other services are made, and why the operator's certificates were ignored.
+pub fn connector(
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<(Connector, Option<String>), rustls::Error> {
+    let (roots, ignored) = trusted_roots(env);
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let tls = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?

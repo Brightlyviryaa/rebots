@@ -53,6 +53,7 @@ for (const [name, entry] of [
     entryPoints: [entry],
     outfile: `${data}/${name}.mjs`,
     bundle: true,
+    alias: { updater: `${FOLDER}/src` },
     platform: "node",
     format: "esm",
     external: ["@axiomhq/*", "@sentry/*"],

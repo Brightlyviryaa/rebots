@@ -243,7 +243,7 @@ fn extra_origins(value: Option<String>, log: &Logger) -> Vec<String> {
 }
 
 /// A setting that is on or off.
-fn flag(env: Env, name: &str, fallback: bool) -> Result<bool, String> {
+pub fn flag(env: Env, name: &str, fallback: bool) -> Result<bool, String> {
     let value = env(name).unwrap_or_default();
     match trim(&value).to_lowercase().as_str() {
         "" => Ok(fallback),

@@ -4,10 +4,16 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use rakazo_core::js::trim;
+use rakazo_contract::value::{Object, Value};
+use rakazo_core::js::{parse_json, trim};
 use serde::Deserialize;
 
+use super::entry::Entry;
+
 pub const ANTHROPIC: &str = "anthropic";
+pub const CLAUDE_CODE: &str = "claude-code";
+/// OpenAI's models on a ChatGPT plan.
+pub const CODEX: &str = "openai-codex";
 pub const COMPATIBLE: &str = "openai-compatible";
 pub const LOCAL: &str = "local";
 pub const OPENROUTER: &str = "openrouter";
@@ -37,6 +43,39 @@ pub struct SignIn {
     pub warn_before_ms: Option<f64>,
 }
 
+/// A read-only request that tells a key the provider refuses from one that works.
+#[derive(Deserialize)]
+pub struct KeyCheck {
+    pub url: String,
+    /// The headers it is sent with; the key goes at the end of the one that is not complete.
+    pub headers: HashMap<String, String>,
+}
+
+/// A model that makes pictures or videos.
+#[derive(Clone, Debug, Deserialize)]
+pub struct MediaModel {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Deserialize)]
+pub struct MediaList {
+    /// What runs where a member chose none.
+    pub default: MediaModel,
+    /// All of them; nothing where the provider has to be asked.
+    pub models: Option<Vec<MediaModel>>,
+}
+
+/// The pictures and videos a connection to a provider makes.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Media {
+    pub images: Option<MediaList>,
+    pub video: Option<MediaList>,
+    /// Chat models that make pictures themselves.
+    pub main_models: Vec<String>,
+}
+
 /// What is known of a provider beyond its models.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +90,33 @@ pub struct Provider {
     #[serde(default)]
     pub preserve_model_order: bool,
     pub sign_in: Option<SignIn>,
+    pub key_check: Option<KeyCheck>,
+    pub media: Option<Media>,
+    /// The model a member is offered first.
+    pub recommended: Option<String>,
+    /// Models it refuses to run for every new account.
+    #[serde(default)]
+    pub unserved: Vec<String>,
+}
+
+/// A program on the server that runs models itself.
+#[derive(Deserialize)]
+pub struct Agent {
+    pub id: String,
+    pub label: String,
+    /// Whether it takes pictures.
+    pub images: bool,
+    /// What a member sees of it, where they can connect it.
+    pub connection: Option<AgentConnection>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentConnection {
+    pub display_name: String,
+    pub hint: String,
+    pub billing: String,
+    pub sign_in_command: String,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +135,8 @@ pub struct DecisionModel {
     ids: Vec<String>,
     /// The setting that holds this server's own key for it.
     pub key_env: Option<String>,
+    /// How pickers show it, where members can choose it.
+    catalog: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -80,47 +148,89 @@ pub struct Changelog {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Facts {
+    agents: Vec<Agent>,
     changelog: Changelog,
     computers: HashMap<String, Computer>,
     decision_models: Vec<DecisionModel>,
+    /// Where a provider lists the models it has now, for a member's key to ask.
+    lists: HashMap<String, String>,
     models: HashMap<String, Provider>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Model {
-    id: String,
-    label: String,
-    #[serde(default)]
-    reasoning: bool,
-    #[serde(default)]
-    thinking_levels: Vec<String>,
-    #[serde(default)]
+/// A model the lists hold.
+pub struct Model {
+    pub entry: Entry,
+    /// Whether agents cannot run it, so that nobody new is offered it.
     hidden: bool,
+    /// What an unlisted model close to it can do, where that differs from the entry.
+    like: Option<Object>,
+    /// Whether only runs judge an unlisted model by it, and pickers do not.
+    in_runs: bool,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Offered {
-    provider: String,
-    provider_name: String,
-    auth: String,
-    #[serde(default)]
-    placeholder: bool,
-    #[serde(default)]
-    routing_fields: Vec<serde_json::Value>,
-    models: Vec<Model>,
+/// The models of one provider.
+pub struct Offered {
+    pub provider: String,
+    pub name: String,
+    pub models: Vec<Model>,
+    /// Whether a key alone connects it.
+    takes_key: bool,
 }
 
 struct Lists {
     facts: Facts,
     offered: Vec<Offered>,
+    /// Where each provider's models are in the list.
+    places: HashMap<String, usize>,
+}
+
+fn read(facts: &Facts, listed: Value) -> Option<Offered> {
+    let Value::Object(listed) = listed else {
+        return None;
+    };
+    let text = |name: &str| listed.get(name)?.as_str().map(str::to_owned);
+    let provider = text("provider")?;
+    let needs_host = |known: &Provider| known.requires_host_configuration;
+    let takes_key = !listed.contains("placeholder")
+        && !listed.contains("routingFields")
+        && matches!(text("auth")?.as_str(), "api-key" | "both")
+        && !facts.models.get(&provider).is_some_and(needs_host);
+    let models = listed.get("models")?.as_array()?.iter().map(|model| {
+        let mut fields: Object = Object::new();
+        for (name, value) in listed.iter().filter(|(name, _)| *name != "models") {
+            fields.insert(name, value.clone());
+        }
+        for (name, value) in model.as_object()?.iter() {
+            if !matches!(name, "hidden" | "like" | "likeInRuns") {
+                fields.insert(name, value.clone());
+            }
+        }
+        Some(Model {
+            entry: Entry::new(fields),
+            hidden: model.at("hidden").is_truthy(),
+            like: model.at("like").as_object().cloned(),
+            in_runs: model.at("likeInRuns").is_truthy(),
+        })
+    });
+    Some(Offered {
+        models: models.collect::<Option<_>>()?,
+        name: text("providerName")?,
+        provider,
+        takes_key,
+    })
 }
 
 static LISTS: LazyLock<Option<Lists>> = LazyLock::new(|| {
+    let facts: Facts = serde_json::from_str(include_str!("../../generated/providers.json")).ok()?;
+    let listed: Vec<Value> = parse_json(include_str!("../../generated/models.json")).ok()?;
+    let offered = listed.into_iter().map(|listed| read(&facts, listed));
+    let offered: Vec<_> = offered.collect::<Option<_>>()?;
+    let places = offered.iter().enumerate();
+    let places = places.map(|(place, of)| (of.provider.clone(), place));
     Some(Lists {
-        facts: serde_json::from_str(include_str!("../../generated/providers.json")).ok()?,
-        offered: serde_json::from_str(include_str!("../../generated/models.json")).ok()?,
+        places: places.collect(),
+        facts,
+        offered,
     })
 });
 
@@ -130,6 +240,13 @@ fn facts() -> Option<&'static Facts> {
 
 pub fn provider(id: &str) -> Option<&'static Provider> {
     facts()?.models.get(id)
+}
+
+/// Every provider that something is known of.
+pub fn providers() -> impl Iterator<Item = (&'static str, &'static Provider)> {
+    let models = facts().map(|facts| facts.models.iter());
+    let models = models.into_iter().flatten();
+    models.map(|(id, known)| (id.as_str(), known))
 }
 
 pub fn computer(kind: &str) -> Option<&'static Computer> {
@@ -145,6 +262,24 @@ pub fn decision_model(provider: &str, id: &str) -> Option<&'static DecisionModel
         model.provider == provider && model.ids.iter().any(|known| known == id)
     };
     facts()?.decision_models.iter().find(is)
+}
+
+/// The models that only decide and that members can choose, as pickers show them.
+pub fn decision_entries() -> impl Iterator<Item = Entry> {
+    let models = facts().into_iter().flat_map(|facts| &facts.decision_models);
+    models.filter_map(|model| match Value::from(model.catalog.clone()?) {
+        Value::Object(fields) => Some(Entry::new(fields)),
+        _ => None,
+    })
+}
+
+pub fn agents() -> &'static [Agent] {
+    facts().map_or(&[], |facts| &facts.agents)
+}
+
+/// Where the provider lists the models it has now.
+pub fn list_url(provider: &str) -> Option<&'static str> {
+    facts()?.lists.get(provider).map(String::as_str)
 }
 
 /// The name a provider goes by now.
@@ -178,22 +313,19 @@ pub fn allowed(setting: &str) -> Option<HashSet<String>> {
 }
 
 impl Offered {
-    /// Whether a key alone connects it.
-    fn takes_key(&self) -> bool {
-        !self.placeholder
-            && self.routing_fields.is_empty()
-            && matches!(self.auth.as_str(), "api-key" | "both")
-            && !provider(&self.provider).is_some_and(|known| known.requires_host_configuration)
-    }
-
     fn named(&self) -> impl Iterator<Item = (&str, &str)> {
         let offered = self.models.iter().filter(|model| !model.hidden);
-        offered.map(|model| (model.id.as_str(), model.label.as_str()))
+        offered.map(|model| (model.entry.id(), model.entry.label()))
     }
 }
 
-fn offered() -> impl Iterator<Item = &'static Offered> {
-    LISTS.iter().flat_map(|lists| &lists.offered)
+pub fn offered() -> &'static [Offered] {
+    LISTS.as_ref().map_or(&[], |lists| &lists.offered)
+}
+
+fn of(provider: &str) -> Option<&'static Offered> {
+    let lists = LISTS.as_ref()?;
+    lists.offered.get(*lists.places.get(provider)?)
 }
 
 /// A provider an administrator can connect for everyone.
@@ -205,10 +337,11 @@ pub struct Shareable {
 }
 
 pub fn shareable_providers() -> impl Iterator<Item = Shareable> {
-    let providers = offered().filter(|of| of.provider == COMPATIBLE || of.takes_key());
+    let providers = offered().iter();
+    let providers = providers.filter(|of| of.provider == COMPATIBLE || of.takes_key);
     let providers = providers.map(|of| Shareable {
         id: &of.provider,
-        name: &of.provider_name,
+        name: &of.name,
         models: (of.provider != COMPATIBLE).then(|| of.named().collect()),
     });
     providers.filter(|of| of.models.as_ref().is_none_or(|models| !models.is_empty()))
@@ -216,13 +349,17 @@ pub fn shareable_providers() -> impl Iterator<Item = Shareable> {
 
 /// Whether an administrator can connect the model for everyone with a key alone.
 pub fn shareable(provider: &str, model: &str) -> bool {
-    let of = offered().find(|of| of.provider == provider);
-    of.is_some_and(|of| of.takes_key() && of.named().any(|(id, _)| id == model))
+    of(provider).is_some_and(|of| of.takes_key && of.named().any(|(id, _)| id == model))
 }
 
 fn model(provider: &str, id: &str) -> Option<&'static Model> {
-    let mut models = offered().filter(|of| of.provider == provider);
-    models.find_map(|of| of.models.iter().find(|model| model.id == id))
+    let mut models = of(provider)?.models.iter();
+    models.find(|model| model.entry.id() == id)
+}
+
+/// The model as the lists have it, whoever may use it.
+pub fn listed(provider: &str, id: &str) -> Option<&'static Entry> {
+    model(provider, id).map(|model| &model.entry)
 }
 
 /// Whether the catalog lists the model, whoever may use it.
@@ -230,10 +367,95 @@ pub fn lists(provider: &str, id: &str) -> bool {
     model(provider, id).is_some()
 }
 
+/// Whether agents cannot run the model, so that nobody new is offered it.
+pub fn is_hidden(provider: &str, id: &str) -> bool {
+    // OpenRouter's `:batch` models only answer its batch service.
+    id.ends_with(":batch")
+        || model(provider, id).is_some_and(|model| model.hidden)
+        || self::provider(provider).is_some_and(|known| known.unserved.iter().any(|no| no == id))
+}
+
 /// How much thinking a listed model can be asked for, where it thinks.
-pub fn thinking_levels(provider: &str, id: &str) -> Option<&'static [String]> {
-    let model = model(provider, id).filter(|model| model.reasoning)?;
-    Some(&model.thinking_levels)
+pub fn thinking_levels(provider: &str, id: &str) -> Option<Vec<&'static str>> {
+    let entry = listed(provider, id).filter(|entry| entry.is("reasoning"))?;
+    entry.levels()
+}
+
+/// What the closest listed model says of one the lists do not hold.
+pub struct Sibling {
+    pub model: &'static Entry,
+    like: &'static Object,
+    /// Whether only a date sets the two apart, so that they can do the same.
+    pub same_family: bool,
+}
+
+impl Sibling {
+    pub fn get(&self, name: &str) -> &'static Value {
+        self.like.get(name).unwrap_or_else(|| self.model.get(name))
+    }
+
+    /// How much thinking it can be asked for once it thinks, unless as much as most.
+    pub fn levels(&self) -> Option<&'static Value> {
+        let own = || {
+            self.model
+                .is("reasoning")
+                .then(|| self.model.get("thinkingLevels"))
+        };
+        self.like.get("thinkingLevels").or_else(own)
+    }
+}
+
+/// The id without the date it was released on.
+fn family(id: &str) -> &str {
+    let Some((base, end)) = id.rsplit_once('-') else {
+        return id;
+    };
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    if end == "latest" || digits(end) && (4..=8).contains(&end.len()) {
+        return base;
+    }
+    // A whole date has dashes of its own.
+    let date = id
+        .len()
+        .checked_sub(10)
+        .and_then(|at| id.split_at_checked(at));
+    if let Some((base, date)) = date
+        && let Some(base) = base.strip_suffix('-')
+        && let [year, month, day] = date.split('-').collect::<Vec<_>>()[..]
+        && [year, month, day].into_iter().all(digits)
+        && (year.len(), month.len()) == (4, 2)
+    {
+        return base;
+    }
+    id
+}
+
+/// The listed model an unlisted one of the provider is judged by.
+pub fn sibling(provider: &str, id: &str, in_runs: bool) -> Option<Sibling> {
+    if !super::entry::is_chat(id) || decision_model(provider, id).is_some() {
+        return None;
+    }
+    let mut closest: Option<(usize, &Model, &Object)> = None;
+    for model in &of(provider)?.models {
+        let Some(like) = model.like.as_ref().filter(|_| in_runs || !model.in_runs) else {
+            continue;
+        };
+        let other = model.entry.id().bytes();
+        let same = id
+            .bytes()
+            .zip(other)
+            .take_while(|(one, other)| one == other);
+        let same = same.count();
+        if closest.is_none_or(|(most, ..)| same > most) {
+            closest = Some((same, model, like));
+        }
+    }
+    let (_, model, like) = closest?;
+    Some(Sibling {
+        same_family: family(id) == family(model.entry.id()),
+        model: &model.entry,
+        like,
+    })
 }
 
 #[cfg(test)]
@@ -249,5 +471,9 @@ mod tests {
         assert_eq!(usable(Some(" null ")), None);
         assert_eq!(stored("azure"), stored("azure-openai-responses"));
         assert_eq!(allowed(" , "), None);
+        assert_eq!(family("a-2025-01-02"), "a");
+        assert_eq!(family("a-20250102"), "a");
+        assert_eq!(family("a-2025-1-02"), "a-2025-1-02");
+        assert_eq!(family("a-b"), "a-b");
     }
 }

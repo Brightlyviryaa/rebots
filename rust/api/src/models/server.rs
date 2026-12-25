@@ -6,7 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::hosts::{
-    address, is_cloud_metadata_host, is_loopback_host, is_non_public_address, normalize,
+    address, is_cloud_metadata_host, is_link_local_address, is_loopback_host,
+    is_non_public_address, normalize,
 };
 use rakazo_core::js::{is_space, trim};
 use url::Url;
@@ -14,23 +15,28 @@ use url::Url;
 use super::catalog::{ANTHROPIC, thinking_levels, usable};
 use super::deployment::Models;
 use super::secret::{SERVER, Stored, THINKING, enabled, field, kind, texts};
+use crate::config::flag;
 
 /// A hosted service the catalog offers by name.
 pub struct Preset {
+    id: &'static str,
     pub name: &'static str,
     pub base_url: &'static str,
 }
 
 const PRESETS: [Preset; 3] = [
     Preset {
+        id: "ollama-cloud",
         name: "Ollama Cloud",
         base_url: "https://ollama.com/v1",
     },
     Preset {
+        id: "concentrate",
         name: "Concentrate AI",
         base_url: "https://api.concentrate.ai/v1",
     },
     Preset {
+        id: "deepinfra",
         name: "DeepInfra",
         base_url: "https://api.deepinfra.com/v1/openai",
     },
@@ -91,26 +97,69 @@ pub fn preset(url: &str) -> Option<&'static Preset> {
 /// What an operator says of the servers members connect.
 #[derive(Clone, Default)]
 pub struct Servers {
-    /// Models that take pictures.
-    pub sees: HashSet<String>,
+    /// Models that take pictures, in the operator's order.
+    pub sees: Vec<String>,
     /// Hosts on the operator's own network.
     private: HashSet<String>,
+    /// Whether runs may ask those.
+    asks_private: bool,
+    /// Whether members may connect any server on the internet.
+    asks_public: bool,
+    /// The hosts of offered services, which they may connect in any case.
+    offered: Vec<String>,
 }
 
 impl Servers {
-    pub fn from_env(env: &dyn Fn(&str) -> Option<String>) -> Self {
+    pub fn from_env(
+        env: &dyn Fn(&str) -> Option<String>,
+        allowed: Option<&HashSet<String>>,
+    ) -> Result<Self, String> {
         let list = |name: &str| -> Vec<String> {
             let list = env(name).unwrap_or_default();
             let names = list.split(',').map(trim).filter(|name| !name.is_empty());
             names.map(str::to_owned).collect()
         };
         let private = list("RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS");
-        Self {
-            sees: list("RAKAZO_OPENAI_COMPATIBLE_VISION_MODELS")
-                .into_iter()
-                .collect(),
-            private: private.iter().map(|host| normalize(host)).collect(),
+        let mut sees: Vec<String> = Vec::new();
+        for id in list("RAKAZO_OPENAI_COMPATIBLE_VISION_MODELS") {
+            if !sees.contains(&id) {
+                sees.push(id);
+            }
         }
+        let offered = PRESETS
+            .iter()
+            .filter(|preset| allowed.is_none_or(|allowed| allowed.contains(preset.id)));
+        let offered = offered.filter_map(|preset| {
+            let url = Url::parse(preset.base_url).ok()?;
+            url.host_str().map(str::to_owned)
+        });
+        Ok(Self {
+            sees,
+            private: private.iter().map(|host| normalize(host)).collect(),
+            asks_private: env("MCP_ALLOW_PRIVATE_ENDPOINT").as_deref() == Some("true"),
+            asks_public: flag(env, "RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC", true)?,
+            offered: offered.collect(),
+        })
+    }
+
+    /// Whether this server may ask one at the address, and send it a secret where it has one.
+    pub fn allows(&self, url: &str, has_secret: bool) -> bool {
+        let url = base_url(url).ok().and_then(|url| Url::parse(&url).ok());
+        let Some((url, host)) = url
+            .as_ref()
+            .and_then(|url| Some((url, url.host_str()?)))
+            .filter(|(_, host)| !is_cloud_metadata_host(host) && !is_link_local_address(host))
+        else {
+            return false;
+        };
+        if self.is_private(host) {
+            return self.asks_private;
+        }
+        let secure = url.scheme() == "https";
+        let known = self.offered.iter().any(|known| known == host);
+        let offered = secure && url.port().is_none() && known;
+        // A secret is never sent in the clear over the internet.
+        (self.asks_public || offered) && (secure || !has_secret)
     }
 
     pub fn is_private(&self, host: &str) -> bool {
@@ -296,7 +345,7 @@ impl Server<'_> {
         if self.speaks_anthropic() {
             let levels = thinking_levels(ANTHROPIC, id);
             return known(&|level| match levels {
-                Some(levels) => levels.iter().any(|known| known == level),
+                Some(ref levels) => levels.contains(&level),
                 None => !matches!(level, "xhigh" | "max"),
             });
         }

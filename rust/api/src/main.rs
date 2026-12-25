@@ -2,6 +2,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rakazo_api::Outside;
 use rakazo_api::config::Settings;
 use rakazo_api::realtime::Signals;
 use rakazo_api::rpc::Services;
@@ -89,6 +90,7 @@ async fn run() -> Result<(), StartError> {
         page_lists: Default::default(),
         client: client.clone(),
         releases: Default::default(),
+        outside: Outside::from_env(&env)?,
     };
     let app = App::new(settings, client, Arc::new(services), tasks.clone())?;
     let app = Arc::new(app);

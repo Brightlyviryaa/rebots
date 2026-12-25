@@ -4,18 +4,18 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::Arc;
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::failure::Failure;
-use rakazo_core::js::{is_space, trim};
+use rakazo_core::js::trim;
 use rakazo_db::query::Queries;
-use regress::Regex;
-use serde::Deserialize;
 
 use super::Choice;
 use super::catalog::{
     self, COMPATIBLE, LOCAL, OPENROUTER, Shareable, canonical, decision_model, provider, usable,
 };
+use super::entry::{Catalog, Local, Offering, label, local_models};
 use super::secret::{KEY, SERVER, field, kind, open, parse};
 use super::server::Servers;
 use crate::rpc::Services;
@@ -39,8 +39,12 @@ pub struct Models {
     pub checker: Option<Checker>,
     /// What an operator says of the servers members connect.
     pub servers: Servers,
+    /// The models this server offers.
+    pub catalog: Arc<Catalog>,
     /// Whether the catalog knows the model that stands in for a script.
     pub knows_scripted: bool,
+    /// Whether Docker says that this server runs in one of its containers.
+    pub in_docker: bool,
 }
 
 #[derive(Clone)]
@@ -56,32 +60,9 @@ const JEV: &str = "jev";
 /// What the shared model's credential is sealed as.
 const RECORD: &str = "deployment-model";
 
-fn given(env: Env, name: &str) -> Option<String> {
+pub fn given(env: Env, name: &str) -> Option<String> {
     let value = trim(&env(name)?).to_owned();
     (!value.is_empty()).then_some(value)
-}
-
-/// The ids of the models an operator serves on their own machine, in their order.
-fn local_models(env: Env) -> Result<Vec<String>, String> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Named {
-        id: String,
-        #[allow(dead_code)]
-        name: Option<String>,
-    }
-    let Some(list) = given(env, "RAKAZO_LOCAL_MODELS") else {
-        return Ok(Vec::new());
-    };
-    let whole = |id: &str| Some(trim(id).to_owned()).filter(|id| !id.is_empty());
-    if !list.starts_with('[') {
-        return Ok(list.split(',').filter_map(whole).collect());
-    }
-    let named: Option<Vec<Named>> = serde_json::from_str(&list).ok();
-    let ids = named.and_then(|named| named.iter().map(|model| whole(&model.id)).collect());
-    ids.ok_or_else(|| {
-        "RAKAZO_LOCAL_MODELS expects a JSON array of models with an id and optional name".into()
-    })
 }
 
 /// Whether Google's libraries would find credentials on this server.
@@ -112,7 +93,7 @@ impl Models {
         let host_credentials = named.as_ref().is_some_and(|model| {
             let credentials = known.and_then(|known| known.host_credentials.as_ref());
             let signed_in = match provider.as_str() {
-                LOCAL => local.contains(model),
+                LOCAL => local.iter().any(|local| local.id == *model),
                 "google-vertex" => signed_in_at_google(env),
                 _ => credentials.is_some_and(|credentials| credentials.resolved_at_request),
             };
@@ -128,15 +109,30 @@ impl Models {
             let router = catalog::provider(OPENROUTER)?.deployment.as_ref()?;
             Some(router.default_model.clone())
         });
+        let scripted = scripted.unwrap_or_default();
+        let allowed = catalog::allowed(&env("RAKAZO_MODEL_PROVIDER_ALLOWLIST").unwrap_or_default());
+        let unlisted =
+            |model: &String| provider == OPENROUTER && !catalog::lists(OPENROUTER, model);
+        let unlisted = named.clone().filter(unlisted);
+        let servers = Servers::from_env(env, allowed.as_ref())?;
+        let knows_scripted = catalog::lists(OPENROUTER, &scripted);
+        let offering = Offering {
+            allowed: allowed.as_ref(),
+            local: &local,
+            servers: &servers,
+            named: unlisted.as_deref(),
+            scripted,
+        };
         let mut models = Self {
-            servers: Servers::from_env(env),
-            knows_scripted: scripted.is_some_and(|model| catalog::lists(OPENROUTER, &model)),
+            catalog: Arc::new(Catalog::from_env(env, &offering)?),
+            servers,
+            knows_scripted,
+            in_docker: env("RAKAZO_LOOPBACK_HOST").as_deref() == Some("host.docker.internal"),
             model: named.clone().unwrap_or_else(usual),
             configured: keyed || host_credentials,
             host_credentials,
-            allowed: catalog::allowed(&env("RAKAZO_MODEL_PROVIDER_ALLOWLIST").unwrap_or_default()),
-            named: named
-                .filter(|model| provider == OPENROUTER && !catalog::lists(OPENROUTER, model)),
+            allowed,
+            named: unlisted,
             provider,
             checker: None,
         };
@@ -145,7 +141,7 @@ impl Models {
     }
 
     /// Settings of its own come first, then a model on the operator's machine, then the default.
-    fn checker(&self, env: Env, local: &[String]) -> Option<Checker> {
+    fn checker(&self, env: Env, local: &[Local]) -> Option<Checker> {
         let provider = given(env, "RAKAZO_AUTO_REVIEW_PROVIDER");
         let model = given(env, "RAKAZO_AUTO_REVIEW_MODEL");
         let kind = provider.as_ref().map(|name| name.to_lowercase());
@@ -168,7 +164,7 @@ impl Models {
             .filter(|_| kind != JEV && kind != SCRIPTED);
         let (provider, model) = match (chosen, local.first()) {
             (Some(chosen), _) => chosen,
-            (None, Some(first)) => (LOCAL.into(), first.clone()),
+            (None, Some(first)) => (LOCAL.into(), first.id.clone()),
             (None, None) => (self.provider.clone(), self.model.clone()),
         };
         if model.is_empty() {
@@ -229,7 +225,7 @@ impl Models {
                 shown.insert("customEndpoint", true);
             }
             let first = named.filter(|_| id == OPENROUTER);
-            let first = first.map(|named| model(named, &label(named)));
+            let first = first.map(|named| model(named, &label(named, named, &[])));
             let listed = models
                 .into_iter()
                 .flatten()
@@ -241,26 +237,6 @@ impl Models {
             Value::from(shown)
         });
         shown.collect()
-    }
-}
-
-/// The name a model goes by that only the operator named.
-fn label(id: &str) -> String {
-    // A trailing "latest" says that the model changes, not that it is the newest.
-    let marker = Regex::with_flags(r"\blatest\b\s*(?:\)\s*)?(?:\([^)]*\)\s*)?$", "i");
-    let Some(marker) = marker.ok().and_then(|marker| marker.find(id)) else {
-        return id.into();
-    };
-    let before = id.get(..marker.start()).unwrap_or_default();
-    let joins = |character: char| is_space(character) || matches!(character, '(' | '/' | '-');
-    let base = trim(before.trim_end_matches(joins));
-    let is_alias = id.to_lowercase();
-    match base {
-        "" => id.into(),
-        base if is_alias.ends_with("-latest") || is_alias.ends_with("/latest") => {
-            format!("{base} (auto-updates)")
-        }
-        base => base.into(),
     }
 }
 

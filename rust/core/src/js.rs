@@ -5,11 +5,18 @@ use std::cmp::Ordering;
 use std::sync::LazyLock;
 
 use icu_collator::options::CollatorOptions;
+use icu_collator::preferences::CollationNumericOrdering;
 use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences};
 use serde_json::{Number, Value};
 
 static COLLATOR: LazyLock<Option<CollatorBorrowed<'static>>> = LazyLock::new(|| {
     Collator::try_new(CollatorPreferences::default(), CollatorOptions::default()).ok()
+});
+
+static COUNTING: LazyLock<Option<CollatorBorrowed<'static>>> = LazyLock::new(|| {
+    let mut preferences = CollatorPreferences::default();
+    preferences.numeric_ordering = Some(CollationNumericOrdering::True);
+    Collator::try_new(preferences, CollatorOptions::default()).ok()
 });
 
 /// Integers up to here are exact in both languages.
@@ -19,6 +26,15 @@ const EXACT: f64 = 9_007_199_254_740_991.0;
 #[must_use]
 pub fn compare(one: &str, two: &str) -> Ordering {
     match &*COLLATOR {
+        Some(collator) => collator.compare(one, two),
+        None => one.cmp(two),
+    }
+}
+
+/// As [`compare`], with the option `numeric`: digits count as the number they write.
+#[must_use]
+pub fn compare_counting(one: &str, two: &str) -> Ordering {
+    match &*COUNTING {
         Some(collator) => collator.compare(one, two),
         None => one.cmp(two),
     }

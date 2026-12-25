@@ -43,6 +43,22 @@ export function withModelCapabilities(
   return { ...withImages, reasoning: settings.reasoning };
 }
 
+/** The models an unlisted one of the provider can be judged by: all on one plain HTTPS address. */
+export function liveModelSiblings(models: Models, provider: string): Model<Api>[] {
+  const siblings =
+    models
+      .getProvider?.(provider)
+      ?.getModels()
+      .filter((model) =>
+        ["openai-completions", "openai-responses", "openai-codex-responses"].includes(model.api),
+      ) ?? [];
+  const urls = new Set(siblings.map((model) => model.baseUrl));
+  if (urls.size !== 1 || !URL.canParse(siblings[0]!.baseUrl)) return [];
+  const url = new URL(siblings[0]!.baseUrl);
+  if (url.protocol !== "https:" || url.username || url.password || /[{}]/.test(url.href)) return [];
+  return siblings;
+}
+
 /**
  * A deterministic fallback shared by listing and execution; never changes provider or host.
  * `sameFamily` is true only for a date/alias variant whose limits came from a matching card.
@@ -53,18 +69,8 @@ export function resolveLiveModelSibling(
   id: string,
 ): { model: Model<Api>; sameFamily: boolean } | undefined {
   if (!isChatModelId(id) || decisionModel(provider, id)) return undefined;
-  const siblings =
-    models
-      .getProvider?.(provider)
-      ?.getModels()
-      .filter((model) =>
-        ["openai-completions", "openai-responses", "openai-codex-responses"].includes(model.api),
-      ) ?? [];
-  const urls = new Set(siblings.map((model) => model.baseUrl));
-  if (urls.size !== 1 || siblings.length === 0) return undefined;
-  const url = new URL(siblings[0]!.baseUrl);
-  if (url.protocol !== "https:" || url.username || url.password || /[{}]/.test(url.href))
-    return undefined;
+  const siblings = liveModelSiblings(models, provider);
+  if (siblings.length === 0) return undefined;
   const prefixLength = (other: string) => {
     let n = 0;
     while (n < id.length && id[n] === other[n]) n++;

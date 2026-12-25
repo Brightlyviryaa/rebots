@@ -26,3 +26,5 @@ mod threads;
 mod time_zones;
 mod updater;
 mod vault;
+
+pub use models::outside::Outside;

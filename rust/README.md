@@ -147,7 +147,12 @@ cd rust && cargo build -p rakazo-api && cd .. && node rust/api/parity/compare.mj
 This runs both APIs on one migrated database, which `DATABASE_URL` and `DATABASE_MIGRATION_URL` name,
 and prints every difference in what they answer, log, signal and store. It adds people and Spaces and
 leaves them, so use a database made for this. Names after the folder run only those domains;
-`outage` runs only when named, because it closes the database to everyone.
+`outage` runs only when named, because it closes the database to everyone, and so does `live-models`,
+because both APIs then reach only the model providers that `api/parity/providers.mjs` stands in for.
+
+Requests to providers go through `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` when they are set, and
+the address is checked first, as in `packages/adapters/src/network`. The deployment's own services
+are reached without a proxy.
 
 ## Logging
 
@@ -192,6 +197,11 @@ All deliberate:
 - A saved value is not announced to the other processes: only a cache of remote values listens, and a
   deployment with one passes these calls on.
 - A stored vault value that is no JSON is logged as such. TypeScript logs its first characters.
+- The API does not start with a value for a local model, `RAKAZO_LIVE_MODEL_CATALOG` or
+  `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC` that means nothing. TypeScript fails when it first needs it.
+- Disconnecting a model account empties the list of models the Rust API keeps, not the one another
+  process keeps. That one lasts until it is due again.
+- Where the bots of a Space are placed is listed by Space, not in the order the database has them.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

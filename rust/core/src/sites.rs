@@ -71,6 +71,11 @@ fn longest(host: &str, names: &HashMap<&'static str, bool>) -> Option<usize> {
     }
 }
 
+/// Whether anyone can register names under this one, such as `com` or `co.uk`.
+pub fn is_public_suffix(host: &str) -> bool {
+    !host.is_empty() && registered(host).is_none()
+}
+
 /// The name someone registered: a public suffix and the label before it. Shared hosts count each
 /// tenant as a site of its own, so trusting one never trusts another.
 fn registered(host: &str) -> Option<&str> {

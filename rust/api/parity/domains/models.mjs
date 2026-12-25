@@ -1,14 +1,14 @@
 import { ago, DAY } from "../world.mjs";
 import { first, stored } from "./vault.mjs";
 
-const json = (value) => JSON.stringify(value);
-const server = (extra) =>
+export const json = (value) => JSON.stringify(value);
+export const server = (extra) =>
   json({ kind: "openai_compatible", baseUrl: "https://models.example.com/v1", ...extra });
-const key = (extra) => json({ kind: "api_key", key: "sk-test", ...extra });
+export const key = (extra) => json({ kind: "api_key", key: "sk-test", ...extra });
 const signedIn = { type: "oauth", access: "a", refresh: "r", expires: 5 };
-const oauth = (extra, credential) =>
+export const oauth = (extra, credential) =>
   json({ kind: "oauth", credential: { ...signedIn, ...credential }, ...extra });
-const cli = (extra) => json({ kind: "cli", ...extra });
+export const cli = (extra) => json({ kind: "cli", ...extra });
 const soon = Date.now() - (Date.now() % DAY) + 2 * DAY;
 
 /** The connections of each person, as `[provider, secret, more]`. */
@@ -176,7 +176,7 @@ const MAIN = {
   leaver: { provider: "openai", modelId: "gpt-6", credentialId: 0 },
 };
 
-async function connect(world, person, [provider, text, more = {}], index) {
+export async function connect(world, person, [provider, text, more = {}], index) {
   const { old, model, thinking, sees = false, label = `C${index}`, connected = 1 } = more;
   const [id, secret] = ["connection", "secret"].map((part) =>
     world.id(`${person}-${part}-${index}`),
@@ -218,7 +218,7 @@ async function connect(world, person, [provider, text, more = {}], index) {
     });
 }
 
-const choice = (world, person, { credentialId, ...row }, extra = {}) =>
+export const choice = (world, person, { credentialId, ...row }, extra = {}) =>
   world.insert(extra.spaceId ? "space_model_role_choices" : "user_model_role_choices", {
     userId: world.id(person),
     role: "main",
@@ -428,14 +428,16 @@ async function policies(world) {
   await tools("shared", shared);
 }
 
-const call = (path, as, input, extra = {}) => ({
+export const call = (path, as, input, extra = {}) => ({
   call: path,
   as,
   name: `${path} ${as} ${json(input) ?? ""}`,
   input,
   ...extra,
 });
-const within = (space) => ({ headers: (world) => ({ "x-rakazo-space-id": world.id(space) }) });
+export const within = (space) => ({
+  headers: (world) => ({ "x-rakazo-space-id": world.id(space) }),
+});
 const connection = (provider, index, person = "leaver") => [
   (world) => ({ provider, credentialId: world.id(`${person}-connection-${index}`) }),
   { name: `${provider} ${person} ${index}` },
@@ -449,7 +451,7 @@ const end = (provider, index, person) => {
   return call("models/disconnect", "leaver", input, { name: `disconnect ${name}` });
 };
 /** What administrators saved for the whole server, until the next step says otherwise. */
-const saved = (values) => async (world) => {
+export const saved = (values) => async (world) => {
   await world.owner.query(`DELETE FROM "deployment_settings"`);
   const { text, ...rest } = values ?? {};
   const sealed = text === undefined ? {} : { ciphertext: stored(text, "deployment-model") };
@@ -474,11 +476,33 @@ export const steps = [
     // The second time nothing has to be opened that may be kept.
     call("models/credentials", as, undefined, { name: `again ${as}`, unorderedLog: true }),
     call("models/backups", as),
+    call("models/list", as, undefined, { unorderedLog: true }),
+    ...["main", "approval", "computer"].flatMap((role) => [
+      call("models/forRole", as, { role }, { unorderedLog: true }),
+      call("models/role", as, { role }, { unorderedLog: true }),
+    ]),
+    call("models/media", as, {}),
   ]),
   call("models/credentials", "backed", undefined, {
     name: "models/credentials in the second Space",
     ...within("backed-second"),
   }),
+  call(
+    "models/role",
+    "backed",
+    { role: "main" },
+    { name: "role there", ...within("backed-second") },
+  ),
+  call(
+    "models/role",
+    "backed",
+    { role: "main", scope: "account" },
+    {
+      name: "role of the account there",
+      ...within("backed-second"),
+    },
+  ),
+  call("models/media", "backed", {}, { name: "media there", ...within("backed-second") }),
   call("models/rename", "keys", (world) => ({
     credentialId: world.id("keys-connection-0"),
     label: "  New \u202e name ",

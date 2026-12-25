@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { start as providers } from "./providers.mjs";
 import { AUTH_SECRET, ENCRYPTION_KEY, UPDATER, World } from "./world.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -27,10 +28,12 @@ const run = randomBytes(3).toString("hex");
 const sides = ["typescript", "rust"];
 /** What the ids of one side's part of the contract start with. */
 const tagOf = (side, index) => `${side[0]}${run}${index}x`;
-// An outage takes most of a minute and everyone else's connections, so it is run by name.
+// An outage takes most of a minute and everyone else's connections, and live models need stand-ins
+// for their providers, so both are run by name.
 const files = readdirSync(new URL("domains/", import.meta.url))
   .map((file) => file.slice(0, -4))
-  .filter((domain) => domain !== "outage");
+  .filter((domain) => !["outage", "live-models"].includes(domain));
+const outside = asked.includes("live-models") ? await providers() : {};
 const ports = { typescript: 3951, rust: 3952 };
 const data = mkdtempSync(join(tmpdir(), "rakazo-api-parity-"));
 const env = {
@@ -54,6 +57,8 @@ const env = {
     .join(", "),
   RAKAZO_UPDATER_URL: `${UPDATER.url}//`,
   RAKAZO_UPDATER_TOKEN: UPDATER.token,
+  RAKAZO_LIVE_MODEL_CATALOG: "off",
+  ...outside,
   ...JSON.parse(PARITY_ENV),
 };
 const logs = { typescript: new Map(), rust: new Map() };
@@ -184,6 +189,7 @@ const LOGGED_ONCE = [
   "http.duration_ms",
   "db.pool.wait_ms",
   "model.read_ms",
+  "model.sign_in.age_ms",
   "model.sign_in.elapsed_ms",
   "outage.ms",
   "outage.failures",
@@ -318,7 +324,7 @@ for (const [index, domain] of (asked.length ? asked : files.sort()).entries()) {
     worlds[side] = new World(tagOf(side, index), owner);
     await worlds[side].seed();
   }
-  const { seed, steps, tables, queries } = await import(`./domains/${domain}.mjs`);
+  const { seed, steps, tables, queries, requests } = await import(`./domains/${domain}.mjs`);
   for (const side of sides) await seed?.(worlds[side]);
   const before = checks;
   heard = 0;
@@ -336,6 +342,10 @@ for (const [index, domain] of (asked.length ? asked : files.sort()).entries()) {
     same(domain, `rows of ${name}`, (side) => rows[side]);
     counted.push(`${rows.rust.length} ${name}`);
   }
+  if (requests)
+    same(domain, "requests to others", (side) =>
+      worlds[side].plain(JSON.stringify(requests(worlds[side]))),
+    );
   counted.push(`${heard} signals`);
   console.log(
     `${domain}: ${steps.length} requests, ${checks - before} checks; ${counted.join(", ")}`,

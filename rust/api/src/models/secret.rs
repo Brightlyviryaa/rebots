@@ -26,11 +26,11 @@ pub const SERVER: &str = "openai_compatible";
 pub const SIGNED_IN: &str = "oauth";
 pub const CLI: &str = "cli";
 
-pub fn kind(stored: &Stored) -> &str {
-    stored
-        .get("kind")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
+pub fn kind(stored: &Stored) -> &'static str {
+    let kind = stored.get("kind").and_then(Value::as_str);
+    let kinds = [KEY, SERVER, SIGNED_IN, CLI];
+    let known = kinds.into_iter().find(|known| kind == Some(known));
+    known.unwrap_or_default()
 }
 
 pub fn field<'a>(stored: &'a Stored, name: &str) -> &'a Value {

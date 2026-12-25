@@ -66,9 +66,19 @@ pub const SECRET: &str = r#""id", "ciphertext", "modelDisplay"::text, "createdAt
 pub struct Secret {
     pub id: String,
     pub created: Timestamp,
-    sealed: String,
+    pub sealed: String,
     /// What is shown of it, as it was last kept.
     display: Option<String>,
+}
+
+/// One of the member's secrets that no Space holds.
+pub async fn secret(call: &Call, id: &str) -> Result<Option<Secret>, Error> {
+    let sql = format!(
+        r#"SELECT {SECRET} FROM "secrets" WHERE "id" = $1 AND "userId" = $2 AND "spaceId" IS NULL"#
+    );
+    let params: [&dyn Param; 2] = [&id, &call.actor.user_id];
+    let row = call.db.first(&sql, &params).await?;
+    row.as_ref().map(Secret::read).transpose()
 }
 
 impl Secret {
@@ -98,6 +108,13 @@ impl Secret {
         }
     }
 
+    /// What is in it, or nothing when it cannot be read.
+    pub async fn stored(&self, call: &Call, purpose: &'static str) -> Option<Stored> {
+        let services = &call.services;
+        let plain = open(services, &self.sealed, &self.id, purpose).await.ok()?;
+        parse(&services.contract, &plain).ok()
+    }
+
     /// What is shown of the connection. One that is opened for it keeps the answer for the next
     /// time, and one that cannot be read shows nothing. Never decides what a run may use.
     pub async fn details(
@@ -108,13 +125,10 @@ impl Secret {
         if let Some(kept) = self.kept(call) {
             return Ok(Some(kept));
         }
+        let Some(stored) = self.stored(call, purpose).await else {
+            return Ok(None);
+        };
         let services = &call.services;
-        let Ok(plain) = open(services, &self.sealed, &self.id, purpose).await else {
-            return Ok(None);
-        };
-        let Ok(stored) = parse(&services.contract, &plain) else {
-            return Ok(None);
-        };
         let Some(shown) = shown(&services.contract, &stored, &self.sealed)? else {
             return Ok(Some(stored));
         };

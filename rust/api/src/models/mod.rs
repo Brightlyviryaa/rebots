@@ -2,12 +2,21 @@
 //! `packages/db/src/models/model-roles.ts`, `model-credentials.ts` beside it, and the selecting half
 //! of `packages/adapters/src/models/{model-roles,model-selection}.ts`.
 
+pub mod access;
 pub mod catalog;
 pub mod deployment;
 pub mod disconnect;
 pub mod display;
+pub mod entry;
 pub mod listing;
+pub mod live;
+pub mod media;
+pub mod offer;
+pub mod outside;
+pub mod reads;
+pub mod refresh;
 pub mod review;
+pub mod roles;
 pub mod secret;
 pub mod server;
 
@@ -24,9 +33,11 @@ use crate::rpc::Call;
 use crate::rpc::error::Error;
 use crate::spaces::overrides::{Holder, Setting};
 use catalog::{COMPATIBLE, stored, usable};
-use secret::{SERVER, Stored, THINKING, enabled, kind, open, parse};
+use reads::Reads;
+use secret::{SERVER, Stored, THINKING, enabled, kind};
 
 /// A model picked for a purpose.
+#[derive(Clone)]
 pub struct Choice {
     pub provider: String,
     pub model: String,
@@ -58,11 +69,15 @@ pub struct Role {
 }
 
 /// A member's connection to a provider.
+#[derive(Clone)]
 pub struct Connection {
     pub id: String,
-    secret_id: String,
+    pub provider: String,
+    pub secret_id: String,
     /// The model it was last saved with.
-    default_model: Option<String>,
+    pub default_model: Option<String>,
+    /// Whether that model takes pictures, for connections from before models said so themselves.
+    pub sees: bool,
 }
 
 /// The main model a member chose.
@@ -91,17 +106,28 @@ pub async fn role(
     purpose: &str,
     asked: Option<Holder>,
 ) -> Result<Role, Error> {
-    let (table, own) = match Holder::in_use(db, actor, Setting::Models, asked).await? {
-        Holder::Account => ("user_model_role_choices", ""),
-        Holder::Space => ("space_model_role_choices", r#"AND "spaceId" = $1"#),
-    };
+    let holder = Holder::in_use(db, actor, Setting::Models, asked).await?;
+    role_in(db, actor, purpose, holder, true).await
+}
+
+/// The models picked for a purpose in one copy of the settings, or only those in use here.
+async fn role_in(
+    db: &impl Queries,
+    actor: &Actor,
+    purpose: &str,
+    holder: Holder,
+    in_use: bool,
+) -> Result<Role, Error> {
+    let (table, own) = rows_of(holder);
+    // Both ids are always named, so that every form of the statement takes the same.
     let sql = format!(
         r#"SELECT "position", "provider", "modelId", "credentialId", "creditOfferingId",
             "thinkingLevel" FROM "{table}"
-        WHERE "userId" = $2 {own} AND "role" = $3 AND ("credentialId" IS NULL OR {OWN_ALLOWED})
+        WHERE "userId" = $2 AND {own} AND "role" = $3
+            AND (NOT $4 OR "credentialId" IS NULL OR {OWN_ALLOWED})
         ORDER BY "position""#
     );
-    let params: [&dyn Param; 3] = [&actor.space_id, &actor.user_id, &purpose];
+    let params: [&dyn Param; 4] = [&actor.space_id, &actor.user_id, &purpose, &in_use];
     let mut role = Role::default();
     let given = |id: Option<String>| id.filter(|id| !id.is_empty());
     for row in db.rows(&sql, &params).await? {
@@ -121,8 +147,17 @@ pub async fn role(
     Ok(role)
 }
 
+/// The table of one copy of the settings, and which of its rows are the Space `$1`'s.
+fn rows_of(holder: Holder) -> (&'static str, &'static str) {
+    match holder {
+        Holder::Account => ("user_model_role_choices", "$1::text IS NOT NULL"),
+        Holder::Space => ("space_model_role_choices", r#""spaceId" = $1"#),
+    }
+}
+
 const CONNECTION: &str = r#"SELECT credential."id", credential."secretId", preference."modelId",
-        preference."updatedAt", credential."updatedAt", credential."createdAt"
+        preference."updatedAt", credential."updatedAt", credential."createdAt",
+        credential."provider", credential."supportsImages"
     FROM "user_model_credentials" AS credential LEFT JOIN "user_model_preferences" AS preference
         ON preference."credentialId" = credential."id" AND preference."userId" = $2
     WHERE credential."userId" = $2 AND "#;
@@ -145,6 +180,8 @@ impl Listed {
                 id: row.try_get(0)?,
                 secret_id: row.try_get(1)?,
                 default_model: usable(model.as_deref()).map(str::to_owned),
+                provider: row.try_get(6)?,
+                sees: row.try_get(7)?,
             },
             preference: saved.map(|saved| (model, saved)),
             updated: row.try_get(4)?,
@@ -160,6 +197,8 @@ pub struct Connections<'a, Q> {
     actor: &'a Actor,
     /// What is already known of what is in them, by the secret's id.
     details: Option<&'a HashMap<String, Stored>>,
+    /// Opens each secret once for everything the request asks.
+    reads: Option<&'a Reads<'a>>,
 }
 
 impl<'a, Q> Connections<'a, Q> {
@@ -169,6 +208,15 @@ impl<'a, Q> Connections<'a, Q> {
             db,
             actor: &call.actor,
             details: None,
+            reads: None,
+        }
+    }
+
+    /// Opens no secret again that the request already read.
+    pub fn sharing(reads: &'a Reads<'a>, db: &'a Q) -> Self {
+        Self {
+            reads: Some(reads),
+            ..Self::new(reads.call, db)
         }
     }
 
@@ -198,6 +246,14 @@ impl<Q: Queries> Connections<'_, Q> {
         let row = self.db.first(&sql, &params).await?;
         let listed = row.as_ref().map(Listed::read).transpose()?;
         Ok(listed.map(|listed| listed.connection))
+    }
+
+    /// All a member may use in the Space.
+    async fn all(&self) -> Result<Vec<Listed>, Error> {
+        let sql = format!("{CONNECTION}{OWN_ALLOWED}");
+        let Actor { space_id, user_id } = self.actor;
+        let rows = self.db.rows(&sql, &[space_id, user_id]).await?;
+        rows.iter().map(Listed::read).collect()
     }
 
     async fn of_provider(&self, provider: &str) -> Result<Vec<Listed>, Error> {
@@ -271,17 +327,10 @@ impl<Q: Queries> Connections<'_, Q> {
         if let Some(details) = self.details {
             return details.get(id).map_or(none, |stored| Ok(of(stored)));
         }
-        let sql = r#"SELECT "ciphertext" FROM "secrets"
-            WHERE "id" = $1 AND "userId" = $2 AND "spaceId" IS NULL"#;
-        let params: [&dyn Param; 2] = [id, &self.actor.user_id];
-        let Some(row) = self.db.first(sql, &params).await? else {
-            return none;
+        let stored = match self.reads {
+            Some(reads) => reads.stored(id).await?,
+            None => Reads::new(self.call).stored(id).await?,
         };
-        let services = &self.call.services;
-        let Ok(plain) = open(services, row.try_get(0)?, id, "selection").await else {
-            return none;
-        };
-        let stored = parse(&services.contract, &plain);
         stored.map_or(none, |stored| Ok(of(&stored)))
     }
 

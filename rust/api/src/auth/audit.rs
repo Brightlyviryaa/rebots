@@ -17,7 +17,7 @@ use serde_json::Map;
 use super::audited::PROCEDURES;
 use super::session::Actor;
 use crate::organizations::{GUEST, owned_by};
-use crate::rpc::error as rpc;
+use crate::rpc::{Services, error as rpc};
 
 type Metadata = Map<String, serde_json::Value>;
 
@@ -138,29 +138,8 @@ pub fn procedure_event(path: &str, input: &Value, output: &Value) -> Option<Even
 /// audit log of the organization it happened in. A failed write is logged and nothing more,
 /// because the change it records is already made.
 pub async fn record(db: &Database, log: &Logger, actor: &Actor, caller: &Caller, event: &Event) {
-    let agent = caller.user_agent.as_deref();
-    let agent = agent.filter(|agent| !agent.is_empty());
-    let row = Row {
-        actor,
-        ip: caller.ip.to_string(),
-        user_agent: agent.map(|agent| prefix(agent, 512).to_owned()),
-        event,
-        metadata: stored(&event.metadata),
-    };
-    let mut fields = vec![
-        ("security.event.type", event.name.into()),
-        ("user.id", actor.user_id.as_str().into()),
-        ("space.id", actor.space_id.as_str().into()),
-        ("client.ip", row.ip.as_str().into()),
-    ];
-    if let Some(agent) = &row.user_agent {
-        fields.push(("user_agent.original", agent.as_str().into()));
-    }
-    fields.push(("security.event.metadata", row.metadata.clone().into()));
-    log.emit(Level::Info, "security.event", None, &fields);
-    if let Err(failure) = row.append_event(db).await {
-        log.error("security.event.write_failed", &failure, &[]);
-    }
+    let row = Row::new(actor, caller, event);
+    row.log(db, log, Level::Info).await;
     // A change to the whole deployment belongs to no organization.
     if event.name == "deployment.settings.changed" {
         return;
@@ -178,6 +157,21 @@ pub async fn record(db: &Database, log: &Logger, actor: &Actor, caller: &Caller,
         ];
         log.error("audit.event.write_failed", &failure, &fields);
     }
+}
+
+/// Records that this server did not connect to an address on its own network, as someone may be
+/// looking for what is there. It is no change, so no organization's audit log has it.
+pub async fn egress_refused(services: &Services, actor: &Actor, caller: &Caller, why: &Failure) {
+    let host = why.code.as_deref().unwrap_or_default();
+    let mut metadata = Metadata::new();
+    metadata.insert("host".into(), prefix(host, 253).into());
+    metadata.insert("reason".into(), why.message.as_str().into());
+    let event = Event {
+        name: "egress.refused",
+        metadata,
+    };
+    let row = Row::new(actor, caller, &event);
+    row.log(&services.db, &services.log, Level::Warn).await;
 }
 
 struct Row<'a> {
@@ -217,7 +211,37 @@ fn landing(space: String, own: Option<String>, outsider: bool, account_item: boo
     }
 }
 
-impl Row<'_> {
+impl<'a> Row<'a> {
+    fn new(actor: &'a Actor, caller: &Caller, event: &'a Event) -> Self {
+        let agent = caller.user_agent.as_deref();
+        let agent = agent.filter(|agent| !agent.is_empty());
+        Self {
+            actor,
+            ip: caller.ip.to_string(),
+            user_agent: agent.map(|agent| prefix(agent, 512).to_owned()),
+            event,
+            metadata: stored(&event.metadata),
+        }
+    }
+
+    /// A line in the log, and a row that is only ever added.
+    async fn log(&self, db: &Database, log: &Logger, level: Level) {
+        let mut fields = vec![
+            ("security.event.type", self.event.name.into()),
+            ("user.id", self.actor.user_id.as_str().into()),
+            ("space.id", self.actor.space_id.as_str().into()),
+            ("client.ip", self.ip.as_str().into()),
+        ];
+        if let Some(agent) = &self.user_agent {
+            fields.push(("user_agent.original", agent.as_str().into()));
+        }
+        fields.push(("security.event.metadata", self.metadata.clone().into()));
+        log.emit(level, "security.event", None, &fields);
+        if let Err(failure) = self.append_event(db).await {
+            log.error("security.event.write_failed", &failure, &[]);
+        }
+    }
+
     async fn append_event(&self, db: &Database) -> Result<(), Failure> {
         let id = row_id::create()?;
         let metadata = serde_json::Value::from(self.metadata.clone());

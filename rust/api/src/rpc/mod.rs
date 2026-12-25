@@ -24,6 +24,7 @@ use rakazo_db::query::Scoped;
 use crate::auth::audit::{self, Caller, Change, procedure_event};
 use crate::auth::session::{Actor, Member};
 use crate::config::Site;
+use crate::models::outside::Outside;
 use crate::pages::lists::PageLists;
 use crate::realtime::Signals;
 use crate::releases::Releases;
@@ -57,6 +58,8 @@ pub struct Services {
     /// Asks other services.
     pub client: HttpClient,
     pub releases: Releases,
+    /// Asks model providers for members.
+    pub outside: Outside,
 }
 
 /// One procedure call of a signed-in member.
@@ -120,13 +123,20 @@ const MEETING: &str = "bots/get";
 /// Procedures that answer what this server offers the person. The TypeScript API still knows it
 /// where members pay, or where a provider of meetings or of purchases is on.
 const OFFERS: [&str; 3] = ["me", "preferences/adoptTimezone", "preferences/update"];
-/// Looks for a model that can check actions, or that this server offers everyone, which the
-/// TypeScript API still does where members pay.
-const REVIEW: [&str; 2] = ["autoReview/", "models/deployment/"];
+/// Parts of the contract about which model runs for whom, which the TypeScript API still knows
+/// where members pay for models.
+const SOLD: [&str; 2] = ["autoReview/", "models/"];
+/// Of those, what is the same wherever members pay.
+const NOT_SOLD: [&str; 4] = [
+    "models/backups",
+    "models/credentials",
+    "models/disconnectPreview",
+    "models/rename",
+];
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 11] = [
+const SEALED: [&str; 17] = [
     "bots/ensureWebhookSecret",
     "bots/revealWebhookSecret",
     "bots/rotateWebhookSecret",
@@ -134,6 +144,12 @@ const SEALED: [&str; 11] = [
     "models/credentials",
     "models/deployment/get",
     "models/disconnect",
+    "models/forRole",
+    "models/list",
+    "models/replaceFallback",
+    "models/role",
+    "models/setBackups",
+    "models/setRole",
     "pages/get",
     "pages/setVisibility",
     "preferences/adoptTimezone",
@@ -206,11 +222,15 @@ impl Rpc {
             let part = SEALED_PARTS.iter().any(|part| path.starts_with(part));
             part || SEALED.contains(&path)
         };
+        let sold = || {
+            let part = SOLD.iter().any(|part| path.starts_with(part));
+            part && !NOT_SOLD.contains(&path)
+        };
         let sells = site.billing || site.sells_models;
         let offers = OFFERS.contains(&path) && (sells || site.meetings || site.payment_wallet);
         let elsewhere = site.billing && billed()
             || offers
-            || sells && REVIEW.iter().any(|part| path.starts_with(part))
+            || sells && sold()
             || site.analytics && TRACKED.iter().any(|part| path.starts_with(part))
             || site.sends_email && EMAILED.contains(&path)
             || site.apns && PUSHED.contains(&path)

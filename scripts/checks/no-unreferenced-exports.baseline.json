@@ -152,7 +152,6 @@
   "apps/mobile/lib/voice/voice.ts:PlaybackSpeaker",
   "apps/mobile/lib/voice/voice.ts:SpeechQueueItem",
   "apps/mobile/lib/voice/voice.ts:VoicePlaybackStatus",
-  "apps/web/server/api-proxy.ts:API_ROUTES",
   "apps/web/server/instance-theme.ts:INSTANCE_THEME_PATH",
   "apps/web/server/instance-theme.ts:InstanceTheme",
   "apps/web/server/preview-middleware.ts:socketErrorCode",

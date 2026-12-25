@@ -1,0 +1,16 @@
+{
+  "prefixes": [
+    "/.well-known/apple-app-site-association",
+    "/.well-known/assetlinks.json",
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/oauth-protected-resource",
+    "/api",
+    "/rpc"
+  ],
+  "sockets": [
+    "/api/devices/browser-egress",
+    "/api/devices/browser-egress/join",
+    "/api/devices/connect",
+    "/api/voice/live"
+  ]
+}

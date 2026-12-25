@@ -11,12 +11,12 @@ mod organizations;
 mod pins;
 mod scratchpad;
 mod site;
+mod spaces;
 mod spending_limit;
 mod usage;
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
-use rakazo_core::js::trim;
 use rakazo_db::Row;
 use rakazo_db::query::Queries;
 use rakazo_db::value::Timestamp;
@@ -24,6 +24,7 @@ use rakazo_db::value::Timestamp;
 use crate::auth::session::Actor;
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler};
+use crate::spaces::is_owner;
 
 const ICON_COLORS: [&str; 10] = [
     "blue", "indigo", "purple", "pink", "red", "orange", "yellow", "green", "teal", "gray",
@@ -42,6 +43,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(pins::PROCEDURES)
         .chain(scratchpad::PROCEDURES)
         .chain(site::PROCEDURES)
+        .chain(spaces::PROCEDURES)
         .chain(spending_limit::PROCEDURES)
         .chain(usage::PROCEDURES)
 }
@@ -58,15 +60,12 @@ async fn member(call: &Call) -> Result<(), Error> {
 
 /// Whether the member owns the Space.
 pub async fn space_owner(call: &Call) -> Result<bool, Error> {
-    owns_space(&call.db, &call.actor).await
+    is_owner(&call.db, &call.actor.space_id, &call.actor.user_id).await
 }
 
-pub async fn owns_space(db: &impl Queries, actor: &Actor) -> Result<bool, Error> {
-    let Actor { user_id, space_id } = actor;
-    let sql = r#"SELECT "role" FROM "space_members" WHERE "spaceId" = $1 AND "userId" = $2"#;
-    let row = db.first(sql, &[space_id, user_id]).await?;
-    let role: Option<String> = row.map(|row| row.try_get(0)).transpose()?;
-    Ok(role.is_some_and(|roles| roles.split(',').any(|role| trim(role) == "owner")))
+/// Text the contract says the input has.
+fn given<'a>(input: &'a Value, name: &str) -> &'a str {
+    input.at(name).as_str().unwrap_or_default()
 }
 
 /// A colour this release still knows.

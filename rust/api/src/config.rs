@@ -39,6 +39,15 @@ pub struct Site {
     pub billing: bool,
 }
 
+impl Site {
+    /// The address of a page of the web app.
+    pub fn page(&self, path: &str) -> String {
+        let mut url = self.web_origin.clone();
+        url.set_path(path);
+        url.into()
+    }
+}
+
 pub struct Settings {
     /// Where the TypeScript API answers what is not ported.
     pub upstream: Target,

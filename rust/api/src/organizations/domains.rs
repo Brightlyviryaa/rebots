@@ -1,7 +1,10 @@
 //! The email domains new members may come from. Mirrors
 //! `packages/core/src/account/organization-domains.ts`.
 
+use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::js::trim;
+
+use crate::rpc::error::Error;
 
 /// How many domains one organization lists.
 pub const MAX: usize = 20;
@@ -37,6 +40,20 @@ pub fn allow(domains: &[String], email: &str) -> bool {
         Some((name, domain)) => !name.is_empty() && domains.iter().any(|allowed| allowed == domain),
         None => false,
     }
+}
+
+fn not_allowed(message: &str) -> Error {
+    let refused = ClientError::new(Kind::Forbidden, message);
+    refused.with_code("EMAIL_DOMAIN_NOT_ALLOWED").into()
+}
+
+/// Only the organization's managers learn that it limits its domains.
+pub fn not_invitable() -> Error {
+    not_allowed("Only email addresses on this organization's allowed domains can be invited")
+}
+
+pub fn not_joinable() -> Error {
+    not_allowed("Your email domain is not allowed to join this organization")
 }
 
 #[cfg(test)]

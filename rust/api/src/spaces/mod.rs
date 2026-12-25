@@ -1,6 +1,11 @@
 //! Making Spaces and finding a person's own. Mirrors the creating half of
 //! `packages/db/src/spaces/spaces.ts` and of `account/bootstrap-user.ts`.
 
+pub mod enrollment;
+pub mod invites;
+pub mod members;
+pub mod overrides;
+
 use std::sync::Arc;
 
 use rakazo_core::client_error::{ClientError, Kind};
@@ -11,21 +16,35 @@ use rakazo_db::Database;
 use rakazo_db::content::crypto::DataKey;
 use rakazo_db::content::models::MEMORY_DOCUMENT;
 use rakazo_db::content::{Content, RowRef, Write};
-use rakazo_db::query::{Options, Queries, Transaction};
+use rakazo_db::query::{Isolation, Options, Queries, Scoped, Transaction, retry_conflicts};
 use rakazo_db::row_id;
 use rakazo_db::value::{Name, Param, Timestamp};
 use uuid::Uuid;
 
+use crate::accounts;
 use crate::auth::session::Actor;
 use crate::memory::INDEX;
-use crate::organizations::{GUEST, owned_by};
+use crate::organizations::{GUEST, Role, lock, owned_by, role};
+use crate::rpc::Call;
 use crate::rpc::error::Error;
+
+/// What the memory of a Space starts with.
+pub const NEW_MEMORY: &str = "# Space memory\n\n";
 
 /// How many Spaces one person has in an organization.
 pub const MAX_PER_MEMBER: usize = 32;
 
 pub fn limit_reached() -> Error {
     ClientError::new(Kind::BadRequest, "Space limit reached").into()
+}
+
+pub fn not_found() -> Error {
+    ClientError::new(Kind::NotFound, "Space not found").into()
+}
+
+pub fn paused() -> Error {
+    let refused = ClientError::new(Kind::Forbidden, "This space is paused");
+    refused.with_code("SPACE_PAUSED").into()
 }
 
 pub fn being_deleted() -> Error {
@@ -171,4 +190,120 @@ impl New<'_> {
         tx.execute(sql, &[&row_id::create()?, id, user_id]).await?;
         Ok(())
     }
+}
+
+/// What the caller sees in another of their Spaces. Membership is checked first, so a Space id
+/// from outside never opens its rows by itself.
+pub async fn enter(call: &Call, space_id: &str) -> Result<Scoped, Error> {
+    let user_id = &call.actor.user_id;
+    let sql = r#"SELECT (SELECT "pausedAt" IS NOT NULL FROM "spaces" WHERE "id" = $1)
+        FROM "space_members" WHERE "spaceId" = $1 AND "userId" = $2"#;
+    let row = call.db.first(sql, &[&space_id, user_id]).await?;
+    match row.ok_or_else(not_found)?.try_get(0)? {
+        Some(true) => Err(paused()),
+        _ => Ok(call.services.db.tenant(space_id, user_id)),
+    }
+}
+
+/// Makes a Space for a member and answers its id. From one that somebody shared, the new Space
+/// goes in the person's own organization.
+pub async fn create(call: &Call, name: &str) -> Result<String, Error> {
+    let db = &call.services.db;
+    let user_id = &call.actor.user_id;
+    let system = db.system("create a Space for its member");
+    let id = Uuid::new_v4().to_string();
+    retry_conflicts(|| async {
+        let tx = system.begin(creating(db)).await?;
+        let organization = home_organization(&tx, &call.actor).await?;
+        lock(&tx, &format!("organization-spaces:{organization}")).await?;
+        // Held by everything that adds the person to a Space, which then counts anew.
+        let sql =
+            r#"SELECT "role" FROM "member" WHERE "organizationId" = $1 AND "userId" = $2 FOR UPDATE"#;
+        let member = tx.first(sql, &[&organization, user_id]).await?;
+        let stored: Option<String> = member.map(|row| row.try_get(0)).transpose()?;
+        if stored.is_none_or(|stored| stored == GUEST) {
+            let message = "Only full organization members can create a space";
+            return Err(ClientError::new(Kind::Forbidden, message).into());
+        }
+        accounts::lock_setup(&tx, user_id).await?;
+        let sql = r#"SELECT 1 FROM "spaces"
+            WHERE "organizationId" = $1 AND "isDefault" AND "deletingAt" IS NOT NULL LIMIT 1"#;
+        if tx.first(sql, &[&organization]).await?.is_some() {
+            return Err(being_deleted());
+        }
+        if places(&tx, &organization, user_id).await? >= MAX_PER_MEMBER {
+            return Err(limit_reached());
+        }
+        let space = New {
+            id: &id,
+            organization_id: &organization,
+            user_id,
+            name,
+            default: false,
+            memory: NEW_MEMORY,
+        };
+        space.create(db, &tx).await?;
+        tx.commit().await?;
+        Ok(())
+    })
+    .await?;
+    Ok(id)
+}
+
+/// How many Spaces of an organization a person belongs to.
+async fn places(tx: &Transaction, organization: &str, user_id: &str) -> Result<usize, Error> {
+    let sql = r#"SELECT 1 FROM "space_members" WHERE "organizationId" = $1 AND "userId" = $2"#;
+    Ok(tx.rows(sql, &[&organization, &user_id]).await?.len())
+}
+
+/// Names a Space anew, for its owner and from another Space of the same organization.
+pub async fn rename(call: &Call, db: &Scoped, space_id: &str, name: &str) -> Result<(), Error> {
+    let user_id = &call.actor.user_id;
+    let options = Options {
+        isolation: Isolation::Serializable,
+        ..Options::default()
+    };
+    retry_conflicts(|| async {
+        let tx = db.begin(options).await?;
+        lock(&tx, space_id).await?;
+        let sql = r#"SELECT "organizationId" FROM "space_members" WHERE "spaceId" = $1 AND "userId" = $2"#;
+        let here = tx.first(sql, &[&call.actor.space_id, user_id]).await?;
+        let here: String = here.ok_or(Error::Missing)?.try_get(0)?;
+        let sql = r#"SELECT placed."role", space."deletingAt" IS NOT NULL
+            FROM "space_members" AS placed JOIN "spaces" AS space ON space."id" = placed."spaceId"
+            WHERE placed."spaceId" = $1 AND placed."userId" = $2 AND placed."organizationId" = $3"#;
+        let row = tx.first(sql, &[&space_id, user_id, &here]).await?;
+        let row = row.ok_or_else(not_found)?;
+        if row.try_get::<_, &str>(0)? != "owner" {
+            let message = "Only the space owner can rename it";
+            return Err(ClientError::new(Kind::Forbidden, message).into());
+        }
+        if row.try_get(1)? {
+            return Err(being_deleted());
+        }
+        let sql = r#"UPDATE "spaces" SET "name" = $2 WHERE "id" = $1"#;
+        tx.execute(sql, &[&space_id, &Name(name)]).await?;
+        tx.commit().await?;
+        Ok(())
+    })
+    .await
+}
+
+pub async fn is_owner(db: &impl Queries, space_id: &str, user_id: &str) -> Result<bool, Error> {
+    let sql = r#"SELECT "role" FROM "space_members" WHERE "spaceId" = $1 AND "userId" = $2"#;
+    let row = db.first(sql, &[&space_id, &user_id]).await?;
+    let stored: Option<String> = row.map(|row| row.try_get(0)).transpose()?;
+    Ok(stored.is_some_and(|stored| role(&stored) == Role::Owner))
+}
+
+/// Refuses anybody but an owner of the Space.
+async fn require_owner(db: &impl Queries, space_id: &str, user_id: &str) -> Result<(), Error> {
+    match is_owner(db, space_id, user_id).await? {
+        true => Ok(()),
+        false => Err(owner_required()),
+    }
+}
+
+fn owner_required() -> Error {
+    ClientError::new(Kind::Forbidden, "Only the space owner can do that").into()
 }

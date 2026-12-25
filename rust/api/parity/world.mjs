@@ -181,9 +181,13 @@ export class World {
       .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/g, (id) =>
         named(id, "id"),
       )
+      .replace(/(?<=\/invite\/)[\w-]{43}/g, "<token>")
+      .replace(/(?<="tokenHash":")[0-9a-f]{64}/g, "<hash>")
       .replace(/\b20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z?/g, (at) => {
-        const past = Date.now() - Date.parse(at.endsWith("Z") ? at : `${at}Z`);
-        return Math.abs(past) < 120_000 ? "<now>" : at;
+        const moment = Date.parse(at.endsWith("Z") ? at : `${at}Z`);
+        if (Math.abs(Date.now() - moment) < 120_000) return "<now>";
+        const week = moment - 7 * DAY;
+        return week >= NOW && week <= Date.now() ? "<in a week>" : at;
       });
   }
 }

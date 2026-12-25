@@ -11,7 +11,7 @@ use rakazo_db::value::{Param, Timestamp};
 use serde_json::json;
 
 use super::{GUEST, Role, domains, manage, member_role, role};
-use crate::auth::audit::Change;
+use crate::auth::audit::{Change, Place};
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 
@@ -209,8 +209,8 @@ pub async fn set_budget(
     tx.execute(sql, &[&organization, &member, &cents]).await?;
     let change = Change {
         action: "organization.member.budget_changed",
-        organization,
-        target: ("user", member),
+        place: Place::Organization(organization),
+        target: Some(("user", member)),
         label: None,
         metadata: json!({ "budgetCents": cents }),
     };
@@ -303,8 +303,8 @@ pub async fn change_domain(
     tx.execute(sql, &[&organization, &allowed]).await?;
     let change = Change {
         action: "organization.allowed_domains.updated",
-        organization,
-        target: ("organization", organization),
+        place: Place::Organization(organization),
+        target: Some(("organization", organization)),
         label: None,
         metadata: json!({
             "operation": if add { "add" } else { "remove" },

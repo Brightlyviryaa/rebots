@@ -8,9 +8,10 @@ use rakazo_db::row_id;
 use rakazo_db::value::Param;
 
 use crate::auth::session::Actor;
-use crate::routes::{owns_space, space_owner};
+use crate::routes::space_owner;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
+use crate::spaces::is_owner;
 
 pub struct Bot {
     pub id: String,
@@ -123,7 +124,7 @@ pub async fn assert_can_change(
     bot_id: &str,
     bot: &Control,
 ) -> Result<(), Error> {
-    if bot.user_id == actor.user_id || owns_space(db, actor).await? {
+    if bot.user_id == actor.user_id || is_owner(db, &actor.space_id, &actor.user_id).await? {
         return Ok(());
     }
     let mut editor = bot.editable;

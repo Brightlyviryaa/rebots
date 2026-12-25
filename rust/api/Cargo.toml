@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 base64.workspace = true
 futures-util.workspace = true
+getrandom.workspace = true
 hmac.workspace = true
 hex.workspace = true
 http.workspace = true

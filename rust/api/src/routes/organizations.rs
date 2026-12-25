@@ -1,20 +1,21 @@
 //! Organizations and their members. Mirrors `apps/api/src/routes/organizations.ts`, except what
-//! sends email or takes Spaces apart: `invitations/create`, `createMany`, `members/remove` and
-//! `remove` stay with the TypeScript API.
+//! takes Spaces apart: `members/remove` and `remove` stay with the TypeScript API.
 
 use rakazo_contract::value::{Object, Value};
 use serde_json::json;
 
-use super::ok;
-use crate::auth::audit::Change;
+use super::{given, ok};
+use crate::auth::audit::{Change, Place};
 use crate::organizations::listing::POLICIES;
-use crate::organizations::{inventory, invitations, joining, listing, manage, members};
+use crate::organizations::{
+    admin_required, inventory, invitations, joining, listing, manage, members,
+};
 use crate::rpc::error::{Error, Refused};
 use crate::rpc::{Call, Handler, procedures};
 use crate::spaces;
 use rakazo_db::query::{Options, Queries, Scoped};
 
-pub const PROCEDURES: [(&str, Handler); 13] = procedures![
+pub const PROCEDURES: [(&str, Handler); 15] = procedures![
     "organizations/integrations" => integrations,
     "organizations/list" => list,
     "organizations/create" => create,
@@ -25,6 +26,8 @@ pub const PROCEDURES: [(&str, Handler); 13] = procedures![
     "organizations/members/setRole" => set_role,
     "organizations/members/addAllowedDomain" => add_domain,
     "organizations/members/removeAllowedDomain" => remove_domain,
+    "organizations/invitations/create" => invite,
+    "organizations/invitations/createMany" => invite_many,
     "organizations/invitations/cancel" => cancel,
     "organizations/invitations/preview" => preview,
     "organizations/invitations/accept" => accept,
@@ -37,24 +40,8 @@ const CAPABILITIES: [&str; 3] = [
     "allowCustomApis",
 ];
 
-fn given<'a>(input: &'a Value, name: &str) -> &'a str {
-    input.at(name).as_str().unwrap_or_default()
-}
-
 fn system(call: &Call, reason: &'static str) -> Scoped {
     call.services.db.system(reason)
-}
-
-async fn record(call: &Call, change: Change<'_>) {
-    let services = &call.services;
-    change
-        .record(
-            &services.db,
-            &services.log,
-            &call.actor.user_id,
-            &call.caller,
-        )
-        .await;
 }
 
 async fn integrations(call: Call, _: Value) -> Result<Value, Error> {
@@ -82,12 +69,12 @@ async fn create(call: Call, input: Value) -> Result<Value, Error> {
     let id = joining::create(&call, name).await?;
     let change = Change {
         action: "organization.created",
-        organization: &id,
-        target: ("organization", &id),
+        place: Place::Organization(&id),
+        target: Some(("organization", &id)),
         label: Some(name),
         metadata: json!({}),
     };
-    record(&call, change).await;
+    call.record(change).await;
     let shown = [("id", id.as_str()), ("name", name), ("defaultSpaceId", &id)];
     Ok(shown.into_iter().collect::<Object>().into())
 }
@@ -101,12 +88,12 @@ async fn rename(call: Call, input: Value) -> Result<Value, Error> {
     }
     let change = Change {
         action: "organization.renamed",
-        organization,
-        target: ("organization", organization),
+        place: Place::Organization(organization),
+        target: Some(("organization", organization)),
         label: Some(name),
         metadata: json!({}),
     };
-    record(&call, change).await;
+    call.record(change).await;
     call.services.signals.organization_changed(organization);
     let shown = [("id", organization), ("name", name)];
     Ok(shown.into_iter().collect::<Object>().into())
@@ -128,8 +115,8 @@ async fn set_policy(call: Call, input: Value) -> Result<Value, Error> {
     if changed {
         let change = Change {
             action: "organization.policy.changed",
-            organization,
-            target: ("organization", organization),
+            place: Place::Organization(organization),
+            target: Some(("organization", organization)),
             label: None,
             metadata: json!({ "key": key, "allowed": allowed }),
         };
@@ -151,12 +138,11 @@ async fn list_members(call: Call, input: Value) -> Result<Value, Error> {
     let listed = members::listed(&db, given(&input, "organizationId"), &call.actor.user_id).await?;
     let mut invitations = Vec::with_capacity(listed.invitations.len());
     for invitation in listed.invitations {
-        let mut url = call.services.site.web_origin.clone();
-        url.set_path(&format!("/join/{}", invitation.id));
+        let url = invitations::url(&call, &invitation.id);
         let shown = [
             ("id", invitation.id),
             ("email", invitation.email),
-            ("url", url.into()),
+            ("url", url),
             ("expiresAt", invitation.expires_at.iso()),
         ];
         invitations.push(shown.into_iter().collect::<Object>());
@@ -193,12 +179,12 @@ async fn set_role(call: Call, input: Value) -> Result<Value, Error> {
     if before.name() != role {
         let change = Change {
             action: "organization.member.role_changed",
-            organization,
-            target: ("user", member),
+            place: Place::Organization(organization),
+            target: Some(("user", member)),
             label: Some(&email),
             metadata: json!({ "previousRole": before.name(), "newRole": role }),
         };
-        record(&call, change).await;
+        call.record(change).await;
     }
     call.services.signals.organization_changed(organization);
     Ok(ok())
@@ -224,6 +210,58 @@ async fn remove_domain(call: Call, input: Value) -> Result<Value, Error> {
     change_domain(call, input, false).await
 }
 
+async fn invited(call: &Call, organization: &str, email: &str) -> Result<String, Error> {
+    let db = system(call, "invite someone to an organization");
+    let id = invitations::create(call, &db, organization, email).await?;
+    let change = Change {
+        action: "organization.invitation.created",
+        place: Place::Organization(organization),
+        target: Some(("invitation", &id)),
+        label: None,
+        metadata: json!({}),
+    };
+    call.record(change).await;
+    call.services.signals.organization_changed(organization);
+    Ok(invitations::url(call, &id))
+}
+
+async fn invite(call: Call, input: Value) -> Result<Value, Error> {
+    let organization = given(&input, "organizationId");
+    let url = invited(&call, organization, given(&input, "email")).await?;
+    let shown: Object = [("url", Value::from(url)), ("emailed", false.into())]
+        .into_iter()
+        .collect();
+    Ok(shown.into())
+}
+
+/// Invites each address once. One that cannot be invited does not stop the others, but someone
+/// who may invite nobody is told so.
+async fn invite_many(call: Call, input: Value) -> Result<Value, Error> {
+    let organization = given(&input, "organizationId");
+    let mut emails: Vec<String> = Vec::new();
+    for email in input.at("emails").as_array().unwrap_or_default() {
+        let email = email.as_str().unwrap_or_default().to_lowercase();
+        if !emails.contains(&email) {
+            emails.push(email);
+        }
+    }
+    let mut failed: Vec<String> = Vec::new();
+    let mut manual: Vec<Object> = Vec::new();
+    let only = emails.len() == 1;
+    let admins = admin_required().message;
+    for email in emails {
+        match invited(&call, organization, &email).await {
+            Ok(url) => manual.push([("email", email), ("url", url)].into_iter().collect()),
+            Err(Error::Client(refused)) if !only && refused.message != admins => failed.push(email),
+            Err(error) => return Err(error),
+        }
+    }
+    let shown: Object = [("failed", Value::from(failed)), ("manual", manual.into())]
+        .into_iter()
+        .collect();
+    Ok(shown.into())
+}
+
 async fn cancel(call: Call, input: Value) -> Result<Value, Error> {
     let organization = given(&input, "organizationId");
     let invitation = given(&input, "invitationId");
@@ -231,12 +269,12 @@ async fn cancel(call: Call, input: Value) -> Result<Value, Error> {
     if invitations::cancel(&call, &db, organization, invitation).await? {
         let change = Change {
             action: "organization.invitation.cancelled",
-            organization,
-            target: ("invitation", invitation),
+            place: Place::Organization(organization),
+            target: Some(("invitation", invitation)),
             label: None,
             metadata: json!({}),
         };
-        record(&call, change).await;
+        call.record(change).await;
         call.services.signals.organization_changed(organization);
     }
     Ok(ok())
@@ -259,12 +297,12 @@ async fn accept(call: Call, input: Value) -> Result<Value, Error> {
     let organization = &joined.organization_id;
     let change = Change {
         action: "organization.member.joined",
-        organization,
-        target: ("invitation", invitation),
+        place: Place::Organization(organization),
+        target: Some(("invitation", invitation)),
         label: None,
         metadata: json!({}),
     };
-    record(&call, change).await;
+    call.record(change).await;
     let signals = &call.services.signals;
     signals.roster_changed(&joined.enrolled, &[&call.actor.user_id]);
     signals.organization_changed(organization);

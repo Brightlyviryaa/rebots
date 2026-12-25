@@ -12,14 +12,13 @@ use super::{GUEST, Role, live, lock, lock_members};
 use crate::accounts;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
-use crate::spaces::{self, MAX_PER_MEMBER, being_deleted, limit_reached};
+use crate::spaces::{self, MAX_PER_MEMBER, NEW_MEMORY, being_deleted, limit_reached};
 
 /// How many organizations one person owns.
 const MAX_OWNED: i64 = 10;
 /// The Space each person gets when they join, theirs alone until they share it.
 const OWN_SPACE: &str = "Personal";
 
-const NEW_SPACE_MEMORY: &str = "# Space memory\n\n";
 const FIRST_SPACE_MEMORY: &str =
     "# Space memory\n\nPreferences and context kept within this space live here.\n";
 
@@ -128,6 +127,27 @@ async fn lock_join(tx: &Transaction, organization: &str, user_id: &str) -> Resul
     lock_members(tx, organization).await?;
     // A Space made here waits for a deletion of the organization, or is refused by it.
     lock(tx, &format!("organization-spaces:{organization}")).await?;
+    if !lock_person(tx, organization, user_id).await? {
+        return Ok(false);
+    }
+    // The owner's account deletion claims this Space before it checks who else belongs, so it
+    // either waits for this join and sees it, or this join sees the claim.
+    let sql = r#"SELECT 1 FROM "spaces"
+        WHERE "organizationId" = $1 AND "isDefault" AND "deletingAt" IS NULL FOR SHARE"#;
+    if tx.first(sql, &[&organization]).await?.is_none() {
+        return Ok(false);
+    }
+    accounts::lock_setup(tx, user_id).await?;
+    Ok(true)
+}
+
+/// Holds the organization, the person and their membership, so that one join of theirs runs at a
+/// time even before they are a member. False when either is gone.
+pub async fn lock_person(
+    tx: &Transaction,
+    organization: &str,
+    user_id: &str,
+) -> Result<bool, Error> {
     lock(tx, &format!("organization-join:{organization}:{user_id}")).await?;
     let sql = r#"SELECT 1 FROM "organization" AS made
         JOIN "user" AS person ON person."id" = $2 AND person."deactivatedAt" IS NULL
@@ -138,15 +158,20 @@ async fn lock_join(tx: &Transaction, organization: &str, user_id: &str) -> Resul
     // Adding someone by hand, making a Space and sharing one take this row before they count.
     let sql = r#"SELECT 1 FROM "member" WHERE "organizationId" = $1 AND "userId" = $2 FOR UPDATE"#;
     tx.rows(sql, &[&organization, &user_id]).await?;
-    // The owner's account deletion claims this Space before it checks who else belongs, so it
-    // either waits for this join and sees it, or this join sees the claim.
-    let sql = r#"SELECT 1 FROM "spaces"
-        WHERE "organizationId" = $1 AND "isDefault" AND "deletingAt" IS NULL FOR SHARE"#;
-    if tx.first(sql, &[&organization]).await?.is_none() {
-        return Ok(false);
-    }
-    accounts::lock_setup(tx, user_id).await?;
     Ok(true)
+}
+
+/// The database adds every new member to the organization's default Space, which is its owner's
+/// own. This takes them out again.
+pub async fn undo_default_place(
+    tx: &Transaction,
+    member: &str,
+    user_id: &str,
+) -> Result<(), Error> {
+    let sql = r#"DELETE FROM "space_members" WHERE "id" = $1 AND "userId" = $2"#;
+    let added = format!("default-space-member:{member}");
+    tx.execute(sql, &[&added, &user_id]).await?;
+    Ok(())
 }
 
 /// Makes the person a full member, whether they are new or were a guest.
@@ -159,15 +184,10 @@ async fn become_member(
     let sql = r#"SELECT "role" FROM "member" WHERE "organizationId" = $1 AND "userId" = $2"#;
     let Some(row) = tx.first(sql, &[&organization, &user_id]).await? else {
         let member = add_member(tx, organization, user_id, role).await?;
-        // The database adds every new member to the default Space, which is the owner's own.
-        let sql = r#"DELETE FROM "space_members" WHERE "id" = $1 AND "userId" = $2"#;
-        let added = format!("default-space-member:{member}");
-        tx.execute(sql, &[&added, &user_id]).await?;
-        return Ok(());
+        return undo_default_place(tx, &member, user_id).await;
     };
     if row.try_get::<_, &str>(0)? != GUEST {
-        let refused = ClientError::new(Kind::Conflict, "They are already a member");
-        return Err(refused.with_code("ALREADY_MEMBER").into());
+        return Err(invitations::already_member());
     }
     // A Space whose deletion began would live on with its content gone.
     let sql = r#"SELECT 1 FROM "space_members" AS placed JOIN "spaces" AS space ON space."id" = placed."spaceId"
@@ -225,7 +245,7 @@ async fn join(
             user_id,
             name: OWN_SPACE,
             default: false,
-            memory: NEW_SPACE_MEMORY,
+            memory: NEW_MEMORY,
         };
         space.create(db, tx).await?;
         id

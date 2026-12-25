@@ -19,7 +19,7 @@ use rakazo_db::Database;
 use rakazo_db::outage::Outage;
 use rakazo_db::query::Scoped;
 
-use crate::auth::audit::{self, Caller, procedure_event};
+use crate::auth::audit::{self, Caller, Change, procedure_event};
 use crate::auth::session::{Actor, Member};
 use crate::config::Site;
 use crate::realtime::Signals;
@@ -60,6 +60,15 @@ pub struct Call {
     pub db: Scoped,
 }
 
+impl Call {
+    /// Records a change that is already made in the audit log of the organization it is about.
+    pub async fn record(&self, change: Change<'_>) {
+        let Services { db, log, .. } = &*self.services;
+        let user_id = &self.actor.user_id;
+        change.record(db, log, user_id, &self.caller).await;
+    }
+}
+
 pub type Handled = Pin<Box<dyn Future<Output = Result<Value, Error>> + Send>>;
 pub type Handler = fn(Call, Value) -> Handled;
 
@@ -73,6 +82,12 @@ pub(crate) use procedures;
 
 /// Procedures that also change what an organization pays, which the TypeScript API still does.
 const BILLED: [&str; 1] = ["organizations/invitations/accept"];
+/// Procedures that send email where a provider is configured, which the TypeScript API still does.
+const EMAILED: [&str; 3] = [
+    "organizations/invitations/create",
+    "organizations/invitations/createMany",
+    "spaces/invites/create",
+];
 
 pub struct Rpc {
     handlers: HashMap<&'static str, Handler>,
@@ -126,8 +141,10 @@ impl Rpc {
     }
 
     pub fn is_ported(&self, path: &str) -> bool {
-        let billed = self.services.site.billing && BILLED.contains(&path);
-        self.handlers.contains_key(path) && !billed
+        let site = &self.services.site;
+        let elsewhere =
+            site.billing && BILLED.contains(&path) || site.sends_email && EMAILED.contains(&path);
+        self.handlers.contains_key(path) && !elsewhere
     }
 
     /// The answer to a request nobody is signed in for.

@@ -311,12 +311,20 @@ impl Row<'_> {
     }
 }
 
-/// Something a person did to an organization, for its own audit log.
+/// Whose audit log an event goes to.
+#[derive(Clone, Copy)]
+pub enum Place<'a> {
+    Organization(&'a str),
+    /// The organization of the Space that it happened in.
+    Space(&'a str),
+}
+
+/// Something a person did to an organization or a Space, for the organization's audit log.
 pub struct Change<'a> {
     pub action: &'static str,
-    pub organization: &'a str,
+    pub place: Place<'a>,
     /// The kind of what was changed, and its id.
-    pub target: (&'static str, &'a str),
+    pub target: Option<(&'static str, &'a str)>,
     pub label: Option<&'a str>,
     pub metadata: serde_json::Value,
 }
@@ -351,17 +359,32 @@ impl Change<'_> {
         let email: Option<String> = person.map(|row| row.try_get(0)).transpose()?;
         let agent = caller.user_agent.as_deref();
         let agent = agent.filter(|agent| !agent.is_empty());
-        let sql = r#"INSERT INTO "audit_events" ("id", "organizationId", "actorType", "actorId", "actorLabel", "action",
-                "targetType", "targetId", "targetLabel", "outcome", "ip", "userAgent", "metadata", "createdAt")
-            VALUES ($1, $2, 'user', $3, $4, $5, $6, $7, $8, 'success', $9, $10, $11, $12)"#;
-        let params: [&dyn Param; 12] = [
+        let (organization, space_id, space_name) = match self.place {
+            Place::Organization(organization) => (organization.to_owned(), None, None),
+            Place::Space(space_id) => {
+                let sql = r#"SELECT "organizationId", "name" FROM "spaces" WHERE "id" = $1"#;
+                // Without the Space, no organization's log has a place for it.
+                let Some(row) = db.first(sql, &[&space_id]).await? else {
+                    return Ok(());
+                };
+                let name: String = row.try_get(1)?;
+                (row.try_get(0)?, Some(space_id), Some(name))
+            }
+        };
+        let sql = r#"INSERT INTO "audit_events" ("id", "organizationId", "spaceId", "spaceName", "actorType", "actorId",
+                "actorLabel", "action", "targetType", "targetId", "targetLabel", "outcome", "ip", "userAgent",
+                "metadata", "createdAt")
+            VALUES ($1, $2, $3, $4, 'user', $5, $6, $7, $8, $9, $10, 'success', $11, $12, $13, $14)"#;
+        let params: [&dyn Param; 14] = [
             &id,
-            &self.organization,
+            &organization,
+            &space_id,
+            &space_name.as_deref().and_then(short).map(Name),
             &user_id,
             &email.as_deref().and_then(short).map(Name),
             &self.action,
-            &self.target.0,
-            &short(self.target.1),
+            &self.target.map(|(kind, _)| kind),
+            &self.target.and_then(|(_, id)| short(id)),
             &self.label.and_then(short).map(Name),
             &caller.ip.to_string(),
             &agent.map(|agent| prefix(agent, 512)),
@@ -383,15 +406,17 @@ impl Change<'_> {
         let Err(failure) = recorded.await else {
             return;
         };
-        let (kind, id) = self.target;
-        let fields = [
+        let (Place::Organization(place) | Place::Space(place)) = self.place;
+        let mut fields = vec![
             ("audit.event.action", self.action.into()),
             ("audit.event.actor", format!("user:{user_id}").into()),
-            ("audit.event.space_id", self.organization.into()),
-            ("audit.event.target", format!("{kind}:{id}").into()),
-            ("audit.event.outcome", "success".into()),
-            ("audit.event.metadata", self.metadata()),
+            ("audit.event.space_id", place.into()),
         ];
+        if let Some((kind, id)) = self.target {
+            fields.push(("audit.event.target", format!("{kind}:{id}").into()));
+        }
+        fields.push(("audit.event.outcome", "success".into()));
+        fields.push(("audit.event.metadata", self.metadata()));
         log.error("audit.event.write_failed", &failure, &fields);
     }
 }

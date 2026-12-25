@@ -24,6 +24,8 @@ export class World {
     this.marks = [tag];
     /** How many bots there are, so that each is newer than the one before. */
     this.bots = 0;
+    /** The same for how often anyone joined a Space. */
+    this.joins = 0;
     this.owner = owner;
     this.saved = {};
     this.known = new Map();
@@ -85,13 +87,13 @@ export class World {
       name: `Space ${name}`,
       ...extra,
     });
-    for (const [index, person] of members.entries())
+    for (const person of members)
       await this.insert("space_members", {
         id: this.id(`${name}-${person}`),
         spaceId: this.id(name),
         organizationId: this.id(organization),
         userId: this.id(person),
-        createdAt: new Date(NOW - DAY + index),
+        createdAt: new Date(NOW - DAY + this.joins++),
       });
   }
 

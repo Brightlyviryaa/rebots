@@ -1,7 +1,7 @@
-//! Renews a member's ChatGPT sign-in before it ends. OpenAI replaces what a sign-in is renewed
-//! with each time, so that only one process may do it at a time, and what it gets must be saved.
-//! Mirrors `packages/adapters/src/models/model-credential-refresh.ts`, `runtime/pi/models/
-//! model-auth-resolution.ts` beside it and the Codex sign-in of `pi-ai`.
+//! Renews a member's ChatGPT or Claude sign-in before it ends. Both replace what a sign-in is
+//! renewed with each time, so that only one process may do it at a time, and what it gets must be
+//! saved. Mirrors `packages/adapters/src/models/model-credential-refresh.ts`, `runtime/pi/models/
+//! model-auth-resolution.ts` beside it and the sign-ins of `pi-ai`.
 
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -10,7 +10,7 @@ use std::time::Duration;
 use base64::Engine;
 use base64::alphabet::URL_SAFE;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
+use http::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use http::{Method, Request};
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::body::{Body, full};
@@ -25,7 +25,7 @@ use regress::Regex;
 use tokio::time::Instant;
 use url::form_urlencoded;
 
-use super::catalog::CODEX;
+use super::catalog::CLAUDE;
 use super::display::shown;
 use super::outside::{Asker, request};
 use super::secret::{SIGNED_IN, Stored, field, kind, open, parse, text};
@@ -44,9 +44,11 @@ const MAX_ANSWER: usize = 1024 * 1024;
 
 const TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
 const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
+const CLAUDE_TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
+const CLAUDE_CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 const CLAIMS: &str = "https://api.openai.com/auth";
 const ACCOUNT: &str = "chatgpt_account_id";
-/// What OpenAI says of a sign-in that will never work again.
+/// What is said of a sign-in that will never work again.
 const ENDED: [&str; 4] = [
     "invalid_grant",
     "refresh_token_expired",
@@ -110,7 +112,7 @@ pub fn expires(credential: &Value) -> f64 {
     credential.at("expires").as_number().unwrap_or_default()
 }
 
-/// Why OpenAI did not renew a sign-in.
+/// Why a sign-in was not renewed.
 struct Unrenewed {
     status: Option<u16>,
     /// What it said, or why nothing arrived.
@@ -163,25 +165,42 @@ impl Unrenewed {
     }
 }
 
-fn asking(token: &str) -> Result<Request<Body>, Failure> {
-    let form = form_urlencoded::Serializer::new(String::new())
-        .append_pair("grant_type", "refresh_token")
-        .append_pair("refresh_token", token)
-        .append_pair("client_id", CLIENT_ID)
-        .finish();
+fn asking(provider: &str, token: &str) -> Result<Request<Body>, Failure> {
     let mut headers = HeaderMap::new();
-    let kind = HeaderValue::from_static("application/x-www-form-urlencoded");
+    let (url, kind, body) = if provider == CLAUDE {
+        let json = HeaderValue::from_static("application/json");
+        headers.insert(ACCEPT, json.clone());
+        let asked = Object::from_iter([
+            ("grant_type", Value::from("refresh_token")),
+            ("client_id", CLAUDE_CLIENT_ID.into()),
+            ("refresh_token", token.into()),
+        ]);
+        (CLAUDE_TOKEN_URL, json, json_text::<Value>(&asked.into()))
+    } else {
+        let form = form_urlencoded::Serializer::new(String::new())
+            .append_pair("grant_type", "refresh_token")
+            .append_pair("refresh_token", token)
+            .append_pair("client_id", CLIENT_ID)
+            .finish();
+        let kind = HeaderValue::from_static("application/x-www-form-urlencoded");
+        (TOKEN_URL, kind, form)
+    };
     headers.insert(CONTENT_TYPE, kind);
-    let mut request = request(TOKEN_URL, headers, full(form))?;
+    let mut request = request(url, headers, full(body))?;
     *request.method_mut() = Method::POST;
     Ok(request)
 }
 
 /// Spends what a sign-in is renewed with, and gives the sign-in that takes its place.
-async fn renewed(services: &Services, old: &Value, limit: Duration) -> Result<Value, Unrenewed> {
+async fn renewed(
+    services: &Services,
+    provider: &str,
+    old: &Value,
+    limit: Duration,
+) -> Result<Value, Unrenewed> {
     let token = old.at("refresh").as_str().unwrap_or_default();
     let failed = |failure: Failure| Unrenewed::of(failure.message);
-    let request = asking(token).map_err(failed)?;
+    let request = asking(provider, token).map_err(failed)?;
     let answer = fetch(&services.outside.plain, request, limit, MAX_ANSWER).await;
     let answer = answer.map_err(failed)?;
     if !answer.status.is_success() {
@@ -200,27 +219,30 @@ async fn renewed(services: &Services, old: &Value, limit: Duration) -> Result<Va
     let Some(((access, refresh), lasts)) = given.zip(lasts) else {
         return Err(Unrenewed::of(json_text::<Value>(&answer)));
     };
+    let ends = Timestamp::now().0 as f64 + lasts * 1_000.0;
+    let mut new = Object::from_iter([
+        ("type", Value::from(SIGNED_IN)),
+        ("access", access.into()),
+        ("refresh", refresh.into()),
+    ]);
+    if provider == CLAUDE {
+        new.insert("expires", ends - BEFORE);
+        return Ok(new.into());
+    }
     let claims = claims(access);
     let account = claims.as_ref().map(|claims| claims.at(CLAIMS).at(ACCOUNT));
     let account = account
         .and_then(Value::as_str)
         .filter(|id| !id.is_empty())
         .ok_or_else(|| Unrenewed::of("Failed to extract accountId from token"))?;
-    Ok(Object::from_iter([
-        ("type", Value::from(SIGNED_IN)),
-        ("access", access.into()),
-        ("refresh", refresh.into()),
-        (
-            "expires",
-            (Timestamp::now().0 as f64 + lasts * 1_000.0).into(),
-        ),
-        ("accountId", account.into()),
-    ])
-    .into())
+    new.insert("expires", ends);
+    new.insert("accountId", account);
+    Ok(new.into())
 }
 
 fn log_refused(
     services: &Services,
+    provider: &str,
     age: Timestamp,
     now: Timestamp,
     reason: &str,
@@ -228,7 +250,7 @@ fn log_refused(
     ended: bool,
 ) {
     let mut fields = vec![
-        ("model.sign_in.provider", CODEX.into()),
+        ("model.sign_in.provider", provider.into()),
         ("model.sign_in.reason", reason.into()),
         ("model.sign_in.terminal", ended.into()),
         ("model.sign_in.age_ms", (now.0 - age.0).max(0).into()),
@@ -283,7 +305,7 @@ pub async fn change(
     Ok(true)
 }
 
-async fn renew(asker: &Asker, secret: &str) -> Result<(), Error> {
+async fn renew(asker: &Asker, secret: &str, provider: &str) -> Result<(), Error> {
     let end = Instant::now() + KICKED;
     let services = &*asker.services;
     let (space_id, user_id) = (&asker.actor.space_id, &asker.actor.user_id);
@@ -317,16 +339,32 @@ async fn renew(asker: &Asker, secret: &str) -> Result<(), Error> {
         return Ok(());
     };
     let left = end.saturating_duration_since(Instant::now());
-    let new = match renewed(services, old, left.min(REQUEST)).await {
+    let new = match renewed(services, provider, old, left.min(REQUEST)).await {
         Ok(new) => new,
         Err(refused) => {
             let (reason, ended) = (refused.reason(), refused.ended().is_some());
-            log_refused(services, created, now, &reason, refused.status, ended);
+            log_refused(
+                services,
+                provider,
+                created,
+                now,
+                &reason,
+                refused.status,
+                ended,
+            );
             return Ok(());
         }
     };
     if account(old).is_some_and(|old| account(&new).is_some_and(|new| new != old)) {
-        log_refused(services, created, now, "account_changed", None, true);
+        log_refused(
+            services,
+            provider,
+            created,
+            now,
+            "account_changed",
+            None,
+            true,
+        );
         return Ok(());
     }
     // The settings its member made stay.
@@ -340,17 +378,17 @@ async fn renew(asker: &Asker, secret: &str) -> Result<(), Error> {
 
 /// Renews a sign-in in the background when it is about to end. Nobody waits for it, and one that
 /// cannot be renewed is left for the run that needs it to say so.
-pub fn renew_soon(asker: &Asker, secret: &str) {
+pub fn renew_soon(asker: &Asker, secret: &str, provider: &str) {
     let asked = asker.services.outside.renewals.asked.clone();
     if !hold(&asked).insert(secret.to_owned()) {
         return;
     }
     let asked = Asked(asked, secret.to_owned());
-    let asker = asker.clone();
+    let (asker, provider) = (asker.clone(), provider.to_owned());
     let tasks = asker.services.signals.tasks.clone();
     tasks.spawn(inherit(async move {
         // Boxed, as most of it is only needed once a sign-in is really about to end.
-        let _ = Box::pin(renew(&asker, &asked.1)).await;
+        let _ = Box::pin(renew(&asker, &asked.1, &provider)).await;
     }));
 }
 

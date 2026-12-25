@@ -11,6 +11,7 @@ const PORT = 3954;
 const HOSTS = [
   ...["api.groq.com", "openrouter.ai", "chatgpt.com", "auth.openai.com", "api.openai.com"],
   ...["models.example.com", "ollama.com", "api.deepinfra.com", "api.concentrate.ai"],
+  ...["api.anthropic.com", "platform.claude.com"],
 ];
 
 /** Every request, with who asked in its key. */
@@ -115,9 +116,71 @@ const SERVERS = {
   more: (_, after) => [200, { ...many(2_000), has_more: true, last_id: `${after}x` }],
 };
 
+const HOUR = 3_600;
+const span = (used_percent, hours, more) => ({
+  used_percent,
+  limit_window_seconds: hours * HOUR,
+  reset_at: 1_900_000_000,
+  ...more,
+});
+const spans = (primary_window, secondary_window) => ({
+  rate_limit: { primary_window, secondary_window },
+});
+/** How much of a ChatGPT subscription is used, by the word its sign-in ends in. */
+const USED = {
+  plain: () => [200, spans(span(12.5, 5), span(40, 168))],
+  same: () => [200, spans(span(3, 5), span(7, 24))],
+  fuller: () => [200, spans(span(7, 192), span(3, 168))],
+  month: () => [200, spans(null, span(250, 720, { reset_at: 1_900_000_000.4567 }))],
+  after: () => [200, spans(span(1, 5, { reset_at: null, reset_after_seconds: 9.5 }))],
+  far: () => [200, spans(span(1, 5, { reset_at: 1e15 }), span(1, 168, { reset_at: -4 }))],
+  zero: () => [200, spans(span(1, 0), { used_percent: "9" })],
+  odd: () => [200, spans(span("9", 5), span(1, 168))],
+  minus: () => [200, spans(span(-1, 5), span(1, 168))],
+  list: () => [200, spans([span(1, 5)])],
+  none: () => [200, spans()],
+  null: () => [200, { rate_limit: null }],
+  blank: () => [200, ""],
+  html: () => [200, "<html>"],
+  huge: () => [200, { ...spans(span(1, 5)), rest: "x".repeat(70_000) }],
+  refused: () => [401, { error: "no" }],
+  moved: () => [307, "", { location: "https://chatgpt.com/" }],
+  flaky: (time) => (time < 2 ? USED.plain() : USED.refused()),
+  lost: (time) => (time < 2 ? USED.plain() : USED.none()),
+};
+const filled = (utilization, resets_at) => ({ utilization, resets_at });
+const TILL = "2030-03-04T05:06:07.891234+02:00";
+/** The same of a Claude one. */
+const SPENT = {
+  plain: () => [200, { five_hour: filled(33, TILL), seven_day: filled(0, null), more: 1 }],
+  week: () => [200, { five_hour: null, seven_day: filled(120, 1_900_000_000) }],
+  odd: () => [200, { five_hour: filled(null, TILL) }],
+  text: () => [200, { five_hour: "full" }],
+  times: () => [200, { five_hour: filled(1, "soon"), seven_day: filled(1, true) }],
+  array: () => [200, []],
+  none: () => [200, {}],
+  refused: () => [403, { error: "no" }],
+};
+/** How often each sign-in asked. */
+const times = new Map();
+function used(answers, word, token) {
+  times.set(token, (times.get(token) ?? 0) + 1);
+  return (answers[word] ?? answers.none)(times.get(token));
+}
+
 function answer(host, path, headers, body) {
   const token = headers.authorization?.replace("Bearer ", "") ?? "";
   const word = token.split("-").at(-1);
+  if (host === "api.anthropic.com") return used(SPENT, word, token);
+  if (host === "platform.claude.com") {
+    const { refresh_token: given } = JSON.parse(body);
+    if (given.endsWith("-ended")) return [400, { error: "invalid_grant" }];
+    if (given.endsWith("-down")) return [502, { error: { type: "invalid_grant" } }];
+    return [
+      200,
+      { access_token: `new-${given}`, refresh_token: `again-${given}`, expires_in: 30_000 },
+    ];
+  }
   if (host === "auth.openai.com") {
     const given = new URLSearchParams(body).get("refresh_token") ?? "";
     if (given.endsWith("-ended")) return [400, { error: { code: "refresh_token_reused" } }];
@@ -126,6 +189,7 @@ function answer(host, path, headers, body) {
   }
   if (host === "chatgpt.com") {
     const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "e30", "base64url"));
+    if (path.endsWith("/usage")) return used(USED, claims.plan, token);
     return [200, { models: PLANS[claims.plan] ?? [] }];
   }
   if (host === "ollama.com" && path === "/api/balance") return LISTS[word]?.() ?? [200, {}];
@@ -225,7 +289,7 @@ export async function start() {
       const body = Buffer.concat(chunks).toString();
       const [status, value, extra] = answer(host, request.url, headers, body);
       const sent = ["authorization", "accept", "content-type", "chatgpt-account-id", "originator"];
-      sent.push("x-api-key", "anthropic-version", "x-more", "x-other");
+      sent.push("x-api-key", "anthropic-version", "anthropic-beta", "x-more", "x-other");
       const kept = Object.fromEntries(sent.map((name) => [name, headers[name]]));
       asked.push(JSON.stringify([request.method, host, request.url, kept, body]));
       const { chunked, wait = "0", ...more } = extra ?? {};

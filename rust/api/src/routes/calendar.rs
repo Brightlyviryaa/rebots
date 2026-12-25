@@ -197,7 +197,7 @@ async fn routines(call: &Call, query: &Query) -> Result<Vec<Entry>, Error> {
                 AND (bot."conversationMode" = 'shared' OR routine."userId" = $2 OR thread."groupId" IS NOT NULL)))
             AND ($3 OR bot."access" = 'space' OR bot."userId" = $2 OR EXISTS (SELECT 1
                 FROM "bot_members" AS member WHERE member."botId" = bot."id" AND member."userId" = $2))
-        LIMIT 200"#;
+        ORDER BY routine."id" LIMIT 200"#;
     let rows = call.db.rows(sql, &[space_id, user_id, &owner]).await?;
     let mut runs = Vec::new();
     for row in &rows {
@@ -232,7 +232,7 @@ async fn meetings(call: &Call, query: &Query) -> Result<Vec<Entry>, Error> {
     let sql = r#"SELECT "id", "botId", "platform", "status", "scheduledFor", "closedAt"
         FROM "meeting_sessions" WHERE "spaceId" = $1 AND "userId" = $2
             AND "scheduledFor" >= $3 AND "scheduledFor" < $4 AND "status" NOT IN ('pending', 'reserved')
-        ORDER BY "scheduledFor" LIMIT 200"#;
+        ORDER BY "scheduledFor", "id" LIMIT 200"#;
     let mut entries = Vec::new();
     let mut met: Vec<String> = Vec::new();
     for row in call.db.rows(sql, &params).await? {
@@ -257,7 +257,7 @@ async fn meetings(call: &Call, query: &Query) -> Result<Vec<Entry>, Error> {
         JOIN "meeting_calendar_connections" AS calendar ON calendar."id" = booking."connectionId"
         WHERE calendar."spaceId" = $1 AND calendar."userId" = $2
             AND booking."startsAt" >= $3 AND booking."startsAt" < $4
-        ORDER BY booking."startsAt" LIMIT 200"#;
+        ORDER BY booking."startsAt", booking."connectionId", booking."eventId" LIMIT 200"#;
     for row in call.db.rows(sql, &params).await? {
         let (calendar, event): (String, String) = (row.try_get(0)?, row.try_get(1)?);
         let session: String = row.try_get(2)?;

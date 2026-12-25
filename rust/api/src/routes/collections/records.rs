@@ -637,7 +637,7 @@ pub async fn activities(call: Call, input: Value) -> Result<Value, Error> {
     let sql = r#"SELECT "id", "recordId", "kind", "sourceId", "occurredAt", "createdAt"
         FROM "collection_record_activities"
         WHERE "spaceId" = $1 AND "recordId" = $3 AND ("memberUserId" IS NULL OR "memberUserId" = $2)
-        ORDER BY "occurredAt" DESC LIMIT $4"#;
+        ORDER BY "occurredAt" DESC, "id" LIMIT $4"#;
     let Actor { user_id, space_id } = &call.actor;
     let params: [&dyn Param; 4] = [space_id, user_id, &record, &ACTIVITIES];
     let rows = call.db.rows(sql, &params).await?;

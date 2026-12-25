@@ -14,13 +14,15 @@ use rakazo_db::value::Timestamp;
 
 use super::{moment, text};
 use crate::auth::session::Actor;
+use crate::models::plans;
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 
-pub const PROCEDURES: [(&str, Handler); 3] = procedures![
+pub const PROCEDURES: [(&str, Handler); 4] = procedures![
     "usage/list" => list,
     "usage/summary" => summary,
     "usage/breakdown" => breakdown,
+    "usage/limits" => limits,
 ];
 
 /// The member's own calls in the Space, on a model they pay for.
@@ -29,6 +31,15 @@ const OWN: &str = r#""spaceId" = $1 AND "userId" = $2 AND "fundingSource" = 'cus
 /// others, so neither makes a total unknown.
 const MEDIA: &str = r#""operationKind" IN ('image', 'video')"#;
 const FIGURES: [&str; 4] = ["inputTokens", "outputTokens", "totalTokens", "costUsd"];
+
+async fn limits(call: Call, input: Value) -> Result<Value, Error> {
+    let plans = plans::of_member(&call, &input).await?;
+    Ok(plans
+        .into_iter()
+        .map(Value::from)
+        .collect::<Vec<_>>()
+        .into())
+}
 
 async fn list(call: Call, _: Value) -> Result<Value, Error> {
     const TEXTS: [&str; 11] = [
@@ -56,7 +67,7 @@ async fn list(call: Call, _: Value) -> Result<Value, Error> {
     let named = |names: &[&str]| format!("\"{}\"", names.join("\", \""));
     let sql = format!(
         r#"SELECT {}, "parentRunId", "agentId", {}, "costUsd", "createdAt" FROM "usage_records"
-        WHERE {OWN} ORDER BY "createdAt" DESC LIMIT 100"#,
+        WHERE {OWN} ORDER BY "createdAt" DESC, "id" LIMIT 100"#,
         named(&TEXTS),
         named(&COUNTS),
     );

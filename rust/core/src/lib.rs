@@ -25,6 +25,7 @@ pub mod routines;
 pub mod runs;
 pub mod sealed;
 pub mod sealed_box;
+pub mod search;
 pub mod secrets;
 pub mod serve;
 pub mod sites;

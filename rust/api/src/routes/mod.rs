@@ -28,6 +28,7 @@ mod pins;
 mod routines;
 mod runs;
 mod scratchpad;
+mod search;
 pub mod sections;
 mod server;
 mod site;
@@ -84,6 +85,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(bootstrap::PROCEDURES)
         .chain(threads::PROCEDURES)
         .chain(scratchpad::PROCEDURES)
+        .chain(search::PROCEDURES)
         .chain(sections::PROCEDURES)
         .chain(server::PROCEDURES)
         .chain(site::PROCEDURES)

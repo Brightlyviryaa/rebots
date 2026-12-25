@@ -182,7 +182,7 @@ async fn known(tx: &Transaction, page: &str, email: &str) -> Result<Option<Known
 /// pattern its `_` would stand for any character, and the page would open for someone else.
 async fn recipients(tx: &Transaction, email: &str) -> Result<Vec<String>, Error> {
     let sql = r#"SELECT "id" FROM "user" WHERE lower("email") = $1
-        AND "deactivatedAt" IS NULL AND "emailVerified" LIMIT 2"#;
+        AND "deactivatedAt" IS NULL AND "emailVerified" ORDER BY "id" LIMIT 2"#;
     let rows = tx.rows(sql, &[&email]).await?;
     let ids = rows.iter().map(|row| row.try_get(0));
     Ok(ids.collect::<Result<_, _>>()?)

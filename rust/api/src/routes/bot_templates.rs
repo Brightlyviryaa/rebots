@@ -60,7 +60,7 @@ async fn shares(call: Call, input: Value) -> Result<Value, Error> {
         _ => r#""reviewedAt" DESC"#,
     };
     let sql = format!(
-        r#"SELECT {SHARE} FROM "bot_template_shares" WHERE "status" = $1 ORDER BY {order} LIMIT $2"#
+        r#"SELECT {SHARE} FROM "bot_template_shares" WHERE "status" = $1 ORDER BY {order}, "id" LIMIT $2"#
     );
     let mut shares = Vec::new();
     for row in call.db.rows(&sql, &[&status, &MOST_LISTED]).await? {

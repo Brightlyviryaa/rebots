@@ -18,6 +18,7 @@ use rakazo_core::upstream::{HttpClient, Trust, client};
 use super::catalog::{canonical, list_url, provider as known};
 use super::live::{Asked, Cache, Times};
 use super::media::Lists;
+use super::plans::Plans;
 use super::probe::{KEY_CHECK, KEY_REFUSED, Wanted, list};
 use super::refresh::Renewals;
 use super::secret::THINKING;
@@ -115,6 +116,8 @@ pub struct Outside {
     /// The models that make pictures and videos.
     pub media: Lists,
     pub renewals: Renewals,
+    /// How much of their subscriptions members used.
+    pub plans: Plans,
 }
 
 impl Outside {
@@ -135,6 +138,7 @@ impl Outside {
             by_account: Cache::new(ACCOUNTS),
             media: Lists::default(),
             renewals: Renewals::default(),
+            plans: Plans::default(),
         })
     }
 }

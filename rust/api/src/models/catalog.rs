@@ -14,6 +14,7 @@ pub const ANTHROPIC: &str = "anthropic";
 pub const CLAUDE_CODE: &str = "claude-code";
 /// OpenAI's models on a ChatGPT plan.
 pub const CODEX: &str = "openai-codex";
+pub const CLAUDE: &str = "anthropic";
 pub const COMPATIBLE: &str = "openai-compatible";
 pub const LOCAL: &str = "local";
 pub const OPENROUTER: &str = "openrouter";

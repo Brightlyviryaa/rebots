@@ -151,8 +151,8 @@ cd rust && cargo build -p rakazo-api && cd .. && node rust/api/parity/compare.mj
 This runs both APIs on one migrated database, which `DATABASE_URL` and `DATABASE_MIGRATION_URL` name,
 and prints every difference in what they answer, log, signal and store. It adds people and Spaces and
 leaves them, so use a database made for this. Names after the folder run only those domains;
-`outage` runs only when named, because it closes the database to everyone, and so do `live-models`
-and `model-probes`, because both APIs then reach only the model servers that
+`outage` runs only when named, because it closes the database to everyone, and so do `live-models`,
+`model-probes` and `plan-limits`, because both APIs then reach only the model servers that
 `api/parity/providers.mjs` stands in for.
 
 Requests to providers go through `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` when they are set, and

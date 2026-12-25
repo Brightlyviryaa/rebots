@@ -30,7 +30,7 @@ const sides = ["typescript", "rust"];
 const tagOf = (side, index) => `${side[0]}${run}${index}x`;
 // An outage takes most of a minute and everyone else's connections, and live models need stand-ins
 // for their providers, so both are run by name.
-const LIVE = ["live-models", "model-probes"];
+const LIVE = ["live-models", "model-probes", "plan-limits"];
 /** The file of each part of the contract, by its name. */
 const domains = new Map(
   readdirSync(new URL("domains/", import.meta.url), { recursive: true })
@@ -315,6 +315,8 @@ async function runStep(domain, step) {
     logs[side].get(answers[side].id)?.some((event) => event.message === "http.request.completed");
   if (native) {
     await until(() => sides.every(finished));
+    // What a call leaves running is logged after its answer.
+    if (step.goesOn) await new Promise((resolve) => setTimeout(resolve, step.goesOn));
     same(name, "log", (side) => {
       const lines = linesOf(worlds[side], logs[side].get(answers[side].id));
       const texts = lines.map((line) => JSON.stringify(line));

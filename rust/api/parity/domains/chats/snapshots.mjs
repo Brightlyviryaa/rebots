@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { ask, file, text } from "../../blocks.mjs";
 import { DAY, NOW } from "../../world.mjs";
 
-const providers = new URL("../../generated/providers.json", import.meta.url);
+const providers = new URL("../../../generated/providers.json", import.meta.url);
 const KINDS = [...Object.keys(JSON.parse(readFileSync(providers)).computers), "vanished"];
 /** Chats whose runs, computers and events are drawn, each from its own number. */
 const DRAWN = 160;

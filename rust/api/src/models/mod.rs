@@ -4,13 +4,16 @@
 
 pub mod catalog;
 pub mod deployment;
+pub mod disconnect;
+pub mod display;
+pub mod listing;
 pub mod review;
-mod secret;
+pub mod secret;
+pub mod server;
 
 use std::cmp::Reverse;
-use std::time::Instant;
+use std::collections::HashMap;
 
-use rakazo_core::logging::Level;
 use rakazo_db::Row;
 use rakazo_db::query::Queries;
 use rakazo_db::value::{Param, Timestamp};
@@ -21,12 +24,14 @@ use crate::rpc::Call;
 use crate::rpc::error::Error;
 use crate::spaces::overrides::{Holder, Setting};
 use catalog::{COMPATIBLE, stored, usable};
-use secret::enabled_models;
+use secret::{SERVER, Stored, THINKING, enabled, kind, open, parse};
 
 /// A model picked for a purpose.
 pub struct Choice {
     pub provider: String,
     pub model: String,
+    /// How much it thinks, where that was chosen too.
+    pub thinking: Option<String>,
     /// The connection it is bound to.
     pub credential: Option<String>,
     /// What is bought when it runs on credits.
@@ -38,6 +43,7 @@ impl Choice {
         Self {
             provider: provider.into(),
             model: model.into(),
+            thinking: None,
             credential: None,
             offering: None,
         }
@@ -63,6 +69,7 @@ pub struct Connection {
 pub struct Main {
     pub provider: String,
     pub model: String,
+    pub thinking: Option<String>,
     /// The member's connection that serves it.
     pub connection: Option<Connection>,
     /// Whether one of the organization's serves it.
@@ -89,7 +96,8 @@ pub async fn role(
         Holder::Space => ("space_model_role_choices", r#"AND "spaceId" = $1"#),
     };
     let sql = format!(
-        r#"SELECT "position", "provider", "modelId", "credentialId", "creditOfferingId" FROM "{table}"
+        r#"SELECT "position", "provider", "modelId", "credentialId", "creditOfferingId",
+            "thinkingLevel" FROM "{table}"
         WHERE "userId" = $2 {own} AND "role" = $3 AND ("credentialId" IS NULL OR {OWN_ALLOWED})
         ORDER BY "position""#
     );
@@ -100,6 +108,7 @@ pub async fn role(
         let choice = Choice {
             provider: row.try_get(1)?,
             model: row.try_get(2)?,
+            thinking: given(row.try_get(5)?).filter(|level| THINKING.contains(&level.as_str())),
             credential: given(row.try_get(3)?),
             offering: given(row.try_get(4)?),
         };
@@ -149,6 +158,8 @@ pub struct Connections<'a, Q> {
     call: &'a Call,
     db: &'a Q,
     actor: &'a Actor,
+    /// What is already known of what is in them, by the secret's id.
+    details: Option<&'a HashMap<String, Stored>>,
 }
 
 impl<'a, Q> Connections<'a, Q> {
@@ -157,6 +168,15 @@ impl<'a, Q> Connections<'a, Q> {
             call,
             db,
             actor: &call.actor,
+            details: None,
+        }
+    }
+
+    /// Chooses by what settings show of each connection, without opening any.
+    pub fn showing(call: &'a Call, db: &'a Q, details: &'a HashMap<String, Stored>) -> Self {
+        Self {
+            details: Some(details),
+            ..Self::new(call, db)
         }
     }
 }
@@ -242,38 +262,27 @@ impl<Q: Queries> Connections<'_, Q> {
     /// The models a custom server's connection says it has; nothing where it does not say. One that
     /// cannot be read has none.
     async fn models_of(&self, connection: &Connection) -> Result<Option<Vec<String>>, Error> {
+        let id = &connection.secret_id;
+        let of = |stored: &Stored| match kind(stored) {
+            SERVER => enabled(stored),
+            _ => Some(Vec::new()),
+        };
+        let none = Ok(Some(Vec::new()));
+        if let Some(details) = self.details {
+            return details.get(id).map_or(none, |stored| Ok(of(stored)));
+        }
         let sql = r#"SELECT "ciphertext" FROM "secrets"
             WHERE "id" = $1 AND "userId" = $2 AND "spaceId" IS NULL"#;
-        let id = &connection.secret_id;
         let params: [&dyn Param; 2] = [id, &self.actor.user_id];
         let Some(row) = self.db.first(sql, &params).await? else {
-            return Ok(Some(Vec::new()));
+            return none;
         };
-        let sealed: String = row.try_get(0)?;
-        let start = Instant::now();
         let services = &self.call.services;
-        let opened = services.sealer.open(&sealed, id).await;
-        let level = if opened.is_ok() {
-            Level::Info
-        } else {
-            Level::Warn
+        let Ok(plain) = open(services, row.try_get(0)?, id, "selection").await else {
+            return none;
         };
-        let fields = [
-            ("model.record_id", id.as_str().into()),
-            ("model.read_purpose", "selection".into()),
-            ("model.read_success", opened.is_ok().into()),
-            (
-                "model.read_ms",
-                (start.elapsed().as_secs_f64() * 1_000.0).round().into(),
-            ),
-        ];
-        services
-            .log
-            .emit(level, "model.credential.read", None, &fields);
-        let Ok(text) = opened else {
-            return Ok(Some(Vec::new()));
-        };
-        Ok(enabled_models(&services.contract, &text))
+        let stored = parse(&services.contract, &plain);
+        stored.map_or(none, |stored| Ok(of(&stored)))
     }
 
     /// The main model the member chose: the organization's connection they picked for this Space,
@@ -296,6 +305,7 @@ impl<Q: Queries> Connections<'_, Q> {
         Ok(Some(Main {
             provider: choice.provider,
             model: choice.model,
+            thinking: choice.thinking,
             connection,
             organization: false,
         }))
@@ -312,6 +322,7 @@ impl<Q: Queries> Connections<'_, Q> {
         Ok(Some(Main {
             provider: row.try_get(0)?,
             model: row.try_get(1)?,
+            thinking: None,
             connection: None,
             organization: true,
         }))

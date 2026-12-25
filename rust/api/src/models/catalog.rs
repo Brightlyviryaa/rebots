@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use rakazo_core::js::trim;
 use serde::Deserialize;
 
+pub const ANTHROPIC: &str = "anthropic";
 pub const COMPATIBLE: &str = "openai-compatible";
 pub const LOCAL: &str = "local";
 pub const OPENROUTER: &str = "openrouter";
@@ -27,6 +28,15 @@ pub struct HostCredentials {
     pub resolved_at_request: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignIn {
+    /// How long a sign-in lasts, where every one lasts as long, in milliseconds.
+    pub lifetime_ms: Option<f64>,
+    /// How long before its end its member hears of it.
+    pub warn_before_ms: Option<f64>,
+}
+
 /// What is known of a provider beyond its models.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,6 +47,10 @@ pub struct Provider {
     requires_host_configuration: bool,
     /// A small, cheap model that checks actions where nobody chose one for it.
     pub review_model: Option<String>,
+    /// Whether its models keep the order the member gave them.
+    #[serde(default)]
+    pub preserve_model_order: bool,
+    pub sign_in: Option<SignIn>,
 }
 
 #[derive(Deserialize)]
@@ -73,8 +87,14 @@ struct Facts {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Model {
     id: String,
+    label: String,
+    #[serde(default)]
+    reasoning: bool,
+    #[serde(default)]
+    thinking_levels: Vec<String>,
     #[serde(default)]
     hidden: bool,
 }
@@ -83,6 +103,7 @@ struct Model {
 #[serde(rename_all = "camelCase")]
 struct Offered {
     provider: String,
+    provider_name: String,
     auth: String,
     #[serde(default)]
     placeholder: bool,
@@ -156,34 +177,63 @@ pub fn allowed(setting: &str) -> Option<HashSet<String>> {
     (!names.is_empty()).then_some(names)
 }
 
+impl Offered {
+    /// Whether a key alone connects it.
+    fn takes_key(&self) -> bool {
+        !self.placeholder
+            && self.routing_fields.is_empty()
+            && matches!(self.auth.as_str(), "api-key" | "both")
+            && !provider(&self.provider).is_some_and(|known| known.requires_host_configuration)
+    }
+
+    fn named(&self) -> impl Iterator<Item = (&str, &str)> {
+        let offered = self.models.iter().filter(|model| !model.hidden);
+        offered.map(|model| (model.id.as_str(), model.label.as_str()))
+    }
+}
+
+fn offered() -> impl Iterator<Item = &'static Offered> {
+    LISTS.iter().flat_map(|lists| &lists.offered)
+}
+
+/// A provider an administrator can connect for everyone.
+pub struct Shareable {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// The ids and names of its models; nothing for a server of the administrator's own.
+    pub models: Option<Vec<(&'static str, &'static str)>>,
+}
+
+pub fn shareable_providers() -> impl Iterator<Item = Shareable> {
+    let providers = offered().filter(|of| of.provider == COMPATIBLE || of.takes_key());
+    let providers = providers.map(|of| Shareable {
+        id: &of.provider,
+        name: &of.provider_name,
+        models: (of.provider != COMPATIBLE).then(|| of.named().collect()),
+    });
+    providers.filter(|of| of.models.as_ref().is_none_or(|models| !models.is_empty()))
+}
+
 /// Whether an administrator can connect the model for everyone with a key alone.
 pub fn shareable(provider: &str, model: &str) -> bool {
-    let offered = LISTS.as_ref().map(|lists| lists.offered.iter());
-    let offered = offered
-        .into_iter()
-        .flatten()
-        .find(|of| of.provider == provider);
-    offered.is_some_and(|of| {
-        let listed = of
-            .models
-            .iter()
-            .any(|known| known.id == model && !known.hidden);
-        listed
-            && !of.placeholder
-            && of.routing_fields.is_empty()
-            && matches!(of.auth.as_str(), "api-key" | "both")
-            && !self::provider(provider).is_some_and(|known| known.requires_host_configuration)
-    })
+    let of = offered().find(|of| of.provider == provider);
+    of.is_some_and(|of| of.takes_key() && of.named().any(|(id, _)| id == model))
+}
+
+fn model(provider: &str, id: &str) -> Option<&'static Model> {
+    let mut models = offered().filter(|of| of.provider == provider);
+    models.find_map(|of| of.models.iter().find(|model| model.id == id))
 }
 
 /// Whether the catalog lists the model, whoever may use it.
-pub fn lists(provider: &str, model: &str) -> bool {
-    let offered = LISTS.as_ref().map(|lists| lists.offered.iter());
-    let mut offered = offered
-        .into_iter()
-        .flatten()
-        .filter(|of| of.provider == provider);
-    offered.any(|of| of.models.iter().any(|known| known.id == model))
+pub fn lists(provider: &str, id: &str) -> bool {
+    model(provider, id).is_some()
+}
+
+/// How much thinking a listed model can be asked for, where it thinks.
+pub fn thinking_levels(provider: &str, id: &str) -> Option<&'static [String]> {
+    let model = model(provider, id).filter(|model| model.reasoning)?;
+    Some(&model.thinking_levels)
 }
 
 #[cfg(test)]

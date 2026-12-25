@@ -13,7 +13,7 @@ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messag
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import type { ModelApiProtocol, ThinkingLevel } from "@rakazo/contracts";
+import type { ListedModelDetails, ModelApiProtocol, ThinkingLevel } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   DEFAULT_MODEL_CONTEXT_WINDOW,
@@ -33,7 +33,6 @@ import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
 import { CODEX_CLIENT_VERSION } from "../../../models/endpoints/codex-model-fields.js";
-import type { ListedModelDetails } from "../../../models/endpoints/listed-model-details.js";
 import { listedModelDetails } from "../../../models/endpoints/listed-model-details.js";
 import type { OpenAiCompatibleUrlPolicy } from "../../../models/endpoints/openai-compatible-url.js";
 import {

@@ -1,4 +1,4 @@
-import { ago } from "../world.mjs";
+import { ago, NOW } from "../world.mjs";
 
 const text = (words, extra = {}) => ({ kind: "text", text: words, ...extra });
 const received = (extra = {}) => ({
@@ -201,7 +201,7 @@ export async function seed(world) {
     reason: "News",
     opening: "Hello",
     status: "ringing",
-    expiresAt: new Date(Date.now() + 600_000).toISOString().replace(/\.\d+Z/, ".000Z"),
+    expiresAt: new Date(NOW + 1_200_000).toISOString().replace(/\.\d+Z/, ".000Z"),
     ...extra,
   });
   const rings = async (name, block, extra) => {

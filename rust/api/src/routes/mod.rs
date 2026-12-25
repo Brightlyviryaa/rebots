@@ -14,6 +14,7 @@ mod devices;
 mod groups;
 mod me;
 mod memory;
+mod models;
 mod onboarding;
 mod organizations;
 mod page_reviews;
@@ -60,6 +61,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(groups::PROCEDURES)
         .chain(me::PROCEDURES)
         .chain(memory::PROCEDURES)
+        .chain(models::PROCEDURES)
         .chain(onboarding::PROCEDURES)
         .chain(organizations::PROCEDURES)
         .chain(page_reviews::PROCEDURES)

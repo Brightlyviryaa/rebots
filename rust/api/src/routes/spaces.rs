@@ -11,9 +11,9 @@ use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 use crate::spaces::enrollment::Enrollment;
 use crate::spaces::overrides::{self, Setting};
-use crate::spaces::{self, enter, invites, members, navigation};
+use crate::spaces::{self, enter, invites, members, navigation, policy};
 
-pub const PROCEDURES: [(&str, Handler); 12] = procedures![
+pub const PROCEDURES: [(&str, Handler); 13] = procedures![
     "spaces/list" => list,
     "spaces/create" => create,
     "spaces/rename" => rename,
@@ -24,9 +24,14 @@ pub const PROCEDURES: [(&str, Handler); 12] = procedures![
     "spaces/invites/preview" => preview,
     "spaces/invites/accept" => accept,
     "spaces/invites/cancel" => cancel,
+    "spacePolicy/get" => policy,
     "spaceSettings/overrides" => list_overrides,
     "spaceSettings/setOverride" => set_override,
 ];
+
+async fn policy(call: Call, _: Value) -> Result<Value, Error> {
+    policy::view(&call).await
+}
 
 fn readable(name: &str) -> Result<&str, Error> {
     spaces::name(name)?.ok_or_else(|| {

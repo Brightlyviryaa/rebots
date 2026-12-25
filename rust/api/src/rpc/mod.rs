@@ -101,7 +101,7 @@ const BILLED: [&str; 5] = [
 /// Parts of the contract the TypeScript API still answers wherever organizations pay.
 const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
 /// Events for a product analytics provider, which the TypeScript API still sends.
-const TRACKED: &str = "analytics/";
+const TRACKED: [&str; 2] = ["analytics/", "models/disconnect"];
 /// Procedures that send email where a provider is configured, which the TypeScript API still does.
 const EMAILED: [&str; 3] = [
     "organizations/invitations/create",
@@ -120,16 +120,20 @@ const MEETING: &str = "bots/get";
 /// Procedures that answer what this server offers the person. The TypeScript API still knows it
 /// where members pay, or where a provider of meetings or of purchases is on.
 const OFFERS: [&str; 3] = ["me", "preferences/adoptTimezone", "preferences/update"];
-/// Looks for a model that can check actions, which the TypeScript API still does where members pay.
-const REVIEW: &str = "autoReview/";
+/// Looks for a model that can check actions, or that this server offers everyone, which the
+/// TypeScript API still does where members pay.
+const REVIEW: [&str; 2] = ["autoReview/", "models/deployment/"];
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 8] = [
+const SEALED: [&str; 11] = [
     "bots/ensureWebhookSecret",
     "bots/revealWebhookSecret",
     "bots/rotateWebhookSecret",
     "me",
+    "models/credentials",
+    "models/deployment/get",
+    "models/disconnect",
     "pages/get",
     "pages/setVisibility",
     "preferences/adoptTimezone",
@@ -206,8 +210,8 @@ impl Rpc {
         let offers = OFFERS.contains(&path) && (sells || site.meetings || site.payment_wallet);
         let elsewhere = site.billing && billed()
             || offers
-            || sells && path.starts_with(REVIEW)
-            || site.analytics && path.starts_with(TRACKED)
+            || sells && REVIEW.iter().any(|part| path.starts_with(part))
+            || site.analytics && TRACKED.iter().any(|part| path.starts_with(part))
             || site.sends_email && EMAILED.contains(&path)
             || site.apns && PUSHED.contains(&path)
             || site.meetings && path == MEETING

@@ -1,22 +1,11 @@
+import type { ListedModelDetails } from "@rakazo/contracts";
 import {
+  ListedModelNameSchema,
   ModelSettingsSchema,
   modelOutputLeavesInputRoom,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
-import * as z from "zod";
 import { INVALID, parseReasoningEfforts, parseSupportsImages } from "./codex-model-fields.js";
-
-const modelName = z
-  .string()
-  .trim()
-  .min(1)
-  .max(256)
-  .regex(/^[^\p{Cc}\p{Cf}\p{Cs}]+$/u);
-export const ListedModelDetailsSchema = ModelSettingsSchema.safeExtend({
-  displayName: modelName.optional(),
-  thinkingLevels: z.array(ThinkingLevelSchema).optional(),
-});
-export type ListedModelDetails = z.infer<typeof ListedModelDetailsSchema>;
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -83,7 +72,7 @@ export function listedModelDetails(
     details.maxTokens = undefined;
   const parsed = ModelSettingsSchema.safeParse(details);
   const displayName = [model.display_name, model.name]
-    .map((value) => modelName.safeParse(value).data)
+    .map((value) => ListedModelNameSchema.safeParse(value).data)
     .find((name) => name && !containsSecret?.(name));
   return listedDetails({
     ...(parsed.success ? parsed.data : { images: details.images, reasoning: details.reasoning }),

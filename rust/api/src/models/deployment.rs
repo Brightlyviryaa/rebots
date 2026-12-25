@@ -5,14 +5,20 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use rakazo_core::js::trim;
+use rakazo_contract::value::{Object, Value};
+use rakazo_core::failure::Failure;
+use rakazo_core::js::{is_space, trim};
 use rakazo_db::query::Queries;
+use regress::Regex;
 use serde::Deserialize;
 
 use super::Choice;
 use super::catalog::{
-    self, COMPATIBLE, LOCAL, OPENROUTER, canonical, decision_model, provider, usable,
+    self, COMPATIBLE, LOCAL, OPENROUTER, Shareable, canonical, decision_model, provider, usable,
 };
+use super::secret::{KEY, SERVER, field, kind, open, parse};
+use super::server::Servers;
+use crate::rpc::Services;
 use crate::rpc::error::Error;
 
 type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
@@ -31,6 +37,10 @@ pub struct Models {
     named: Option<String>,
     /// What checks actions for people who chose no model for it.
     pub checker: Option<Checker>,
+    /// What an operator says of the servers members connect.
+    pub servers: Servers,
+    /// Whether the catalog knows the model that stands in for a script.
+    pub knows_scripted: bool,
 }
 
 #[derive(Clone)]
@@ -43,6 +53,8 @@ pub struct Checker {
 
 const SCRIPTED: &str = "scripted";
 const JEV: &str = "jev";
+/// What the shared model's credential is sealed as.
+const RECORD: &str = "deployment-model";
 
 fn given(env: Env, name: &str) -> Option<String> {
     let value = trim(&env(name)?).to_owned();
@@ -112,7 +124,13 @@ impl Models {
                 .map(|on| on.default_model.clone())
                 .unwrap_or_default()
         };
+        let scripted = named.clone().or_else(|| {
+            let router = catalog::provider(OPENROUTER)?.deployment.as_ref()?;
+            Some(router.default_model.clone())
+        });
         let mut models = Self {
+            servers: Servers::from_env(env),
+            knows_scripted: scripted.is_some_and(|model| catalog::lists(OPENROUTER, &model)),
             model: named.clone().unwrap_or_else(usual),
             configured: keyed || host_credentials,
             host_credentials,
@@ -188,6 +206,62 @@ impl Models {
         self.allows(provider)
             && (provider == COMPATIBLE || named() || catalog::shareable(provider, model))
     }
+
+    /// The providers an administrator can connect for everyone, in the order of the catalog. A
+    /// model the operator named comes before all it lists.
+    fn providers(&self) -> Vec<Value> {
+        let named = self
+            .named
+            .as_deref()
+            .filter(|id| self.shareable(OPENROUTER, id));
+        let mut providers: Vec<_> = catalog::shareable_providers()
+            .filter(|of| self.allows(of.id))
+            .collect();
+        if named.is_some() {
+            providers.sort_by_key(|of| of.id != OPENROUTER);
+        }
+        let model = |id: &str, label: &str| -> Object {
+            [("id", id), ("label", label)].into_iter().collect()
+        };
+        let shown = providers.into_iter().map(|Shareable { id, name, models }| {
+            let mut shown: Object = [("id", id), ("name", name)].into_iter().collect();
+            if models.is_none() {
+                shown.insert("customEndpoint", true);
+            }
+            let first = named.filter(|_| id == OPENROUTER);
+            let first = first.map(|named| model(named, &label(named)));
+            let listed = models
+                .into_iter()
+                .flatten()
+                .map(|(id, label)| model(id, label));
+            shown.insert(
+                "models",
+                first.into_iter().chain(listed).collect::<Vec<_>>(),
+            );
+            Value::from(shown)
+        });
+        shown.collect()
+    }
+}
+
+/// The name a model goes by that only the operator named.
+fn label(id: &str) -> String {
+    // A trailing "latest" says that the model changes, not that it is the newest.
+    let marker = Regex::with_flags(r"\blatest\b\s*(?:\)\s*)?(?:\([^)]*\)\s*)?$", "i");
+    let Some(marker) = marker.ok().and_then(|marker| marker.find(id)) else {
+        return id.into();
+    };
+    let before = id.get(..marker.start()).unwrap_or_default();
+    let joins = |character: char| is_space(character) || matches!(character, '(' | '/' | '-');
+    let base = trim(before.trim_end_matches(joins));
+    let is_alias = id.to_lowercase();
+    match base {
+        "" => id.into(),
+        base if is_alias.ends_with("-latest") || is_alias.ends_with("/latest") => {
+            format!("{base} (auto-updates)")
+        }
+        base => base.into(),
+    }
 }
 
 /// What administrators saved for the whole server.
@@ -238,6 +312,40 @@ impl Settings {
         let credential = self.shared_credential.as_ref();
         credential.filter(|credential| !credential.is_empty())?;
         (!self.credits && models.shareable(provider, model)).then_some((provider, model))
+    }
+
+    /// What administrators see of the shared model. None can be set while members buy theirs.
+    pub async fn shown(&self, services: &Services) -> Result<Value, Error> {
+        let models = &services.site.models;
+        let shared = self.shared(models);
+        let credential = self.shared_credential.as_deref().unwrap_or_default();
+        let mut shown: Object = [
+            ("provider", shared.map(|(provider, _)| provider)),
+            ("modelId", shared.map(|(_, model)| model)),
+        ]
+        .into_iter()
+        .collect();
+        let mut key_saved = !credential.is_empty();
+        if shared.is_some_and(|(provider, _)| provider == COMPATIBLE) {
+            let plain = open(services, credential, RECORD, "deployment").await?;
+            let stored = parse(&services.contract, &plain)?;
+            key_saved = match kind(&stored) {
+                SERVER => {
+                    shown.insert("baseUrl", field(&stored, "baseUrl").clone());
+                    field(&stored, "apiKey").is_truthy()
+                }
+                KEY => true,
+                _ => return Err(Failure::new("Invalid deployment model credential").into()),
+            };
+        }
+        shown.insert("keySaved", key_saved);
+        let providers = if self.credits {
+            Vec::new()
+        } else {
+            models.providers()
+        };
+        shown.insert("providers", providers);
+        Ok(shown.into())
     }
 
     /// Whether another provider than the environment's is the default.

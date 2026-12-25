@@ -110,6 +110,14 @@ const set = (name, kind, id, spaces, extra = {}) => ({
   }),
   ...extra,
 });
+/**
+ * Node reads where items are placed in no order, so in that of the table where it is small. Which
+ * Space comes first decides where an item moves.
+ */
+const inOrder = async (world) => {
+  for (const table of ["agent_skill_spaces", "capability_install_spaces", "mcp_server_spaces"])
+    await world.owner.query(`CLUSTER "${table}" USING "${table}_pkey"`);
+};
 const choose = (name, space, chosen, extra = {}) => ({
   call: "availability/chooseForSpace",
   name,
@@ -121,7 +129,7 @@ const choose = (name, space, chosen, extra = {}) => ({
   ...extra,
 });
 
-export const steps = [
+const calls = [
   items,
   { ...items, name: "bob's", as: "bob" },
   { ...items, name: "signed out", as: undefined },
@@ -167,10 +175,7 @@ export const steps = [
     ["install", "plugin"],
     ["skill", "missing"],
   ]),
-  // What was everywhere moves to the first of the other Spaces, and only the table orders those.
-  choose("nothing", "home", [], {
-    before: (world) => world.owner.query(`CLUSTER "space_members" USING "space_members_pkey"`),
-  }),
+  choose("nothing", "home", []),
   choose("a taken name", "away", [["skill", "notes"]]),
   choose("a Space of others", "private", []),
   choose("a missing Space", "missing", []),
@@ -178,6 +183,7 @@ export const steps = [
   { ...items, name: "after choosing" },
   { ...set("an unknown kind", "bot", "notes", ["home"]) },
 ];
+export const steps = calls.map((step) => ({ before: inOrder, ...step }));
 
 export const tables = [
   "agent_skills",

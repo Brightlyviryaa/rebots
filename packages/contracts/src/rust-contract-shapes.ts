@@ -18,7 +18,12 @@ import { NavLinkSchema } from "./clients/nav-links.js";
 import { ServerUpdateRunSchema } from "./clients/server-updates.js";
 import { DeviceActionId, DeviceActions } from "./devices/device-actions.js";
 import { ScopedBatchAction } from "./integrations/approvals.js";
-import { ModelApiProtocolSchema } from "./models/model-connections.js";
+import {
+  ModelApiProtocolSchema,
+  ModelContextLimitsSchema,
+  ModelSettingsSchema,
+} from "./models/model-connections.js";
+import { ListedModelDetailsSchema, ModelDisplaySchema } from "./models/model-display.js";
 import { ModelHeadersSchema } from "./models/model-headers.js";
 
 /**
@@ -29,10 +34,14 @@ export const rustShapes: Record<string, ZodType> = {
   "approval/action": ScopedBatchAction,
   "audit/value": AuditEventMetadataSchema.valueType,
   "bot/template": BotTemplateContentSchema,
+  "model/cache": ModelContextLimitsSchema.shape.cacheCapabilities,
+  "model/display": ModelDisplaySchema.nullable(),
+  "model/listed": ListedModelDetailsSchema,
   "model/server": z.object({
     apiProtocol: ModelApiProtocolSchema.optional(),
     headers: ModelHeadersSchema.optional(),
   }),
+  "model/settings": ModelSettingsSchema,
   "page/collection": PageCollectionBindingSchema,
   "page/live": PageLiveBindingSchema,
   "page/state": PageStateSchema,

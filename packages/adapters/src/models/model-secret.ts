@@ -1,12 +1,14 @@
 import type { OAuthCredential } from "@earendil-works/pi-ai";
 import type { ModelBilling } from "@rakazo/adapter-kit";
 import type {
+  ListedModelDetails,
   ModelApiProtocol,
   ModelContextLimits,
   ModelSettings,
   ThinkingLevel,
 } from "@rakazo/contracts";
 import {
+  ListedModelDetailsSchema,
   MAX_MODEL_CONTEXT_WINDOW,
   MAX_MODEL_MAX_TOKENS,
   ModelApiProtocolSchema,
@@ -15,8 +17,7 @@ import {
   parseModelHeaders,
   parseThinkingLevels,
 } from "@rakazo/contracts";
-import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
-import { ListedModelDetailsSchema, listedDetails } from "./endpoints/listed-model-details.js";
+import { listedDetails } from "./endpoints/listed-model-details.js";
 
 const CORRUPT_MODEL_SECRET_MESSAGE =
   "Stored model credential is corrupt. Connect the provider again.";

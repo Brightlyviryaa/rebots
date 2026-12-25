@@ -16,7 +16,7 @@ export function stored(text, id) {
   return `v2:${Buffer.concat([salt, iv, tag, sealed]).toString("base64")}`;
 }
 /** As it once did. */
-function first(text) {
+export function first(text) {
   const { iv, sealed, tag } = gcm(createHash("sha256").update(ENCRYPTION_KEY).digest(), text);
   return Buffer.concat([iv, tag, sealed]).toString("base64");
 }

@@ -184,6 +184,7 @@ const LOGGED_ONCE = [
   "http.duration_ms",
   "db.pool.wait_ms",
   "model.read_ms",
+  "model.sign_in.elapsed_ms",
   "outage.ms",
   "outage.failures",
 ];
@@ -293,9 +294,10 @@ async function runStep(domain, step) {
     await until(() => sides.every(finished));
     same(name, "log", (side) => {
       const lines = linesOf(worlds[side], logs[side].get(answers[side].id));
+      const texts = lines.map((line) => JSON.stringify(line));
       // What a call reads side by side is logged in no order.
-      if (step.unorderedLog) lines.sort((one, two) => (one.itemId < two.itemId ? -1 : 1));
-      return shown(side, JSON.stringify(lines));
+      if (step.unorderedLog) texts.sort();
+      return shown(side, texts.join("\n"));
     });
   }
   if (!step.crossed) checks += 1;

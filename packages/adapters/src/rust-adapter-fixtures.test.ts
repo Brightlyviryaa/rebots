@@ -57,8 +57,9 @@ function keySetting({ deploymentApiKey }: DecisionModelSpec): string | undefined
 // The Rust backend (`rust/api`) keeps the same lists. After changing one, run this file with
 // `vitest -u`.
 it("gives the Rust backend the model catalog", async () => {
-  const providers = Map.groupBy(listPiCatalog(), (entry) => entry.provider);
-  const lines = [...providers.values()].map(provider);
+  const entries = listPiCatalog();
+  const providers = [...new Set(entries.map((entry) => entry.provider))];
+  const lines = providers.map((id) => provider(entries.filter((entry) => entry.provider === id)));
   await expect(`[\n${lines.join(",\n")}\n]\n`).toMatchFileSnapshot(`${FOLDER}/models.json`);
 });
 
@@ -90,8 +91,13 @@ it("gives the Rust backend what it needs to know about each provider", async () 
         {
           deployment: definition.deployment,
           hostCredentials: definition.hostCredentials,
+          preserveModelOrder: definition.preserveModelOrder,
           requiresHostConfiguration: definition.requiresHostConfiguration,
           reviewModel: definition.reviewModel,
+          signIn: definition.signIn && {
+            lifetimeMs: definition.signIn.lifetimeMs,
+            warnBeforeMs: definition.signIn.warnBeforeMs,
+          },
         },
       ]),
     ),

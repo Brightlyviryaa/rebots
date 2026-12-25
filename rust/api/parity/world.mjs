@@ -18,6 +18,8 @@ export const ago = (days) => new Date(NOW - days * DAY);
 export class World {
   constructor(tag, owner) {
     this.tag = tag;
+    /** How many bots there are, so that each is newer than the one before. */
+    this.bots = 0;
     this.owner = owner;
     this.saved = {};
     this.known = new Map();
@@ -96,6 +98,7 @@ export class World {
       userId: this.id(person),
       name: `Bot ${name}`,
       color: "#336699",
+      createdAt: new Date(NOW - DAY + this.bots++),
       updatedAt: ago(1),
       ...extra,
     });

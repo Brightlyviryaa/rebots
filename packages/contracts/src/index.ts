@@ -91,6 +91,7 @@ export * from "./models/deployment-model.js";
 export * from "./models/media-models.js";
 export * from "./models/model-backups.js";
 export * from "./models/model-connections.js";
+export * from "./models/model-display.js";
 export * from "./models/model-headers.js";
 export * from "./models/model-provider.js";
 export * from "./models/model-roles.js";

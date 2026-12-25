@@ -6,6 +6,7 @@ pub mod invites;
 pub mod members;
 pub mod navigation;
 pub mod overrides;
+pub mod policy;
 
 use std::sync::Arc;
 

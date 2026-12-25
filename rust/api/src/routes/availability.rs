@@ -77,7 +77,7 @@ impl Kind {
         };
         format!(
             r#"item."id", item."name", item."spaceId", item."userId", item."allSpaces", {secret}, {named}, {account_of},
-                ARRAY(SELECT placed."spaceId" FROM {placed} AS placed WHERE placed.{id} = item."id")"#
+                ARRAY(SELECT placed."spaceId" FROM {placed} AS placed WHERE placed.{id} = item."id" ORDER BY placed."spaceId")"#
         )
     }
 }
@@ -192,7 +192,7 @@ async fn require_free_name(
     let elevated = tx.elevate("owner's names across their spaces").await?;
     let (rows, message) = if item.kind == Kind::Skill {
         let sql = r#"SELECT item."spaceId", item."allSpaces", false,
-                ARRAY(SELECT placed."spaceId" FROM "agent_skill_spaces" AS placed WHERE placed."skillId" = item."id")
+                ARRAY(SELECT placed."spaceId" FROM "agent_skill_spaces" AS placed WHERE placed."skillId" = item."id" ORDER BY placed."spaceId")
             FROM "agent_skills" AS item
             WHERE item."userId" = $1 AND item."name" ILIKE $2 AND item."id" <> $3"#;
         let params: [&dyn Param; 3] = [&actor.user_id, &item.claimed, &item.id];
@@ -203,7 +203,7 @@ async fn require_free_name(
     } else {
         // An organization's servers reach every Space its members work in.
         let sql = r#"SELECT item."spaceId", item."allSpaces", item."organizationId" IS NOT NULL,
-                ARRAY(SELECT placed."spaceId" FROM "mcp_server_spaces" AS placed WHERE placed."serverId" = item."id")
+                ARRAY(SELECT placed."spaceId" FROM "mcp_server_spaces" AS placed WHERE placed."serverId" = item."id" ORDER BY placed."spaceId")
             FROM "mcp_servers" AS item
             WHERE item."slug" = $2 AND item."id" <> $3 AND (item."userId" = $1
                 OR EXISTS (SELECT 1 FROM "member" WHERE "organizationId" = item."organizationId"

@@ -203,9 +203,12 @@
     "local": {
       "requiresHostConfiguration": true
     },
-    "openai-compatible": {},
+    "openai-compatible": {
+      "preserveModelOrder": true
+    },
     "openai-codex": {
-      "reviewModel": "gpt-6-luna"
+      "reviewModel": "gpt-6-luna",
+      "signIn": {}
     },
     "openai": {
       "reviewModel": "gpt-6-luna"
@@ -222,7 +225,11 @@
         "keyEnv": "ANTHROPIC_API_KEY",
         "defaultModel": "claude-sonnet-5-6"
       },
-      "reviewModel": "claude-haiku-5-5"
+      "reviewModel": "claude-haiku-5-5",
+      "signIn": {
+        "lifetimeMs": 2419200000,
+        "warnBeforeMs": 345600000
+      }
     },
     "google": {},
     "google-vertex": {
@@ -250,8 +257,12 @@
     "qwen-token-plan-cn": {},
     "qwen-token-plan-individual": {},
     "qwen-token-plan-individual-cn": {},
-    "github-copilot": {},
-    "xai": {},
+    "github-copilot": {
+      "signIn": {}
+    },
+    "xai": {
+      "signIn": {}
+    },
     "deepseek": {
       "deployment": {
         "keyEnv": "DEEPSEEK_API_KEY",

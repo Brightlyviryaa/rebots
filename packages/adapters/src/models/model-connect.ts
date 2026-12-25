@@ -1,7 +1,9 @@
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import type {
+  ListedModelDetails,
   ModelConnectInput,
   ModelCredential,
+  ModelDisplay,
   ModelSettings,
   ThinkingLevel,
 } from "@rakazo/contracts";
@@ -27,12 +29,10 @@ import {
 } from "./endpoints/cloudflare-ai-gateway.js";
 import { dataRetentionForConnect } from "./endpoints/data-retention.js";
 import { vertexRoutingForConnect } from "./endpoints/google-vertex-routing.js";
-import type { ListedModelDetails } from "./endpoints/listed-model-details.js";
 import {
   compatibleEndpointPreset,
   normalizeOpenAiCompatibleBaseUrl,
 } from "./endpoints/openai-compatible-url.js";
-import type { ModelDisplay } from "./model-display.js";
 import { modelProviderDefinition } from "./model-provider-registry.js";
 import type { StoredModelSecret } from "./model-secret.js";
 import { parseModelSecret, serializeModelSecret } from "./model-secret.js";

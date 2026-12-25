@@ -14,6 +14,7 @@ use url::Url;
 use crate::http::client_build::{Minimums, deployed_web_build};
 use crate::http::client_ip::ClientIp;
 use crate::http::origins::Origins;
+use crate::memory::MemoryBudget;
 
 type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
@@ -27,6 +28,7 @@ const MIN_REQUEST_BYTES: usize = 16 * MIB;
 /// What this deployment offers.
 #[derive(Clone)]
 pub struct Site {
+    pub memory: MemoryBudget,
     /// Where the web app is.
     pub web_origin: Url,
     /// Whether websites can see a bot arrive from its owner's computer.
@@ -150,7 +152,10 @@ impl Settings {
         let request_bytes = (upload * MIB).div_ceil(3) * 4 + MIB;
         let allowlist = env("SIGNUP_ALLOWLIST").unwrap_or_default();
         let web = Url::parse(&web_origin).map_err(|error| error.to_string())?;
+        let kilobytes = env("RAKAZO_BOT_MEMORY_MAX_KB");
+        let kilobytes = kilobytes.and_then(|text| parse_number(&text));
         let site = Site {
+            memory: MemoryBudget::new(kilobytes.and_then(safe_integer)),
             browser_egress: flag(env, "USER_DEVICES_ENABLED", true)? && web.scheme() == "https",
             web_origin: web,
         };

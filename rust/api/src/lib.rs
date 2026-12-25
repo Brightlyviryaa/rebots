@@ -6,6 +6,7 @@ pub mod bots;
 pub mod config;
 pub mod http;
 mod jobs;
+mod memory;
 mod organizations;
 pub mod realtime;
 mod routes;

@@ -44,15 +44,28 @@ pub trait Queries: Send + Sync {
     }
 }
 
-/// Runs work again when it lost a conflict with other work, which changed nothing. A transaction
-/// that found no connection never started, so it can run again too.
-pub async fn retry_conflicts<T, F>(mut work: impl FnMut() -> F) -> Result<T, Error>
+/// A failure of work that may have changed nothing.
+pub trait Retryable {
+    /// Whether the work lost a conflict with other work, which changed nothing. A transaction that
+    /// found no connection never started, so it can run again too.
+    fn can_run_again(&self) -> bool;
+}
+
+impl Retryable for Error {
+    fn can_run_again(&self) -> bool {
+        self.is_conflict() || *self == Self::CheckoutTimeout
+    }
+}
+
+/// Runs work again when it lost a conflict.
+pub async fn retry_conflicts<T, E, F>(mut work: impl FnMut() -> F) -> Result<T, E>
 where
-    F: Future<Output = Result<T, Error>>,
+    E: Retryable,
+    F: Future<Output = Result<T, E>>,
 {
     for _ in 1..ATTEMPTS {
         match work().await {
-            Err(error) if error.is_conflict() || error == Error::CheckoutTimeout => {}
+            Err(error) if error.can_run_again() => {}
             outcome => return outcome,
         }
     }

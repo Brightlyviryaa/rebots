@@ -6,7 +6,9 @@ mod bots;
 mod calendar;
 mod collections;
 mod devices;
+mod memory;
 mod pins;
+mod scratchpad;
 mod site;
 mod spending_limit;
 mod usage;
@@ -34,7 +36,9 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(calendar::PROCEDURES)
         .chain(collections::PROCEDURES)
         .chain(devices::PROCEDURES)
+        .chain(memory::PROCEDURES)
         .chain(pins::PROCEDURES)
+        .chain(scratchpad::PROCEDURES)
         .chain(site::PROCEDURES)
         .chain(spending_limit::PROCEDURES)
         .chain(usage::PROCEDURES)
@@ -52,9 +56,13 @@ async fn member(call: &Call) -> Result<(), Error> {
 
 /// Whether the member owns the Space.
 pub async fn space_owner(call: &Call) -> Result<bool, Error> {
-    let Actor { user_id, space_id } = &call.actor;
+    owns_space(&call.db, &call.actor).await
+}
+
+pub async fn owns_space(db: &impl Queries, actor: &Actor) -> Result<bool, Error> {
+    let Actor { user_id, space_id } = actor;
     let sql = r#"SELECT "role" FROM "space_members" WHERE "spaceId" = $1 AND "userId" = $2"#;
-    let row = call.db.first(sql, &[space_id, user_id]).await?;
+    let row = db.first(sql, &[space_id, user_id]).await?;
     let role: Option<String> = row.map(|row| row.try_get(0)).transpose()?;
     Ok(role.is_some_and(|roles| roles.split(',').any(|role| trim(role) == "owner")))
 }

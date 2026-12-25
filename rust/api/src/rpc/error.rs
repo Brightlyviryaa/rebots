@@ -6,6 +6,7 @@ use rakazo_core::client_error::ClientError;
 use rakazo_core::failure::Failure;
 use rakazo_core::logging::{current, enrich};
 use rakazo_db::error::Error as DatabaseError;
+use rakazo_db::query::Retryable;
 
 use super::Services;
 
@@ -73,6 +74,12 @@ impl From<DatabaseError> for Error {
 impl From<rakazo_db::RowError> for Error {
     fn from(error: rakazo_db::RowError) -> Self {
         Self::Database(error.into())
+    }
+}
+
+impl Retryable for Error {
+    fn can_run_again(&self) -> bool {
+        matches!(self, Self::Database(error) if error.can_run_again())
     }
 }
 

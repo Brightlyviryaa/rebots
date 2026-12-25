@@ -106,7 +106,8 @@ together with Node.
 `contract` checks every procedure's input and output as Zod does, with the same messages, and reads
 and writes oRPC's wire format. `packages/contracts` stays the only place to change a schema:
 `packages/contracts/src/rust-contract-fixtures.test.ts` writes them to `contract/generated`, and
-fails when that is out of date. Run it with `vitest -u`.
+fails when that is out of date. Run it with `vitest -u`. Schemas Rust checks that no procedure
+names, such as what a phone answers, are listed in `rust-contract-shapes.ts`.
 
 A rule written as code, such as a `refine` or a `transform`, is written again in
 `contract/src/rules`. Its number there comes from its TypeScript text, so a changed rule has no Rust

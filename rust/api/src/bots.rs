@@ -1,11 +1,14 @@
-//! Bots as their Space's members reach them. Mirrors `getBot` in
-//! `packages/db/src/bots/bot-repository.ts` and `packages/db/src/bots/member-threads.ts`.
+//! Bots as their Space's members reach and change them. Mirrors `getBot` in
+//! `packages/db/src/bots/bot-repository.ts`, `bot-access.ts` and `member-threads.ts`.
 
 use rakazo_contract::value::Value;
-use rakazo_db::query::Queries;
+use rakazo_core::client_error::{ClientError, Kind};
+use rakazo_db::query::{Queries, Transaction};
 use rakazo_db::row_id;
+use rakazo_db::value::Param;
 
-use crate::routes::space_owner;
+use crate::auth::session::Actor;
+use crate::routes::{owns_space, space_owner};
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 
@@ -13,6 +16,8 @@ pub struct Bot {
     pub id: String,
     /// Who made it.
     pub user_id: String,
+    /// Whether each member has their own chat with it.
+    pub private: bool,
     pub browser_egress: Value,
 }
 
@@ -30,13 +35,15 @@ pub async fn get(call: &Call, bot_id: &str) -> Result<Bot, Error> {
     if !open && !space_owner(call).await? {
         return Err(Error::Missing);
     }
-    if row.try_get(2)? {
+    let private: bool = row.try_get(2)?;
+    if private {
         member_thread(call, bot_id).await?;
     }
     let egress: Option<serde_json::Value> = row.try_get(1)?;
     Ok(Bot {
         id: bot_id.to_owned(),
         user_id: row.try_get(0)?,
+        private,
         browser_egress: egress.into(),
     })
 }
@@ -56,4 +63,104 @@ pub async fn member_thread(call: &Call, bot_id: &str) -> Result<String, Error> {
     let row = call.db.first(sql, &[&bot_id, user]).await?;
     let missing = || rakazo_core::failure::Failure::new("Member chat was not created");
     Ok(row.ok_or_else(missing)?.try_get(0)?)
+}
+
+/// Which rows of `bot` a member who does not own the Space may see. The parameter holds their id.
+pub fn visible(bot: &str, user: &str) -> String {
+    format!(
+        r#"({bot}."access" = 'space' OR {bot}."userId" = {user} OR EXISTS (SELECT 1 FROM "bot_members" AS member
+            WHERE member."botId" = {bot}."id" AND member."userId" = {user}))"#
+    )
+}
+
+/// Whether the member may see the bot now, archived or not.
+pub async fn can_view(call: &Call, bot_id: &str) -> Result<bool, Error> {
+    let (space, user) = (&call.actor.space_id, &call.actor.user_id);
+    let owner = space_owner(call).await?;
+    let sql = format!(
+        r#"SELECT 1 FROM "bots" AS bot WHERE bot."id" = $1 AND bot."spaceId" = $2 AND ($4 OR {})"#,
+        visible("bot", "$3")
+    );
+    let params: [&dyn Param; 4] = [&bot_id, space, user, &owner];
+    Ok(call.db.first(&sql, &params).await?.is_some())
+}
+
+/// What decides who may change a bot.
+pub struct Control {
+    pub user_id: String,
+    pub private: bool,
+    selected: bool,
+    editable: bool,
+}
+
+const CONTROL: &str = r#"SELECT "userId", "conversationMode" = 'private', "access" = 'selected', "spaceRole" <> 'user'
+    FROM "bots" WHERE "id" = $1 AND "spaceId" = $2"#;
+
+impl Control {
+    async fn of(db: &impl Queries, actor: &Actor, bot_id: &str, lock: &str) -> Result<Self, Error> {
+        let sql = format!("{CONTROL}{lock}");
+        let row = db.first(&sql, &[&bot_id, &actor.space_id]).await?;
+        let row = row.ok_or(Error::Missing)?;
+        Ok(Self {
+            user_id: row.try_get(0)?,
+            private: row.try_get(1)?,
+            selected: row.try_get(2)?,
+            editable: row.try_get(3)?,
+        })
+    }
+
+    /// Holds the bot, so nobody changes who may do what with it before the transaction ends.
+    pub async fn locked(tx: &Transaction, actor: &Actor, bot_id: &str) -> Result<Self, Error> {
+        Self::of(tx, actor, bot_id, " FOR UPDATE").await
+    }
+}
+
+/// Refuses a member who may not change the bot: anyone but its creator, the Space's owners and,
+/// unless its chats are private, its editors. A bot they cannot see is missing.
+pub async fn assert_can_change(
+    db: &impl Queries,
+    actor: &Actor,
+    bot_id: &str,
+    bot: &Control,
+) -> Result<(), Error> {
+    if bot.user_id == actor.user_id || owns_space(db, actor).await? {
+        return Ok(());
+    }
+    let mut editor = bot.editable;
+    if bot.selected {
+        let sql = r#"SELECT "role" = 'editor' FROM "bot_members"
+            WHERE "botId" = $1 AND "spaceId" = $2 AND "userId" = $3"#;
+        let params: [&dyn Param; 3] = [&bot_id, &actor.space_id, &actor.user_id];
+        let row = db.first(sql, &params).await?.ok_or(Error::Missing)?;
+        editor = row.try_get(0)?;
+    }
+    let message = if bot.private {
+        "Only this bot's creator or a Space owner can change this bot's settings."
+    } else if editor {
+        return Ok(());
+    } else {
+        "You don't have permission to edit this bot."
+    };
+    Err(ClientError::new(Kind::Forbidden, message).into())
+}
+
+/// Holds the bot and refuses a member who may not change it.
+pub async fn changeable(tx: &Transaction, actor: &Actor, bot_id: &str) -> Result<Control, Error> {
+    let bot = Control::locked(tx, actor, bot_id).await?;
+    assert_can_change(tx, actor, bot_id, &bot).await?;
+    Ok(bot)
+}
+
+/// Refuses a member who may not change the bot now.
+pub async fn assert_changeable(call: &Call, bot_id: &str) -> Result<(), Error> {
+    let bot = Control::of(&call.db, &call.actor, bot_id, "").await?;
+    assert_can_change(&call.db, &call.actor, bot_id, &bot).await
+}
+
+/// The bot switched between one shared chat and private chats after its caller read it.
+pub fn chat_moved() -> Error {
+    let message = "This chat changed. Open it again to send.";
+    ClientError::new(Kind::Conflict, message)
+        .with_code("CHAT_MOVED")
+        .into()
 }

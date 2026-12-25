@@ -91,11 +91,12 @@ await Promise.all([
   start("rust", join(built, "rakazo-api"), [], { API_UPSTREAM: "http://127.0.0.1:3951" }),
 ]);
 const run = randomBytes(3).toString("hex");
-const worlds = { typescript: new World(`t${run}`, owner), rust: new World(`r${run}`, owner) };
+/** Each part of the contract gets its own two, so none trips over what another left. */
+const worlds = {};
 const sides = ["typescript", "rust"];
 const signals = { typescript: [], rust: [] };
 listener.on("notification", ({ payload }) => {
-  for (const side of sides) if (payload.includes(worlds[side].tag)) signals[side].push(payload);
+  for (const side of sides) if (payload.includes(worlds[side]?.tag)) signals[side].push(payload);
 });
 await listener.query("LISTEN rakazo_events");
 
@@ -243,7 +244,13 @@ async function runStep(domain, step) {
   const answers = {};
   for (const side of sides) answers[side] = await send(side, step);
   same(name, "status", (side) => answers[side].status);
-  same(name, "body", (side) => worlds[side].plain(answers[side].body));
+  same(name, "body", (side) => {
+    const body = worlds[side].plain(answers[side].body);
+    if (!step.unordered) return body;
+    const { json } = JSON.parse(body);
+    const parts = Array.isArray(json) ? json.map((row) => JSON.stringify(row)) : json.split(/\n+/);
+    return parts.filter(Boolean).sort();
+  });
   same(name, "headers", (side) => headersOf(worlds[side], answers[side].headers));
   for (const side of sides) step.save?.(worlds[side], JSON.parse(answers[side].body).json);
   const native = !step.crossed && (step.native ?? true);
@@ -270,8 +277,11 @@ async function runStep(domain, step) {
 const files = readdirSync(new URL("domains/", import.meta.url))
   .map((file) => file.slice(0, -4))
   .filter((domain) => domain !== "outage");
-for (const side of sides) await worlds[side].seed();
-for (const domain of asked.length ? asked : files.sort()) {
+for (const [index, domain] of (asked.length ? asked : files.sort()).entries()) {
+  for (const side of sides) {
+    worlds[side] = new World(`${side[0]}${run}${index}x`, owner);
+    await worlds[side].seed();
+  }
   const { seed, steps, tables } = await import(`./domains/${domain}.mjs`);
   for (const side of sides) await seed?.(worlds[side]);
   const before = checks;

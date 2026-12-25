@@ -20,7 +20,7 @@ mod page_reviews;
 mod pages;
 mod pins;
 mod scratchpad;
-mod sections;
+pub mod sections;
 mod server;
 mod site;
 mod spaces;

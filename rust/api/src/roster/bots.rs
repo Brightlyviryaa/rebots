@@ -11,7 +11,7 @@ use rakazo_db::Row;
 use rakazo_db::query::Queries;
 use rakazo_db::value::{Param, Timestamp};
 
-use super::{Run, STATE, State, active_runs, avatar_set, busy, previews};
+use super::{Run, STATE, State, active_runs, avatar_set, busy, may_edit, previews};
 use crate::bots;
 use crate::routes::{moment, space_owner, text};
 use crate::rpc::Call;
@@ -103,7 +103,8 @@ pub async fn list(call: &Call, which: Which<'_>) -> Result<Vec<Value>, Error> {
         .filter(|bot| bot.private && bot.thread.is_none());
     let new: Vec<_> = new.map(|bot| bot.id.clone()).collect();
     if !new.is_empty() {
-        bots::add_member_threads(call, &new).await?;
+        let (space, user) = (&call.actor.space_id, &call.actor.user_id);
+        bots::add_member_threads(&call.db, space, user, &new).await?;
         bots = read(call, which, owner).await?;
     }
     let ids: Vec<_> = bots.iter().map(|bot| bot.id.clone()).collect();
@@ -215,11 +216,7 @@ impl Seen<'_> {
         let maker: String = row.try_get(3)?;
         let manages = maker == self.call.actor.user_id || self.owner;
         let role: Option<String> = row.try_get(34)?;
-        let edits = match row.try_get(32)? {
-            _ if bot.private => false,
-            true => role.as_deref() == Some("editor"),
-            false => row.try_get(33)?,
-        };
+        let edits = !bot.private && may_edit(row.try_get(32)?, row.try_get(33)?, role.as_deref());
         let state = State::read(row, 43)?;
         let muted = match state.muted {
             Some(muted) => muted,

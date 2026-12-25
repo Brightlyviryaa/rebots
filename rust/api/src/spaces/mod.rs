@@ -4,6 +4,7 @@
 pub mod enrollment;
 pub mod invites;
 pub mod members;
+pub mod navigation;
 pub mod overrides;
 
 use std::sync::Arc;

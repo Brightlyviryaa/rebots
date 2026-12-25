@@ -3,6 +3,7 @@
 //! `bots/bot-previews.ts`.
 
 pub mod bots;
+pub mod elsewhere;
 pub mod groups;
 mod previews;
 
@@ -61,6 +62,15 @@ fn busy<'a>(runs: impl IntoIterator<Item = &'a Run>) -> Option<&'a str> {
     let run = run.or_else(|| runs.iter().find(|status| **status == "running"));
     let run = run.or_else(|| runs.iter().find(|status| **status == "leased"));
     run.or(runs.first()).copied()
+}
+
+/// Whether a member who neither made the bot nor owns the Space may change it, unless it is private.
+fn may_edit(selected: bool, open: bool, role: Option<&str>) -> bool {
+    if selected {
+        role == Some("editor")
+    } else {
+        open
+    }
 }
 
 /// One person's own state on a chat, from the columns `STATE` names.

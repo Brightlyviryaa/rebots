@@ -79,18 +79,22 @@ pub struct Scoped {
     pub(crate) scope: Arc<Scope>,
 }
 
-/// Runs a lone statement again when it lost a deadlock.
+/// Runs a lone statement again when it lost a deadlock. Boxed, so work with many statements stays
+/// small on the stack.
 macro_rules! lone {
-    ($self:ident, $run:ident, $sql:ident, $params:ident) => {{
-        let mut attempt = 1;
-        loop {
-            let held = $self.pool.checkout(&$self.scope).await?;
-            match held.$run($sql, $params, QUERY_TIMEOUT).await {
-                Err(error) if error.is_conflict() && attempt < ATTEMPTS => attempt += 1,
-                outcome => break outcome,
+    ($self:ident, $run:ident, $sql:ident, $params:ident) => {
+        Box::pin(async move {
+            let mut attempt = 1;
+            loop {
+                let held = $self.pool.checkout(&$self.scope).await?;
+                match held.$run($sql, $params, QUERY_TIMEOUT).await {
+                    Err(error) if error.is_conflict() && attempt < ATTEMPTS => attempt += 1,
+                    outcome => break outcome,
+                }
             }
-        }
-    }};
+        })
+        .await
+    };
 }
 
 impl Queries for Scoped {
@@ -134,7 +138,7 @@ impl Default for Options {
 impl Scoped {
     /// Opens a transaction. Dropped without `commit`, it is rolled back.
     pub async fn begin(&self, options: Options) -> Result<Transaction, Error> {
-        let held = self.pool.checkout(&self.scope).await?;
+        let held = Box::pin(self.pool.checkout(&self.scope)).await?;
         let isolation = match options.isolation {
             Isolation::ReadCommitted => "",
             Isolation::RepeatableRead => " ISOLATION LEVEL REPEATABLE READ",
@@ -154,7 +158,7 @@ impl Scoped {
             system: matches!(*self.scope, Scope::System { .. }),
             pool: self.pool.clone(),
         };
-        transaction.held()?.batch(&begin, options.budget).await?;
+        Box::pin(transaction.held()?.batch(&begin, options.budget)).await?;
         Ok(transaction)
     }
 }
@@ -218,7 +222,7 @@ impl Transaction {
         }
         // An answer that does not come leaves open whether the changes are in, so it is waited for
         // longer than the rest.
-        let committed = self.held()?.batch("COMMIT", QUERY_TIMEOUT).await;
+        let committed = Box::pin(self.held()?.batch("COMMIT", QUERY_TIMEOUT)).await;
         // A refused commit has rolled back already.
         drop(self.held.take());
         committed
@@ -267,12 +271,12 @@ impl Transaction {
 impl Queries for Transaction {
     async fn rows(&self, sql: &str, params: &[&dyn Param]) -> Result<Vec<Row>, Error> {
         let left = self.ready()?;
-        self.told(self.held()?.rows(sql, params, left).await)
+        self.told(Box::pin(self.held()?.rows(sql, params, left)).await)
     }
 
     async fn execute(&self, sql: &str, params: &[&dyn Param]) -> Result<u64, Error> {
         let left = self.ready()?;
-        self.told(self.held()?.execute(sql, params, left).await)
+        self.told(Box::pin(self.held()?.execute(sql, params, left)).await)
     }
 }
 

@@ -3,7 +3,7 @@
 
 use rakazo_contract::value::Value;
 use rakazo_core::client_error::{ClientError, Kind};
-use rakazo_db::query::{Queries, Transaction};
+use rakazo_db::query::{Queries, Scoped, Transaction};
 use rakazo_db::row_id;
 use rakazo_db::value::Param;
 
@@ -81,14 +81,18 @@ pub async fn member_thread(call: &Call, bot_id: &str) -> Result<String, Error> {
 }
 
 /// Gives the member a chat with each of these private bots. One somebody else just made stays.
-pub async fn add_member_threads(call: &Call, bots: &[String]) -> Result<(), Error> {
-    let (space, user) = (&call.actor.space_id, &call.actor.user_id);
+pub async fn add_member_threads(
+    db: &Scoped,
+    space: &str,
+    user: &str,
+    bots: &[String],
+) -> Result<(), Error> {
     let ids = bots.iter().map(|_| row_id::create());
     let ids = ids.collect::<Result<Vec<_>, _>>()?;
     let sql = r#"INSERT INTO "threads" ("id", "spaceId", "memberBotId", "memberUserId", "userId")
         SELECT made."id", $3, made."bot", $4, $4 FROM unnest($1::text[], $2::text[]) AS made("id", "bot")
         ON CONFLICT DO NOTHING"#;
-    call.db.execute(sql, &[&ids, &bots, space, user]).await?;
+    db.execute(sql, &[&ids, &bots, &space, &user]).await?;
     Ok(())
 }
 

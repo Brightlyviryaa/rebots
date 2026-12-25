@@ -167,7 +167,10 @@ export const steps = [
     ["install", "plugin"],
     ["skill", "missing"],
   ]),
-  choose("nothing", "home", []),
+  // What was everywhere moves to the first of the other Spaces, and only the table orders those.
+  choose("nothing", "home", [], {
+    before: (world) => world.owner.query(`CLUSTER "space_members" USING "space_members_pkey"`),
+  }),
   choose("a taken name", "away", [["skill", "notes"]]),
   choose("a Space of others", "private", []),
   choose("a missing Space", "missing", []),

@@ -24,7 +24,7 @@ const LIVE: &str = r#"EXISTS (SELECT 1 FROM "spaces" AS live WHERE live."organiz
     AND live."isDefault" AND live."deletingAt" IS NULL)"#;
 
 /// The condition that the organization `id` names is not being deleted.
-fn live(id: &str) -> String {
+pub fn live(id: &str) -> String {
     LIVE.replace('$', id)
 }
 

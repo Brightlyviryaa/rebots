@@ -11,9 +11,10 @@ use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 use crate::spaces::enrollment::Enrollment;
 use crate::spaces::overrides::{self, Setting};
-use crate::spaces::{self, enter, invites, members};
+use crate::spaces::{self, enter, invites, members, navigation};
 
-pub const PROCEDURES: [(&str, Handler); 11] = procedures![
+pub const PROCEDURES: [(&str, Handler); 12] = procedures![
+    "spaces/list" => list,
     "spaces/create" => create,
     "spaces/rename" => rename,
     "spaces/members/list" => list_members,
@@ -43,6 +44,14 @@ fn done_in<'a>(action: &'static str, space_id: &'a str) -> Change<'a> {
         label: None,
         metadata: json!({}),
     }
+}
+
+async fn list(call: Call, input: Value) -> Result<Value, Error> {
+    let asked = navigation::Asked {
+        avatar_files: input.at("avatarFiles").is_truthy(),
+        inbox: input.at("inbox").is_truthy(),
+    };
+    Ok(navigation::listed(&call, asked).await?.into())
 }
 
 async fn create(call: Call, input: Value) -> Result<Value, Error> {

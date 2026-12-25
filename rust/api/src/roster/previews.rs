@@ -377,3 +377,26 @@ pub async fn of_row(
         .map(|blocks| text(blocks))
         .unwrap_or_default())
 }
+
+/// The text of each chat's newest message, past the empty one that ends a call, and when the chat
+/// last moved.
+pub async fn newest(
+    services: &Services,
+    db: &Scoped,
+    threads: &[String],
+) -> Result<HashMap<String, (String, Timestamp)>, Error> {
+    let sql = r#"SELECT m."id", m."blocks", thread."id", thread."spaceId",
+            (SELECT "createdAt" FROM "messages" WHERE "threadId" = thread."id" ORDER BY "seq" DESC LIMIT 1)
+        FROM "threads" AS thread CROSS JOIN LATERAL (
+            SELECT "id", "blocks" FROM "messages"
+            WHERE "threadId" = thread."id" AND NOT "blocks" @> '[{"kind":"voice_call"}]'
+            ORDER BY "seq" DESC LIMIT 1
+        ) AS m WHERE thread."id" = ANY($1)"#;
+    let mut newest = HashMap::new();
+    for row in db.rows(sql, &[&threads]).await? {
+        let thread: String = row.try_get(2)?;
+        let text = of_row(services, &row, 0, &thread, row.try_get(3)?).await?;
+        newest.insert(thread, (text, row.try_get(4)?));
+    }
+    Ok(newest)
+}

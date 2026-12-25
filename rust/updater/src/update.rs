@@ -169,7 +169,7 @@ impl Updater {
     /// What an update would do. It changes nothing.
     pub async fn plan(&self, request: Request) -> Result<Value, Failure> {
         let turn = Turn::take(&self.planning, "A plan is already running.")?;
-        self.finish(turn, self.planned(request)).await
+        self.finish(turn, Box::pin(self.planned(request))).await
     }
 
     /// The image names a scheduled update uses: only the official ones.
@@ -381,7 +381,7 @@ impl Updater {
     pub async fn apply(&self, request: Request) -> Result<Record, Failure> {
         let turn = self.update_turn()?;
         let work = async { Ok(self.remember(self.applied(request).await?)) };
-        self.finish(turn, work).await
+        self.finish(turn, Box::pin(work)).await
     }
 
     /// Starts an update that the caller does not wait for.
@@ -417,12 +417,12 @@ impl Updater {
             });
             done
         };
-        self.finish(turn, work).await
+        self.finish(turn, Box::pin(work)).await
     }
 
     pub async fn roll_back(&self) -> Result<Record, Failure> {
         let turn = self.update_turn()?;
         let work = async { Ok(self.remember(self.rolled_back().await?)) };
-        self.finish(turn, work).await
+        self.finish(turn, Box::pin(work)).await
     }
 }

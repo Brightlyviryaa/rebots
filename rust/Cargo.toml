@@ -55,6 +55,8 @@ unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
 indexing_slicing = "deny"
+# A future too large for the stack of its thread ends the whole process.
+large_futures = "deny"
 
 [profile.release]
 lto = "thin"

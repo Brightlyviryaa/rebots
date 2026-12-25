@@ -27,7 +27,7 @@ pub const POLICIES: [&str; 7] = [
 
 /// The organization made for a person when they signed up, while they did nothing in it and belong
 /// to another one. It stays out of their list, and they never land in it.
-async fn hidden(db: &impl Queries, user_id: &str) -> Result<Option<String>, Error> {
+pub async fn hidden(db: &impl Queries, user_id: &str) -> Result<Option<String>, Error> {
     let unused = |table: &str| {
         format!(
             r#"NOT EXISTS (SELECT 1 FROM "{table}" AS own WHERE own."organizationId" = made."id")"#

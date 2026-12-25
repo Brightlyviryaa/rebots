@@ -321,7 +321,7 @@ pub async fn answer(app: Arc<App>, request: Request<Incoming>) -> Result<Respons
     let work = tokio::spawn(async move {
         let (method, headers) = (request.method().clone(), request.headers().clone());
         let log = app.log.clone();
-        let work = routed(app, request, gone.clone());
+        let work = Box::pin(routed(app, request, gone.clone()));
         logged(&log, method, &headers, &gone, work).await
     });
     work.await.map_err(|_| Aborted)

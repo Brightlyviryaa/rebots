@@ -255,7 +255,7 @@ pub async fn answer(
     let tasks = app.tasks.clone();
     let work = tasks.spawn(async move {
         let (method, headers) = (request.method().clone(), request.headers().clone());
-        let work = app.rpc(&path, &caller, request);
+        let work = Box::pin(app.rpc(&path, &caller, request));
         match logged_unless(&app.log, method, &headers, &gone, work).await {
             Ok(response) => response,
             Err(request) => app.forward(&caller, *request).await,

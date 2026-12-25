@@ -23,7 +23,7 @@ pub const PROCEDURES: [(&str, Handler); 4] = procedures![
 
 const SECTION: &str = r#""id", "name", "position", "createdAt", "updatedAt""#;
 
-fn section(row: &Row) -> Result<Value, Error> {
+pub fn section(row: &Row) -> Result<Value, Error> {
     let section = [
         ("id", text(row, 0)?),
         ("name", text(row, 1)?),

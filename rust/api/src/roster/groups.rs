@@ -6,7 +6,7 @@ use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::js::trim;
 use rakazo_core::names::is_readable;
-use rakazo_db::query::{Options, Queries, Transaction};
+use rakazo_db::query::{Options, Queries, Scoped, Transaction};
 use rakazo_db::row_id;
 use rakazo_db::value::{Name, Param, Timestamp};
 
@@ -38,12 +38,12 @@ struct Member {
 }
 
 /// Each group's bots in the order they were given.
-async fn members(call: &Call, groups: &[String]) -> Result<HashMap<String, Vec<Member>>, Error> {
+async fn members(db: &Scoped, groups: &[String]) -> Result<HashMap<String, Vec<Member>>, Error> {
     let sql = r#"SELECT member."groupId", bot."id", bot."name", bot."color", bot."avatarSet", bot."archivedAt" IS NOT NULL
         FROM "chat_group_members" AS member JOIN "bots" AS bot ON bot."id" = member."botId"
         WHERE member."groupId" = ANY($1) ORDER BY member."createdAt", member."botId""#;
     let mut members: HashMap<String, Vec<Member>> = HashMap::new();
-    for row in call.db.rows(sql, &[&groups]).await? {
+    for row in db.rows(sql, &[&groups]).await? {
         let member = Member {
             bot: row.try_get(1)?,
             name: row.try_get(2)?,
@@ -77,9 +77,19 @@ fn opens(members: &[Member]) -> bool {
     i64::try_from(active).is_ok_and(|active| active >= GROUP_MIN)
 }
 
-/// The groups, pinned first, then those that changed last.
 pub async fn list(call: &Call, which: Which<'_>) -> Result<Vec<Value>, Error> {
-    let (space, user) = (&call.actor.space_id, &call.actor.user_id);
+    let space = std::slice::from_ref(&call.actor.space_id);
+    read(call, &call.db, space, which).await
+}
+
+/// The groups of these Spaces, pinned first, then those that changed last.
+pub async fn read(
+    call: &Call,
+    db: &Scoped,
+    spaces: &[String],
+    which: Which<'_>,
+) -> Result<Vec<Value>, Error> {
+    let user = &call.actor.user_id;
     let (closed, one) = match which {
         Which::Active => (false, None),
         Which::Closed => (true, None),
@@ -88,7 +98,7 @@ pub async fn list(call: &Call, which: Which<'_>) -> Result<Vec<Value>, Error> {
     // A chat list passes over the empty message that ends a call.
     let sql = format!(
         r#"SELECT chat."id", chat."name", chat."pinned", chat."sectionId", chat."archivedAt", chat."createdAt",
-            chat."updatedAt", thread."id", newest."id", newest."blocks", {STATE}
+            chat."updatedAt", thread."id", newest."id", newest."blocks", {STATE}, chat."spaceId"
         FROM "chat_groups" AS chat
         LEFT JOIN "threads" AS thread ON thread."groupId" = chat."id"
         LEFT JOIN "thread_reads" AS state ON state."threadId" = thread."id" AND state."userId" = $2
@@ -97,23 +107,23 @@ pub async fn list(call: &Call, which: Which<'_>) -> Result<Vec<Value>, Error> {
                 AND ($3::text IS NOT NULL OR NOT "blocks" @> '[{{"kind":"voice_call"}}]')
             ORDER BY "seq" DESC LIMIT 1
         ) AS newest ON true
-        WHERE chat."spaceId" = $1 AND ($3::text IS NULL OR chat."id" = $3)
+        WHERE chat."spaceId" = ANY($1) AND ($3::text IS NULL OR chat."id" = $3)
             AND CASE WHEN $4 THEN chat."archivedAt" IS NOT NULL OR EXISTS (
                 SELECT 1 FROM "chat_group_members" AS member JOIN "bots" AS bot ON bot."id" = member."botId"
                 WHERE member."groupId" = chat."id" AND bot."archivedAt" IS NOT NULL
             ) ELSE chat."archivedAt" IS NULL END
         ORDER BY chat."pinned" DESC, chat."updatedAt" DESC"#
     );
-    let params: [&dyn Param; 4] = [space, user, &one, &closed];
-    let rows = call.db.rows(&sql, &params).await?;
+    let params: [&dyn Param; 4] = [&spaces, user, &one, &closed];
+    let rows = db.rows(&sql, &params).await?;
     let ids = rows.iter().map(|row| Ok(row.try_get(0)?));
     let ids = ids.collect::<Result<Vec<String>, Error>>()?;
-    let mut members = members(call, &ids).await?;
+    let mut members = members(db, &ids).await?;
     let bots = members.values().flatten().map(|member| member.bot.clone());
     let mut bots: Vec<_> = bots.collect();
     bots.sort_unstable();
     bots.dedup();
-    let runs = active_runs(&call.db, &bots, None).await?;
+    let runs = active_runs(db, &bots, None).await?;
     let mut groups = Vec::with_capacity(rows.len());
     for (row, id) in rows.iter().zip(ids) {
         let mut members = members.remove(&id).unwrap_or_default();
@@ -126,13 +136,14 @@ pub async fn list(call: &Call, which: Which<'_>) -> Result<Vec<Value>, Error> {
         if !closed {
             members.retain(|member| !member.archived);
         }
+        let space: &str = row.try_get(13)?;
         let thread: Option<String> = row.try_get(7)?;
         let thread = thread.ok_or(Error::Missing)?;
         let preview = previews::of_row(&call.services, row, 8, &thread, space).await?;
         let state = State::read(row, 10)?;
         let group = [
             ("id", Value::from(id)),
-            ("spaceId", space.as_str().into()),
+            ("spaceId", space.into()),
             ("name", text(row, 1)?),
             ("pinned", row.try_get::<_, bool>(2)?.into()),
             ("sectionId", text(row, 3)?),

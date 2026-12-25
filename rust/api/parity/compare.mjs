@@ -219,9 +219,8 @@ async function table(world, name) {
     "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
     [name],
   );
-  const scoped = ["spaceId", "userId"].filter((key) =>
-    columns.some((column) => column.column_name === key),
-  );
+  const owners = ["spaceId", "userId", "organizationId", "createdByUserId", "actorId"];
+  const scoped = owners.filter((key) => columns.some((column) => column.column_name === key));
   const { rows } = await owner.query(
     `SELECT to_jsonb(t) AS row FROM "${name}" t WHERE ${scoped.map((key) => `"${key}" LIKE $1`).join(" OR ")}`,
     [`${world.tag}%`],

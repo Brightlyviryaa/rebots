@@ -33,6 +33,10 @@ pub struct Site {
     pub web_origin: Url,
     /// Whether websites can see a bot arrive from its owner's computer.
     pub browser_egress: bool,
+    /// Whether the server sends account email, so that people can prove their address.
+    pub sends_email: bool,
+    /// Whether organizations pay for seats here.
+    pub billing: bool,
 }
 
 pub struct Settings {
@@ -114,6 +118,38 @@ fn flag(env: Env, name: &str, fallback: bool) -> Result<bool, String> {
     }
 }
 
+fn is_given(env: Env, name: &str) -> bool {
+    env(name).is_some_and(|value| !trim(&value).is_empty())
+}
+
+/// Whether the stand-in for a provider is switched on, which production ignores.
+fn emulated(env: Env, name: &str) -> bool {
+    env("NODE_ENV").as_deref() != Some("production") && env(name).as_deref() == Some("true")
+}
+
+/// Whether a provider of account email is chosen.
+fn sends_email(env: Env) -> Result<bool, String> {
+    let provider = env("EMAIL_PROVIDER").unwrap_or_default();
+    let chosen = match trim(&provider) {
+        "" => is_given(env, "SMTP_URL"),
+        "none" => false,
+        "smtp" | "resend" => true,
+        _ => return Err("EMAIL_PROVIDER must be none, smtp, or resend".into()),
+    };
+    Ok(chosen || emulated(env, "EMAIL_EMULATOR"))
+}
+
+/// Whether organizations pay through a provider. A partial configuration counts, since the
+/// TypeScript API refuses to start with it.
+fn billing(env: Env) -> bool {
+    let stripe = [
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET",
+        "STRIPE_PRICE_ID",
+    ];
+    stripe.iter().any(|name| is_given(env, name)) || emulated(env, "BILLING_EMULATOR")
+}
+
 fn upload_mib(value: Option<String>) -> Result<usize, String> {
     let value = value.unwrap_or_default();
     let value = trim(&value);
@@ -158,6 +194,8 @@ impl Settings {
             memory: MemoryBudget::new(kilobytes.and_then(safe_integer)),
             browser_egress: flag(env, "USER_DEVICES_ENABLED", true)? && web.scheme() == "https",
             web_origin: web,
+            sends_email: sends_email(env)?,
+            billing: billing(env),
         };
         Ok(Self {
             site,
@@ -211,9 +249,30 @@ mod tests {
             ("CLIENT_IP_HEADER", "a b"),
             ("TRUSTED_PROXIES", "10.0.0.0/8, 10.0.0.0/40"),
             ("USER_DEVICES_ENABLED", "maybe"),
+            ("EMAIL_PROVIDER", "pigeon"),
             ("RAKAZO_MIN_CLIENT_BUILD", "web"),
         ] {
             assert!(load(name, value).is_err(), "{name}={value}");
+        }
+    }
+
+    #[test]
+    fn knows_which_services_the_typescript_api_uses() {
+        for (name, value, sends_email, billing) in [
+            ("", "", false, false),
+            ("EMAIL_PROVIDER", " smtp ", true, false),
+            ("EMAIL_PROVIDER", "none", false, false),
+            ("SMTP_URL", "smtp://mail.example", true, false),
+            ("EMAIL_EMULATOR", "true", true, false),
+            ("STRIPE_SECRET_KEY", "sk_test", false, true),
+            ("BILLING_EMULATOR", "true", false, true),
+        ] {
+            let site = load(name, value).unwrap().site;
+            assert_eq!(
+                (site.sends_email, site.billing),
+                (sends_email, billing),
+                "{name}"
+            );
         }
     }
 

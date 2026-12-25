@@ -14,6 +14,8 @@ use serde_json::json;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
+use crate::organizations::GUEST;
+
 const CHANNEL: &str = "rakazo_events";
 /// Postgres refuses a notification of 8,000 bytes.
 const MAX_BYTES: usize = 7_900;
@@ -66,10 +68,53 @@ impl Signals {
         let source = format!("{kind} signal");
         let publish = || self.publish(topic, kind);
         if let Err(error) = self.outage.wait_out(&source, RETRY, publish).await {
-            let message = "space change signal not published";
-            self.log
-                .emit(Level::Warn, message, Some(&Failure::from(error)), &[]);
+            self.unheard("space change signal not published", error);
         }
+    }
+
+    fn unheard(&self, message: &str, error: Error) {
+        let failure = Failure::from(error);
+        self.log.emit(Level::Warn, message, Some(&failure), &[]);
+    }
+
+    /// Tells everyone in these Spaces, and these people, to read their Spaces and chats again.
+    pub fn roster_changed(&self, spaces: &[impl AsRef<str>], users: &[&str]) {
+        let spaces = spaces
+            .iter()
+            .map(|space| format!("roster-space:{}", space.as_ref()));
+        let users = users.iter().map(|user| format!("roster-user:{user}"));
+        for topic in spaces.chain(users) {
+            let signals = self.clone();
+            self.tasks.spawn(inherit(async move {
+                let publish = || signals.publish(&topic, "");
+                let source = "roster signal";
+                if let Err(error) = signals.outage.wait_out(source, RETRY, publish).await {
+                    signals.unheard("roster signal not published", error);
+                }
+            }));
+        }
+    }
+
+    /// Tells each full member of an organization that its members or settings changed.
+    pub fn organization_changed(&self, organization_id: &str) {
+        let signals = self.clone();
+        let organization_id = organization_id.to_owned();
+        self.tasks.spawn(inherit(async move {
+            let system = signals.db.system("signal an organization's members");
+            let publish = async || {
+                let sql =
+                    r#"SELECT "userId" FROM "member" WHERE "organizationId" = $1 AND "role" <> $2"#;
+                for row in system.rows(sql, &[&organization_id, &GUEST]).await? {
+                    let topic = format!("organization-changes:{}", row.try_get::<_, &str>(0)?);
+                    signals.publish(&topic, "").await?;
+                }
+                Ok(())
+            };
+            let source = "organization signal";
+            if let Err(error) = signals.outage.wait_out(source, RETRY, publish).await {
+                signals.unheard("organization signal not published", error);
+            }
+        }));
     }
 
     /// Tells every Space of an organization that what it shares changed.

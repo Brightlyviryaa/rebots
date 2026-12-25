@@ -19,7 +19,7 @@ use rakazo_db::content::search::{self, Domain};
 use rakazo_db::content::{Content, RowRef, Write, crypto, history_text, outbound_owner};
 use rakazo_db::error::Error;
 use rakazo_db::lease::{self, Lease};
-use rakazo_db::query::{Options as TransactionOptions, Queries, Scoped};
+use rakazo_db::query::{Isolation, Options as TransactionOptions, Queries, Scoped};
 use rakazo_db::scope::BypassKey;
 use rakazo_db::settings::{Settings, Verify};
 use rakazo_db::startup::{RowSecurity, time_zone_warning};
@@ -125,7 +125,11 @@ async fn transaction(db: &Scoped, request: &Value) -> Result<Value, Error> {
     let budget = request["budget"].as_u64().unwrap_or(5_000);
     let options = TransactionOptions {
         budget: Duration::from_millis(budget),
-        serializable: request["serializable"] == true,
+        isolation: if request["serializable"] == true {
+            Isolation::Serializable
+        } else {
+            Isolation::ReadCommitted
+        },
     };
     let transaction = db.begin(options).await?;
     let mut answers = Vec::new();

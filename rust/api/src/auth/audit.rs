@@ -9,14 +9,15 @@ use rakazo_core::js::{length, prefix};
 use rakazo_core::logging::redact_map;
 use rakazo_core::logging::{Level, Logger};
 use rakazo_db::error::Error;
-use rakazo_db::query::Queries;
-use rakazo_db::value::Timestamp;
+use rakazo_db::query::{Queries, Transaction};
+use rakazo_db::value::{Name, Param, Timestamp};
 use rakazo_db::{Database, row_id};
 use serde_json::Map;
 
 use super::audited::PROCEDURES;
 use super::session::Actor;
-use crate::organizations::{GUEST, Role, role};
+use crate::organizations::{GUEST, owned_by};
+use crate::rpc::error as rpc;
 
 type Metadata = Map<String, serde_json::Value>;
 
@@ -272,7 +273,7 @@ impl Row<'_> {
             .is_some_and(|scope| scope == "account");
         let account_item = vault && account;
         let own = if account_item {
-            owned_organization(&system, user_id).await?
+            owned_by(&system, user_id).await?
         } else {
             None
         };
@@ -284,7 +285,7 @@ impl Row<'_> {
             metadata.retain(|key, _| FIELDS_FOR_OTHERS.contains(&key.as_str()));
         }
         let metadata = serde_json::Value::from(stored(&metadata));
-        let label = read(2)?.map(|email| prefix(&email, 200).to_owned());
+        let label = read(2)?;
         system
             .execute(
                 r#"INSERT INTO "audit_events" ("id", "organizationId", "spaceId", "spaceName", "actorType", "actorId",
@@ -294,9 +295,9 @@ impl Row<'_> {
                     &row_id::create()?,
                     &landing.organization,
                     space_id,
-                    &space_name.map(|name| prefix(&name, 200).to_owned()),
+                    &space_name.as_deref().map(|name| Name(prefix(name, 200))),
                     user_id,
-                    &label,
+                    &label.as_deref().map(|label| Name(prefix(label, 200))),
                     &self.event.name,
                     &kind,
                     &self.ip,
@@ -310,24 +311,89 @@ impl Row<'_> {
     }
 }
 
-/// The oldest organization a person owns that is not being deleted.
-async fn owned_organization(db: &impl Queries, user_id: &str) -> Result<Option<String>, Error> {
-    let rows = db
-        .rows(
-            r#"SELECT "organizationId", "role" FROM "member" WHERE "userId" = $1 AND EXISTS (
-                SELECT 1 FROM "spaces" AS space WHERE space."organizationId" = "member"."organizationId"
-                    AND space."isDefault" AND space."deletingAt" IS NULL)
-            ORDER BY "createdAt""#,
-            &[&user_id],
-        )
-        .await?;
-    for row in rows {
-        let stored: String = row.try_get(1)?;
-        if role(&stored) == Role::Owner {
-            return Ok(Some(row.try_get(0)?));
-        }
+/// Something a person did to an organization, for its own audit log.
+pub struct Change<'a> {
+    pub action: &'static str,
+    pub organization: &'a str,
+    /// The kind of what was changed, and its id.
+    pub target: (&'static str, &'a str),
+    pub label: Option<&'a str>,
+    pub metadata: serde_json::Value,
+}
+
+impl Change<'_> {
+    fn metadata(&self) -> serde_json::Value {
+        let metadata = self.metadata.as_object();
+        metadata.map(stored).unwrap_or_default().into()
     }
-    Ok(None)
+
+    /// Records the change in the transaction that makes it, so both commit or neither does.
+    pub async fn append(
+        &self,
+        tx: &Transaction,
+        user_id: &str,
+        caller: &Caller,
+    ) -> Result<(), rpc::Error> {
+        let id = row_id::create()?;
+        Ok(self.insert(tx, &id, user_id, caller).await?)
+    }
+
+    async fn insert(
+        &self,
+        db: &impl Queries,
+        id: &str,
+        user_id: &str,
+        caller: &Caller,
+    ) -> Result<(), Error> {
+        let short = |text| Some(prefix(text, 200)).filter(|text| !text.is_empty());
+        let sql = r#"SELECT "email" FROM "user" WHERE "id" = $1"#;
+        let person = db.first(sql, &[&user_id]).await?;
+        let email: Option<String> = person.map(|row| row.try_get(0)).transpose()?;
+        let agent = caller.user_agent.as_deref();
+        let agent = agent.filter(|agent| !agent.is_empty());
+        let sql = r#"INSERT INTO "audit_events" ("id", "organizationId", "actorType", "actorId", "actorLabel", "action",
+                "targetType", "targetId", "targetLabel", "outcome", "ip", "userAgent", "metadata", "createdAt")
+            VALUES ($1, $2, 'user', $3, $4, $5, $6, $7, $8, 'success', $9, $10, $11, $12)"#;
+        let params: [&dyn Param; 12] = [
+            &id,
+            &self.organization,
+            &user_id,
+            &email.as_deref().and_then(short).map(Name),
+            &self.action,
+            &self.target.0,
+            &short(self.target.1),
+            &self.label.and_then(short).map(Name),
+            &caller.ip.to_string(),
+            &agent.map(|agent| prefix(agent, 512)),
+            &self.metadata(),
+            &Timestamp::now(),
+        ];
+        db.execute(sql, &params).await?;
+        Ok(())
+    }
+
+    /// Records a change that is already made. A failed write is logged and nothing more.
+    pub async fn record(&self, db: &Database, log: &Logger, user_id: &str, caller: &Caller) {
+        let system = db.system("append an audit event");
+        let recorded = async {
+            let id = row_id::create()?;
+            self.insert(&system, &id, user_id, caller).await?;
+            Ok::<_, Failure>(())
+        };
+        let Err(failure) = recorded.await else {
+            return;
+        };
+        let (kind, id) = self.target;
+        let fields = [
+            ("audit.event.action", self.action.into()),
+            ("audit.event.actor", format!("user:{user_id}").into()),
+            ("audit.event.space_id", self.organization.into()),
+            ("audit.event.target", format!("{kind}:{id}").into()),
+            ("audit.event.outcome", "success".into()),
+            ("audit.event.metadata", self.metadata()),
+        ];
+        log.error("audit.event.write_failed", &failure, &fields);
+    }
 }
 
 #[cfg(test)]

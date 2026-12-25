@@ -7,6 +7,7 @@ mod calendar;
 mod collections;
 mod devices;
 mod memory;
+mod organizations;
 mod pins;
 mod scratchpad;
 mod site;
@@ -37,6 +38,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(collections::PROCEDURES)
         .chain(devices::PROCEDURES)
         .chain(memory::PROCEDURES)
+        .chain(organizations::PROCEDURES)
         .chain(pins::PROCEDURES)
         .chain(scratchpad::PROCEDURES)
         .chain(site::PROCEDURES)

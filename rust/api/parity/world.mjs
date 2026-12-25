@@ -177,6 +177,7 @@ export class World {
     return text
       .replaceAll(this.tag, "world")
       .replace(/\bc[a-z0-9]{24}\b/g, (id) => named(id, "id"))
+      .replace(/\b[0-9a-f]{32}\b/g, (id) => named(id, "id"))
       .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/g, (id) =>
         named(id, "id"),
       )

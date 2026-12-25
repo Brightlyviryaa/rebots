@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use rakazo_core::logging::Logger;
 use rakazo_db::error::Error;
 use rakazo_db::lease::{Lease, LeaseError};
-use rakazo_db::query::{Options as Transactions, Queries, retry_conflicts};
+use rakazo_db::query::{Isolation, Options as Transactions, Queries, retry_conflicts};
 use rakazo_db::{Database, Options, row_id};
 
 fn quiet() -> Logger {
@@ -133,7 +133,7 @@ async fn conflicts_run_again() {
         runs.fetch_add(1, Ordering::Relaxed);
         let transaction = system
             .begin(Transactions {
-                serializable: true,
+                isolation: Isolation::Serializable,
                 ..Transactions::default()
             })
             .await?;

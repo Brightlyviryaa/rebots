@@ -107,14 +107,26 @@ impl Queries for Scoped {
 pub struct Options {
     /// How long the transaction may take in all, waiting for locks included.
     pub budget: Duration,
-    pub serializable: bool,
+    pub isolation: Isolation,
+}
+
+/// What a transaction sees of others that commit while it is open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Isolation {
+    /// Everything, from its next statement on.
+    #[default]
+    ReadCommitted,
+    /// Nothing: every statement reads the same moment.
+    RepeatableRead,
+    /// Nothing, and it fails rather than commit what no order of the transactions could have made.
+    Serializable,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Self {
             budget: TRANSACTION,
-            serializable: false,
+            isolation: Isolation::default(),
         }
     }
 }
@@ -123,10 +135,10 @@ impl Scoped {
     /// Opens a transaction. Dropped without `commit`, it is rolled back.
     pub async fn begin(&self, options: Options) -> Result<Transaction, Error> {
         let held = self.pool.checkout(&self.scope).await?;
-        let isolation = if options.serializable {
-            " ISOLATION LEVEL SERIALIZABLE"
-        } else {
-            ""
+        let isolation = match options.isolation {
+            Isolation::ReadCommitted => "",
+            Isolation::RepeatableRead => " ISOLATION LEVEL REPEATABLE READ",
+            Isolation::Serializable => " ISOLATION LEVEL SERIALIZABLE",
         };
         // The server ends the transaction itself when its work stalls between statements, so
         // locks are never held by work that is waiting for something else.

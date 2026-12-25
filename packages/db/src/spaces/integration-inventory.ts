@@ -11,12 +11,10 @@ import { managedOrganizationId } from "./organization-items.js";
 import { OrganizationAdminRequiredError } from "./organization-members.js";
 
 // Never return a client-supplied provider, label or endpoint. All unknown apps share one row.
-const labels = JSON.stringify(
-  Object.fromEntries([
-    ...MCP_SOURCE_PRESETS.map((item) => [normalizeConnectorKey(item.id), item.name]),
-    ...Array.from(FEATURED_CONNECTOR_KEYS, ([key, id]) => [key, FEATURED_CONNECTOR_LABELS[id]]),
-  ]),
-);
+export const CONNECTOR_LABELS = Object.fromEntries([
+  ...MCP_SOURCE_PRESETS.map((item) => [normalizeConnectorKey(item.id), item.name]),
+  ...Array.from(FEATURED_CONNECTOR_KEYS, ([key, id]) => [key, FEATURED_CONNECTOR_LABELS[id]]),
+]);
 
 export async function getOrganizationIntegrations(
   db: PrismaClient,
@@ -77,7 +75,7 @@ export async function getOrganizationIntegrations(
       WHERE "organizationId" = ${organizationId} AND enabled
     ), labeled AS (
       SELECT CASE WHEN provider IS NULL THEN 'mcp' ELSE 'app' END AS kind,
-        ${labels}::jsonb ->> regexp_replace(lower(provider COLLATE "C"), ${CONNECTOR_KEY_SEPARATORS.source}, '', 'g') AS name, "userId"
+        ${JSON.stringify(CONNECTOR_LABELS)}::jsonb ->> regexp_replace(lower(provider COLLATE "C"), ${CONNECTOR_KEY_SEPARATORS.source}, '', 'g') AS name, "userId"
       FROM items
     )
     SELECT kind, name, count(DISTINCT "userId")::int AS "connectedMembers",

@@ -2,6 +2,7 @@
 //! wrong. Mirrors `apps/api/src/http/rpc-route.ts`, `rpc-errors.ts` and the shared middleware of
 //! `router.ts`.
 
+mod after;
 pub mod error;
 pub mod labs;
 
@@ -70,6 +71,9 @@ macro_rules! procedures {
 }
 pub(crate) use procedures;
 
+/// Procedures that also change what an organization pays, which the TypeScript API still does.
+const BILLED: [&str; 1] = ["organizations/invitations/accept"];
+
 pub struct Rpc {
     handlers: HashMap<&'static str, Handler>,
     pub services: Arc<Services>,
@@ -122,7 +126,8 @@ impl Rpc {
     }
 
     pub fn is_ported(&self, path: &str) -> bool {
-        self.handlers.contains_key(path)
+        let billed = self.services.site.billing && BILLED.contains(&path);
+        self.handlers.contains_key(path) && !billed
     }
 
     /// The answer to a request nobody is signed in for.
@@ -174,6 +179,13 @@ impl Rpc {
         if let Some(event) = procedure_event(path, &given, &output) {
             let Services { db, log, .. } = &*self.services;
             audit::record(db, log, &actor, caller, &event).await;
+        }
+        let signals = &self.services.signals;
+        if let Some(roster) = after::roster(path, &actor, &given, &output) {
+            signals.roster_changed(&roster.spaces, &roster.users);
+        }
+        for kind in after::space_changes(path) {
+            signals.space_changed(&actor.space_id, kind);
         }
         Ok(output)
     }

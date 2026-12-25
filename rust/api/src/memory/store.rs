@@ -7,7 +7,7 @@ use rakazo_db::content::models::{
     MEMBER_MEMORY_DOCUMENT, MEMBER_MEMORY_REVISION, MEMORY_DOCUMENT, MEMORY_REVISION, Model,
 };
 use rakazo_db::content::{Content, RowRef, Write};
-use rakazo_db::query::{Options, Queries, retry_conflicts};
+use rakazo_db::query::{Isolation, Options, Queries, retry_conflicts};
 use rakazo_db::row_id;
 use rakazo_db::value::{Param, Timestamp};
 
@@ -161,7 +161,7 @@ pub async fn save(call: &Call, save: &Save<'_>) -> Result<Option<Document>, Erro
 async fn save_once(call: &Call, save: &Save<'_>) -> Result<Option<Document>, Error> {
     let (space, user) = (&call.actor.space_id, &call.actor.user_id);
     let options = Options {
-        serializable: true,
+        isolation: Isolation::Serializable,
         ..Options::default()
     };
     let tx = call.db.begin(options).await?;

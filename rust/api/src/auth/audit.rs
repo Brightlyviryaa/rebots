@@ -16,6 +16,7 @@ use serde_json::Map;
 
 use super::audited::PROCEDURES;
 use super::session::Actor;
+use crate::organizations::{GUEST, Role, role};
 
 type Metadata = Map<String, serde_json::Value>;
 
@@ -43,8 +44,6 @@ const CONTENT: [&str; 18] = [
     "code",
     "email",
 ];
-/// Someone who belongs to an organization only through Spaces they were invited to.
-const GUEST: &str = "guest";
 /// Kinds of item that live in a person's vault.
 const VAULT_ITEMS: [&str; 2] = ["vault_credential", "bot_secret"];
 /// What an organization may read about a vault item that is not its own.
@@ -323,8 +322,8 @@ async fn owned_organization(db: &impl Queries, user_id: &str) -> Result<Option<S
         )
         .await?;
     for row in rows {
-        let role: String = row.try_get(1)?;
-        if role.split(',').any(|role| role.trim() == "owner") {
+        let stored: String = row.try_get(1)?;
+        if role(&stored) == Role::Owner {
             return Ok(Some(row.try_get(0)?));
         }
     }

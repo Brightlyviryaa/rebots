@@ -4,6 +4,7 @@
 pub mod auth;
 pub mod config;
 pub mod http;
+mod organizations;
 pub mod realtime;
 mod routes;
 pub mod rpc;

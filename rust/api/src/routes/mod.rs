@@ -1,5 +1,6 @@
 //! The procedures ported so far, one module for each part of the contract.
 
+mod availability;
 mod pins;
 mod spending_limit;
 
@@ -12,8 +13,9 @@ use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler};
 
 pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
-    pins::PROCEDURES
+    availability::PROCEDURES
         .into_iter()
+        .chain(pins::PROCEDURES)
         .chain(spending_limit::PROCEDURES)
 }
 

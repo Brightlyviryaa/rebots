@@ -72,6 +72,32 @@ impl Signals {
         }
     }
 
+    /// Tells every Space of an organization that what it shares changed.
+    pub fn organization_capabilities_changed(&self, organization_id: &str) {
+        let signals = self.clone();
+        let organization_id = organization_id.to_owned();
+        self.tasks.spawn(inherit(async move {
+            let system = signals
+                .db
+                .system("notify Spaces whose shared capabilities changed");
+            let spaces = async || {
+                let sql =
+                    r#"SELECT "id" FROM "spaces" WHERE "organizationId" = $1 AND "deletingAt" IS NULL"#;
+                let rows = system.rows(sql, &[&organization_id]).await?;
+                let spaces = rows.iter().map(|row| Ok(row.try_get(0)?));
+                spaces.collect::<Result<Vec<String>, Error>>()
+            };
+            let source = "organization capability signal";
+            let found = signals.outage.wait_out(source, RETRY, spaces).await;
+            let found = found.map_err(Failure::from);
+            let label = "publish organization capability changes";
+            let spaces = signals.log.best_effort(label, async { found }).await;
+            for space in spaces.unwrap_or_default() {
+                signals.space_changed(&space, "capabilities");
+            }
+        }));
+    }
+
     /// Tells these people's open apps that a page they can open changed.
     pub fn page_changed_for(&self, users: impl IntoIterator<Item = String>) {
         for user in users {

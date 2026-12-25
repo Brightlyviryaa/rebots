@@ -9,6 +9,7 @@ use rakazo_core::zones::Zone;
 use rakazo_db::query::{Options, Queries};
 use rakazo_db::value::Timestamp;
 
+use crate::organizations::lock;
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 
@@ -175,9 +176,7 @@ async fn set(call: Call, input: Value) -> Result<Value, Error> {
     let tx = call.db.begin(Options::default()).await?;
     // Under the payments' lock, so a payment checked against the old limit is recorded before the
     // new one is saved, and every later payment sees the new one.
-    let lock = format!("spending:{user_id}");
-    let sql = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text";
-    tx.rows(sql, &[&lock]).await?;
+    lock(&tx, &format!("spending:{user_id}")).await?;
     if limit.is_nullish() {
         let sql = r#"DELETE FROM "spending_limits" WHERE "userId" = $1"#;
         tx.execute(sql, &[user_id]).await?;

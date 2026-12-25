@@ -1,11 +1,28 @@
 //! The JavaScript behaviours that reach other programs: number text, string lengths and trimming.
 
 use std::borrow::Cow;
+use std::cmp::Ordering;
+use std::sync::LazyLock;
 
+use icu_collator::options::CollatorOptions;
+use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences};
 use serde_json::{Number, Value};
+
+static COLLATOR: LazyLock<Option<CollatorBorrowed<'static>>> = LazyLock::new(|| {
+    Collator::try_new(CollatorPreferences::default(), CollatorOptions::default()).ok()
+});
 
 /// Integers up to here are exact in both languages.
 const EXACT: f64 = 9_007_199_254_740_991.0;
+
+/// `localeCompare` on a server that speaks English.
+#[must_use]
+pub fn compare(one: &str, two: &str) -> Ordering {
+    match &*COLLATOR {
+        Some(collator) => collator.compare(one, two),
+        None => one.cmp(two),
+    }
+}
 
 /// `String(value)`.
 pub fn number_text(value: f64) -> String {

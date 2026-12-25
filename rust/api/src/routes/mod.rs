@@ -1,14 +1,18 @@
 //! The procedures ported so far, one module for each part of the contract.
 
 mod availability;
+mod boards;
+mod calendar;
 mod collections;
 mod pins;
 mod spending_limit;
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
+use rakazo_core::js::trim;
 use rakazo_db::Row;
 use rakazo_db::query::Queries;
+use rakazo_db::value::Timestamp;
 
 use crate::auth::session::Actor;
 use crate::rpc::error::Error;
@@ -21,6 +25,8 @@ const ICON_COLORS: [&str; 10] = [
 pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
     availability::PROCEDURES
         .into_iter()
+        .chain(boards::PROCEDURES)
+        .chain(calendar::PROCEDURES)
         .chain(collections::PROCEDURES)
         .chain(pins::PROCEDURES)
         .chain(spending_limit::PROCEDURES)
@@ -36,12 +42,30 @@ async fn member(call: &Call) -> Result<(), Error> {
     }
 }
 
+/// Whether the member owns the Space.
+async fn space_owner(call: &Call) -> Result<bool, Error> {
+    let Actor { user_id, space_id } = &call.actor;
+    let sql = r#"SELECT "role" FROM "space_members" WHERE "spaceId" = $1 AND "userId" = $2"#;
+    let row = call.db.first(sql, &[space_id, user_id]).await?;
+    let role: Option<String> = row.map(|row| row.try_get(0)).transpose()?;
+    Ok(role.is_some_and(|roles| roles.split(',').any(|role| trim(role) == "owner")))
+}
+
 /// A colour this release still knows.
 fn icon_color(row: &Row, index: usize) -> Result<Value, Error> {
     let color: Option<String> = row.try_get(index)?;
     Ok(color
         .filter(|color| ICON_COLORS.contains(&color.as_str()))
         .into())
+}
+
+fn moment(row: &Row, index: usize) -> Result<Value, Error> {
+    let at: Option<Timestamp> = row.try_get(index)?;
+    Ok(at.map(Timestamp::iso).into())
+}
+
+fn text(row: &Row, index: usize) -> Result<Value, Error> {
+    Ok(row.try_get::<_, Option<String>>(index)?.into())
 }
 
 fn ok() -> Value {

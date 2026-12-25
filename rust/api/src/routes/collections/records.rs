@@ -14,9 +14,9 @@ use rakazo_db::value::{Param, Timestamp};
 use rakazo_db::{Row, row_id};
 
 use super::values::{id_of, parse_values, title};
-use super::{changed, fields, id, in_use, json, moment, text};
+use super::{changed, fields, id, in_use, json};
 use crate::auth::session::Actor;
-use crate::routes::member;
+use crate::routes::{member, moment, text};
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Services};
 use crate::stored::Column;
@@ -42,7 +42,7 @@ const VALUES: Column = Column {
 };
 
 /// What a record holds, or nothing in place of what no record can hold.
-async fn opened(
+pub async fn opened(
     services: &Services,
     record: &str,
     collection: &str,
@@ -58,6 +58,28 @@ async fn opened(
     let values = vault.open_json(&COLLECTION_RECORD, &at, "values", stored);
     let values = VALUES.read(services, record, &values.await?.into());
     Ok(values.unwrap_or_else(|| Object::new().into()))
+}
+
+/// What to store for a record that holds these values, and what a search finds it by.
+pub async fn sealed(
+    services: &Services,
+    record: &str,
+    collection: &str,
+    space: &str,
+    write: Write,
+    values: Object,
+) -> Result<(Content, Option<Vec<i32>>), Error> {
+    let at = RowRef {
+        id: record,
+        owner: collection,
+        space_id: Some(space),
+    };
+    let given = [("values", Content::Json(Value::from(values).into()))];
+    let vault = services.db.vault();
+    let stored = vault.seal(&COLLECTION_RECORD, &at, write, &given).await?;
+    let [(_, plain)] = given;
+    let sealed = stored.values.into_iter().next().unwrap_or(plain);
+    Ok((sealed, stored.search_tokens))
 }
 
 async fn shown(services: &Services, row: &Row) -> Result<Object, Error> {
@@ -256,25 +278,6 @@ impl Saving<'_> {
         &self.call.actor.space_id
     }
 
-    async fn sealed(
-        &self,
-        record: &str,
-        write: Write,
-        values: Object,
-    ) -> Result<(Content, Option<Vec<i32>>), Error> {
-        let at = RowRef {
-            id: record,
-            owner: self.collection,
-            space_id: Some(self.space()),
-        };
-        let given = [("values", Content::Json(Value::from(values).into()))];
-        let vault = self.call.services.db.vault();
-        let stored = vault.seal(&COLLECTION_RECORD, &at, write, &given).await?;
-        let [(_, plain)] = given;
-        let sealed = stored.values.into_iter().next().unwrap_or(plain);
-        Ok((sealed, stored.search_tokens))
-    }
-
     fn times(
         &self,
         starts: Option<Timestamp>,
@@ -324,7 +327,9 @@ impl Saving<'_> {
         for (id, value) in values {
             merged.insert(id, value);
         }
-        let (values, tokens) = self.sealed(record, Write::Update, merged).await?;
+        let of = self.collection;
+        let (values, tokens) =
+            sealed(services, record, of, self.space(), Write::Update, merged).await?;
         let all_day = match self.input.at("allDay") {
             Value::Bool(all_day) => Some(*all_day),
             _ => None,
@@ -353,7 +358,16 @@ impl Saving<'_> {
         let parsed = parse_values(self.fields, self.input.at("values"), true)?;
         let [starts, ends] = self.times(None, None)?;
         let record = row_id::create()?;
-        let (values, tokens) = self.sealed(&record, Write::Create, parsed.values).await?;
+        let (services, of) = (&self.call.services, self.collection);
+        let (values, tokens) = sealed(
+            services,
+            &record,
+            of,
+            self.space(),
+            Write::Create,
+            parsed.values,
+        )
+        .await?;
         let sql = r#"INSERT INTO "collection_records" ("id", "spaceId", "collectionId", "values",
                 "searchTokens", "startsAt", "endsAt", "allDay", "createdByUserId", "createdAt", "updatedAt")
             VALUES ($1, $2, $3, $4, COALESCE($5, ARRAY[]::integer[]), $6, $7, $8, $9, $10, $10)"#;

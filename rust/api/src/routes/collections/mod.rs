@@ -1,8 +1,8 @@
 //! Lists of records. Mirrors `apps/api/src/routes/collections.ts` and
 //! `packages/db/src/artifacts/collections.ts`.
 
-mod records;
-mod values;
+pub mod records;
+pub mod values;
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
@@ -10,7 +10,7 @@ use rakazo_db::query::{Options, Queries};
 use rakazo_db::value::{Name, Param, Timestamp};
 use rakazo_db::{Row, row_id};
 
-use super::{icon_color, member};
+use super::{icon_color, member, moment, text};
 use crate::auth::session::Actor;
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, Services, procedures};
@@ -30,7 +30,7 @@ pub const PROCEDURES: [(&str, Handler); 10] = procedures![
 ];
 
 /// The list every calendar is made of, which cannot be put away.
-const CALENDAR: &str = "calendar";
+pub const CALENDAR: &str = "calendar";
 
 const COLUMNS: &str = r#"collection."id", collection."spaceId", collection."name", collection."icon",
     collection."iconColor", collection."createdByBotId", collection."createdByUserId",
@@ -61,17 +61,8 @@ fn json(row: &Row, index: usize) -> Result<Value, Error> {
     Ok(row.try_get::<_, serde_json::Value>(index)?.into())
 }
 
-fn moment(row: &Row, index: usize) -> Result<Value, Error> {
-    let at: Option<Timestamp> = row.try_get(index)?;
-    Ok(at.map(Timestamp::iso).into())
-}
-
-fn text(row: &Row, index: usize) -> Result<Value, Error> {
-    Ok(row.try_get::<_, Option<String>>(index)?.into())
-}
-
 /// The fields of the list `id`, or none when what is stored is no such list.
-fn fields(services: &Services, id: &str, stored: &Value) -> Value {
+pub fn fields(services: &Services, id: &str, stored: &Value) -> Value {
     let read = FIELDS.read(services, id, stored);
     read.unwrap_or_else(|| Value::Array(Vec::new()))
 }
@@ -144,7 +135,7 @@ async fn in_use(call: &Call, id: &str) -> Result<Visible, Error> {
     Ok(found)
 }
 
-fn changed(call: &Call) {
+pub fn changed(call: &Call) {
     let signals = &call.services.signals;
     signals.space_changed(&call.actor.space_id, "collections");
 }

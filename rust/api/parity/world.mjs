@@ -82,6 +82,18 @@ export class World {
       });
   }
 
+  bot(name, person, space = "home", extra = {}) {
+    return this.insert("bots", {
+      id: this.id(name),
+      spaceId: this.id(space),
+      userId: this.id(person),
+      name: `Bot ${name}`,
+      color: "#336699",
+      updatedAt: ago(1),
+      ...extra,
+    });
+  }
+
   async organization(name, members) {
     await this.insert("organization", {
       id: this.id(name),

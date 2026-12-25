@@ -98,6 +98,42 @@ impl Zone {
         self.0.to_datetime(moment)
     }
 
+    fn offset(&self, millis: i64) -> i64 {
+        let moment = Timestamp::from_millisecond(millis).unwrap_or(Timestamp::UNIX_EPOCH);
+        i64::from(self.0.to_offset(moment).seconds()) * 1_000
+    }
+
+    /// What the clock shows at a moment, as the milliseconds since 1970 at which UTC shows it.
+    pub fn wall(&self, millis: i64) -> i64 {
+        millis + self.offset(millis)
+    }
+
+    /// The moment something runs that is due when the clock shows this, given as `wall` does. A
+    /// time the clock shows twice is the first, and for one it skips it is the end of the skip.
+    pub fn schedule(&self, wall: i64) -> i64 {
+        // No clock change that matters here is a day away.
+        let day = 86_400_000;
+        let before = wall - self.offset(wall - day);
+        let after = wall - self.offset(wall + day);
+        let (mut earlier, mut later) = (before.min(after), before.max(after));
+        if let Some(moment) = [earlier, later]
+            .into_iter()
+            .find(|at| self.wall(*at) == wall)
+        {
+            return moment;
+        }
+        let offset = self.offset(earlier);
+        while later - earlier > 1 {
+            let middle = (earlier + later).div_euclid(2);
+            if self.offset(middle) == offset {
+                earlier = middle;
+            } else {
+                later = middle;
+            }
+        }
+        later
+    }
+
     /// The moment the clock shows this. A time it skips is as much later as the skip is long, and
     /// one it shows twice is the first.
     pub fn instant(&self, local: DateTime) -> i64 {

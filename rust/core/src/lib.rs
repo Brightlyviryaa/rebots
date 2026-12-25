@@ -13,6 +13,7 @@ pub mod js;
 pub mod locks;
 pub mod logging;
 pub mod paths;
+pub mod routines;
 pub mod secrets;
 pub mod serve;
 pub mod upstream;

@@ -39,6 +39,8 @@ impl Refused {
 
 #[derive(Debug)]
 pub enum Error {
+    /// What the caller named is gone, or not theirs to see.
+    Missing,
     /// The caller can act on it.
     Client(ClientError),
     /// Already in the words the caller reads.
@@ -102,6 +104,13 @@ impl Error {
         let failed = format!("rpc {path} failed");
         match self {
             Self::Refused(refused) => *refused,
+            Self::Missing => {
+                let message = "Resource not found";
+                // Where it was missed is what the log calls it; the stack of a handler says no more.
+                let stack = [("error.stack", format!("IsolationError: {message}").into())];
+                log.warn(&format!("rpc {path} not found"), &stack);
+                Refused::new("NOT_FOUND", 404, message)
+            }
             Self::Client(error) => {
                 let status = error.kind.status();
                 // An outage the caller is told to wait out is still reported.

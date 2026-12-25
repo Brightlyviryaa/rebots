@@ -15,6 +15,8 @@ const SOURCE = /^(?:apps|packages)\/[^/]+\/.+\.(?:ts|tsx|mts|mjs|js)$/;
 // the marketing site, whose modules also serve pages cloned in from a private repository at build.
 const SKIP =
   /\.(?:test|spec)\.|\.d\.ts$|(?:^|\/)[^/]+\.config\.[a-z]+$|^apps\/mobile\/app\/|^apps\/www\/|^apps\/exact\//;
+// The Rust backend and what it takes from the TypeScript source name exports without using them.
+const PORTED = /^rust\/(?:.+\.rs$|[^/]+\/generated\/)/;
 const EXPORT =
   /^export\s+(?:declare\s+)?(?:async\s+)?(?:abstract\s+)?(?:function\*?|const|let|var|class|type|interface|enum)\s+([A-Za-z_$][\w$]*)/gm;
 const IDENTIFIER = /[A-Za-z_$][\w$]*/g;
@@ -31,7 +33,9 @@ function trackedFiles(root) {
     maxBuffer: 1 << 28,
   })
     .split("\0")
-    .filter((file) => TEXT.test(file) && path.join(root, file) !== baselinePath);
+    .filter(
+      (file) => TEXT.test(file) && !PORTED.test(file) && path.join(root, file) !== baselinePath,
+    );
 }
 
 function read(root, file) {

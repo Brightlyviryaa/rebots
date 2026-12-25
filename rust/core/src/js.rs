@@ -137,18 +137,18 @@ impl serde_json::ser::Formatter for NumbersAsWritten {
 }
 
 /// `JSON.stringify`: `serde_json` keeps the fraction of `1.0` and digits a double cannot hold.
-pub fn json_text(value: &Value) -> String {
+pub fn json_text<T: serde::Serialize>(value: &T) -> String {
     let mut text = Vec::new();
     let mut writer = serde_json::Serializer::with_formatter(&mut text, NumbersAsWritten);
-    // A `Value` always serializes, and memory takes every write.
-    let _ = serde::Serialize::serialize(value, &mut writer);
+    // JSON values always serialize, and memory takes every write.
+    let _ = value.serialize(&mut writer);
     String::from_utf8(text).unwrap_or_default()
 }
 
 /// `JSON.parse`. Text cut inside an emoji leaves half of it as an escape, which JavaScript accepts
 /// and Rust strings cannot hold; it becomes the replacement character JavaScript also sends once
 /// such text is written as UTF-8.
-pub fn parse_json(text: &str) -> serde_json::Result<Value> {
+pub fn parse_json<T: serde::de::DeserializeOwned>(text: &str) -> serde_json::Result<T> {
     serde_json::from_str(&whole_escapes(text))
 }
 
@@ -231,9 +231,9 @@ mod tests {
             (r#""\\ud83d \u0041""#, "\\ud83d A"),
         ];
         for (json, text) in cases {
-            assert_eq!(parse_json(json).unwrap(), text);
+            assert_eq!(parse_json::<String>(json).unwrap(), text);
         }
-        assert!(parse_json(r#""\ud83"#).is_err());
-        assert!(parse_json("\"\\").is_err());
+        assert!(parse_json::<String>(r#""\ud83"#).is_err());
+        assert!(parse_json::<String>("\"\\").is_err());
     }
 }

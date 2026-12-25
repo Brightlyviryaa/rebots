@@ -258,7 +258,7 @@ impl Docker {
             return Ok(answer);
         }
         let text = self.text(answer).await?;
-        let json = js::parse_json(&text).ok();
+        let json: Option<Value> = js::parse_json(&text).ok();
         let said = ["message", "error"].iter().find_map(|key| {
             let said = json.as_ref()?.get(key)?.as_str()?;
             (!said.is_empty()).then_some(said)

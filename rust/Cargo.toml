@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "db", "supervisor", "updater", "web"]
+members = ["contract", "core", "db", "supervisor", "updater", "web"]
 resolver = "3"
 
 [workspace.package]
@@ -19,6 +19,7 @@ http-body = "1.1.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["http1", "server", "client"] }
 hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "tokio"] }
+indexmap = "2.15.0"
 percent-encoding = "2.3.2"
 rakazo-core = { path = "core" }
 regex = "1.13.2"
@@ -26,7 +27,7 @@ regress = { version = "0.12.0", features = ["prohibit-unsafe"] }
 rustix = { version = "1.1.7", features = ["fs", "process"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
 serde = "1"
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.11.3"
 hex = "0.4.3"
 subtle = "2.6.1"

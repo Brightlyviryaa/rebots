@@ -12,6 +12,7 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 | Web server: files, API proxy, screen proxy    | `apps/web/server`                       | `web`        |
 | Computer supervisor                           | `infra/sandboxes/supervisor`            | `supervisor` |
 | Updater                                       | `infra/updater`                         | `updater`    |
+| API contract: validation, wire format         | `packages/contracts`, oRPC, Zod         | `contract`   |
 | Database connections, scopes, encryption      | `packages/db/src/{database,encryption}` | `db`         |
 | Sessions and sign-in                          | `packages/auth`                         | not started  |
 | API procedures, webhooks, bot API, MCP server | `apps/api`                              | not started  |
@@ -98,6 +99,26 @@ prints every difference in what each side seals, opens, finds, sees and is refus
 Search tokens depend on the Unicode version. `db/Cargo.toml` pins the one Node 24 has; change it
 together with Node.
 
+## API contract
+
+`contract` checks every procedure's input and output as Zod does, with the same messages, and reads
+and writes oRPC's wire format. `packages/contracts` stays the only place to change a schema:
+`packages/contracts/src/rust-contract-fixtures.test.ts` writes them to `contract/generated`, and
+fails when that is out of date. Run it with `vitest -u`.
+
+A rule written as code, such as a `refine` or a `transform`, is written again in
+`contract/src/rules`. Its number there comes from its TypeScript text, so a changed rule has no Rust
+version until someone looks at it, and `cargo test` names it. `contract/generated/rules.json` holds
+the text.
+
+```bash
+cd rust && cargo build -p rakazo-contract --example contract && cd .. && npx tsx rust/contract/parity/compare.mjs rust/target/debug
+```
+
+This makes up inputs and outputs for every procedure, sends them through both sides, and prints
+every difference in what they read, refuse and say, and the rules the values never tried. It prints
+its seed too; `[rounds] [seed]` repeats a run.
+
 ## Logging
 
 `core/src/logging` writes the lines `packages/logging` writes and redacts them with the same
@@ -122,6 +143,10 @@ All deliberate:
 - A request body the supervisor waits for longer than five minutes is refused.
 - The updater refuses a request over 64 KiB, and before it stops it finishes every update, also one
   whose caller waited for the answer and left.
+- A value a TypeScript rule throws on, such as a wallet address that is no URL, is refused as
+  invalid. TypeScript answers it with a server error.
+- The API reads JSON at most 128 levels deep, and refuses files in a procedure's input: none takes
+  one.
 - A screen authority answer over 256 KiB and a request or response head over 64 KiB are refused.
 - The database password is not looked up in `~/.pgpass`, and a connection string has to start with
   `postgres://` or `postgresql://`.

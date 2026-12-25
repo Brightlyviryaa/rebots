@@ -1,0 +1,84 @@
+//! The API's contract: every procedure's input and output, checked as the TypeScript side does.
+//!
+//! `packages/contracts` stays the source, because the web and mobile apps are built on it. Its
+//! schemas reach this crate as `generated/contract.json`.
+
+mod check;
+pub mod issue;
+pub mod rpc;
+mod rules;
+mod schema;
+pub mod value;
+
+use issue::Issue;
+use schema::{NodeId, Output};
+use value::Value;
+
+pub struct Contract(schema::Contract);
+
+/// One procedure of the API.
+#[derive(Clone, Copy)]
+pub struct Procedure<'a> {
+    contract: &'a schema::Contract,
+    sides: schema::Procedure,
+}
+
+type Checked = Result<Value, Vec<Issue>>;
+
+impl Contract {
+    /// Reads the exported contract. It fails when a rule there has no Rust version.
+    pub fn load() -> Result<Self, String> {
+        schema::Contract::load(include_str!("../generated/contract.json")).map(Self)
+    }
+
+    /// A procedure by its path, such as `threads/list`.
+    pub fn procedure(&self, path: &str) -> Option<Procedure<'_>> {
+        let sides = *self.0.procedures.get(path)?;
+        Some(Procedure {
+            contract: &self.0,
+            sides,
+        })
+    }
+
+    pub fn procedures(&self) -> impl Iterator<Item = &str> {
+        self.0.procedures.keys().map(String::as_str)
+    }
+}
+
+impl Procedure<'_> {
+    fn check(&self, id: NodeId, value: &Value) -> Checked {
+        let checked = self.contract.check(id, value, Vec::new());
+        if checked.issues.is_empty() {
+            Ok(checked.value)
+        } else {
+            Err(checked.issues)
+        }
+    }
+
+    pub fn input(&self, value: Value) -> Checked {
+        match self.sides.input {
+            Some(id) => self.check(id, &value),
+            None => Ok(value),
+        }
+    }
+
+    /// What a handler answers, without anything the contract does not name.
+    pub fn output(&self, value: Value) -> Checked {
+        match self.sides.output {
+            Output::Value(id) => self.check(id, &value),
+            _ => Ok(value),
+        }
+    }
+
+    /// One event of a stream.
+    pub fn event(&self, value: Value) -> Checked {
+        match self.sides.output {
+            Output::Events(id) => self.check(id, &value),
+            _ => Ok(value),
+        }
+    }
+
+    pub fn is_stream(&self) -> bool {
+        matches!(self.sides.output, Output::Events(_))
+    }
+}

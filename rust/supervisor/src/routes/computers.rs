@@ -98,7 +98,7 @@ fn event_lines(events: mpsc::Receiver<Event>) -> Body {
 /// Whether the page helper found no browser, before it did anything.
 fn found_no_browser(output: &Output) -> bool {
     let reply = parse_json(&output.stdout).ok().filter(|_| output.code == 0);
-    reply.is_some_and(|reply| {
+    reply.is_some_and(|reply: Value| {
         reply.get("ok") == Some(&Value::Bool(false))
             && reply.get("uncertain") != Some(&Value::Bool(true))
             && text(&reply, "/error").is_some_and(|error| error.starts_with("CDP not ready"))
@@ -107,7 +107,7 @@ fn found_no_browser(output: &Output) -> bool {
 
 /// The page helper's own reply when it refused a command.
 fn refusal(stdout: &str) -> Option<Value> {
-    let reply = parse_json(stdout).ok()?;
+    let reply: Value = parse_json(stdout).ok()?;
     let refused = reply.get("ok") == Some(&Value::Bool(false)) && text(&reply, "/error").is_some();
     refused.then_some(reply)
 }

@@ -431,7 +431,7 @@ async fn main() {
     while let Ok(Some(line)) = lines.next_line().await {
         let (state, output) = (state.clone(), output.clone());
         tokio::spawn(async move {
-            let request = rakazo_core::js::parse_json(&line).expect("a request");
+            let request: Value = rakazo_core::js::parse_json(&line).expect("a request");
             let answer = match answer(&state, &request).await {
                 Ok(value) => json!({ "id": request["id"], "value": value }),
                 Err(error) => json!({

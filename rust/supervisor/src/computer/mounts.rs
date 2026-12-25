@@ -194,7 +194,8 @@ pub fn matches(info: &Value, desired: &[Mount]) -> bool {
             text(mount, "/Type") == Some("bind") && text(mount, "/Target") != Some(HOME)
         })
         .collect();
-    let labeled = label(info, SOURCES_LABEL).and_then(|sources| parse_json(sources).ok());
+    let labeled: Option<Value> =
+        label(info, SOURCES_LABEL).and_then(|sources| parse_json(sources).ok());
     let source = |target: &str| labeled.as_ref()?.get(target)?.as_str();
     binds.len() == desired.len()
         && desired.iter().all(|want| {

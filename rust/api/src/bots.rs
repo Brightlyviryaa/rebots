@@ -80,6 +80,18 @@ pub async fn member_thread(call: &Call, bot_id: &str) -> Result<String, Error> {
     Ok(row.ok_or_else(missing)?.try_get(0)?)
 }
 
+/// Gives the member a chat with each of these private bots. One somebody else just made stays.
+pub async fn add_member_threads(call: &Call, bots: &[String]) -> Result<(), Error> {
+    let (space, user) = (&call.actor.space_id, &call.actor.user_id);
+    let ids = bots.iter().map(|_| row_id::create());
+    let ids = ids.collect::<Result<Vec<_>, _>>()?;
+    let sql = r#"INSERT INTO "threads" ("id", "spaceId", "memberBotId", "memberUserId", "userId")
+        SELECT made."id", $3, made."bot", $4, $4 FROM unnest($1::text[], $2::text[]) AS made("id", "bot")
+        ON CONFLICT DO NOTHING"#;
+    call.db.execute(sql, &[&ids, &bots, space, user]).await?;
+    Ok(())
+}
+
 /// Which rows of `bot` a member who does not own the Space may see. The parameter holds their id.
 pub fn visible(bot: &str, user: &str) -> String {
     format!(

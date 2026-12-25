@@ -7,14 +7,19 @@ use rakazo_db::value::Timestamp;
 use uuid::Uuid;
 
 use super::{given, text};
+use crate::auth::session::Actor;
 use crate::bots;
 use crate::inbox::GROUP_MIN;
+use crate::roster::bots::{self as roster, Which};
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 
-pub const PROCEDURES: [(&str, Handler); 3] = procedures![
+pub const PROCEDURES: [(&str, Handler); 6] = procedures![
     "bots/browserEgress" => browser_egress,
     "bots/clearBrowserEgress" => clear_browser_egress,
+    "bots/get" => get,
+    "bots/list" => list,
+    "bots/listArchived" => list_archived,
     "bots/removePreview" => remove_preview,
 ];
 
@@ -79,6 +84,31 @@ async fn clear_browser_egress(call: Call, input: Value) -> Result<Value, Error> 
     }
     call.services.signals.space_changed(space, "browserRouting");
     Ok(Value::Null)
+}
+
+async fn list(call: Call, _: Value) -> Result<Value, Error> {
+    Ok(Value::Array(roster::list(&call, Which::Active).await?))
+}
+
+async fn list_archived(call: Call, _: Value) -> Result<Value, Error> {
+    Ok(Value::Array(roster::list(&call, Which::Archived).await?))
+}
+
+/// One bot with its settings. `Rpc::is_ported` leaves servers that send bots to meetings to the
+/// TypeScript API; elsewhere only a finished meeting shows them.
+async fn get(call: Call, input: Value) -> Result<Value, Error> {
+    let id = given(&input, "botId");
+    let bots = roster::list(&call, Which::One(id)).await?;
+    let Some(Value::Object(mut bot)) = bots.into_iter().next() else {
+        return Err(Error::Missing);
+    };
+    let sql = r#"SELECT 1 FROM "meeting_sessions"
+        WHERE "spaceId" = $1 AND "userId" = $2 AND "botId" = $3 AND "status" = 'ready'"#;
+    let Actor { user_id, space_id } = &call.actor;
+    let met = call.db.first(sql, &[space_id, user_id, &id]).await?;
+    bot.insert("meetingVoiceAvailable", false);
+    bot.insert("meetingsEnabled", met.is_some());
+    Ok(bot.into())
 }
 
 /// The groups that would go with the bot, as they would be left with too few others.

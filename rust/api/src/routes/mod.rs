@@ -11,6 +11,7 @@ mod bots;
 mod calendar;
 pub mod collections;
 mod devices;
+mod groups;
 mod memory;
 mod onboarding;
 mod organizations;
@@ -54,6 +55,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(calendar::PROCEDURES)
         .chain(collections::PROCEDURES)
         .chain(devices::PROCEDURES)
+        .chain(groups::PROCEDURES)
         .chain(memory::PROCEDURES)
         .chain(onboarding::PROCEDURES)
         .chain(organizations::PROCEDURES)
@@ -105,12 +107,12 @@ fn icon_color(row: &Row, index: usize) -> Result<Value, Error> {
         .into())
 }
 
-fn moment(row: &Row, index: usize) -> Result<Value, Error> {
+pub fn moment(row: &Row, index: usize) -> Result<Value, Error> {
     let at: Option<Timestamp> = row.try_get(index)?;
     Ok(at.map(Timestamp::iso).into())
 }
 
-fn text(row: &Row, index: usize) -> Result<Value, Error> {
+pub fn text(row: &Row, index: usize) -> Result<Value, Error> {
     Ok(row.try_get::<_, Option<String>>(index)?.into())
 }
 

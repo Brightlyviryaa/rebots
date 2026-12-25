@@ -54,6 +54,10 @@ pub struct Site {
     /// The public origin that other services post to, where the deployment publishes one.
     pub inbound_origin: Option<String>,
     pub api_keys: KeyLimits,
+    /// Whether a provider sends bots to meetings.
+    pub meetings: bool,
+    /// How many seconds a bot's call rings, where bots may call.
+    pub call_rings: Option<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -206,6 +210,17 @@ fn inbound_origin(env: Env) -> Result<Option<String>, String> {
     }
 }
 
+/// Calls in the app are on unless they are turned off.
+fn call_rings(env: Env) -> Option<f64> {
+    let given = env("PHONE_CALL_RING_SECONDS")
+        .as_deref()
+        .and_then(parse_number);
+    let seconds = given.filter(|seconds| seconds.is_finite() && *seconds > 0.0);
+    let enabled = env("PHONE_CALLS_ENABLED").map(|enabled| trim(&enabled).to_lowercase());
+    let off = matches!(enabled.as_deref(), Some("false" | "0" | "off" | "no"));
+    (!off).then_some(seconds.unwrap_or(45.0))
+}
+
 fn updater(env: Env) -> Result<Option<Updater>, String> {
     let Some(url) = optional(env, "RAKAZO_UPDATER_URL") else {
         return Ok(None);
@@ -317,6 +332,8 @@ impl Settings {
                 per_account: positive(env, "MAX_API_KEYS_PER_ACCOUNT", 50)?.into(),
                 requests_per_minute: positive(env, "API_KEY_REQUESTS_PER_MINUTE", 60)?,
             },
+            meetings: optional(env, "MEETING_PROVIDER").is_some(),
+            call_rings: call_rings(env),
             apns: APNS
                 .iter()
                 .any(|name| env(name).is_some_and(|value| !value.is_empty())),

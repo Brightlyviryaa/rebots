@@ -13,6 +13,7 @@ pub mod hosts;
 pub mod js;
 pub mod locks;
 pub mod logging;
+pub mod markdown;
 pub mod names;
 pub mod paths;
 pub mod random;

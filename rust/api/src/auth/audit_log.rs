@@ -166,7 +166,7 @@ fn known_metadata(services: &Services, id: &str, stored: Value) -> Object {
         .collect();
     if known.len() < all {
         let message = "Stored audit metadata holds values in another shape; reading the rest";
-        column.warn(services, id, message, Some(all - known.len()));
+        column.warn(services, id, message, Some((all - known.len()).into()));
     }
     known
 }

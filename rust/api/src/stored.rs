@@ -31,7 +31,13 @@ pub struct StoredShape<'a> {
 
 impl StoredShape<'_> {
     /// Warns, once a row, that part of a value was left out where it is shown.
-    pub fn warn(&self, services: &Services, id: &str, message: &str, dropped: Option<usize>) {
+    pub fn warn(
+        &self,
+        services: &Services,
+        id: &str,
+        message: &str,
+        dropped: Option<serde_json::Value>,
+    ) {
         let Services { warned, log, .. } = services;
         if warned.first(format!("{}.{}:{id}", self.table, self.name)) {
             let mut fields = vec![
@@ -39,7 +45,7 @@ impl StoredShape<'_> {
                 ("column", self.name.into()),
                 ("id", id.into()),
             ];
-            fields.extend(dropped.map(|dropped| ("dropped", dropped.into())));
+            fields.extend(dropped.map(|dropped| ("dropped", dropped)));
             log.warn(message, &fields);
         }
     }

@@ -115,6 +115,8 @@ const PUSHED: [&str; 4] = [
     "notifications/registerWorkActivityStarts",
     "notifications/unregisterPush",
 ];
+/// Says what a bot may do in meetings, which the TypeScript API still knows where they are on.
+const MEETING: &str = "bots/get";
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
@@ -187,6 +189,7 @@ impl Rpc {
             || site.analytics && path.starts_with(TRACKED)
             || site.sends_email && EMAILED.contains(&path)
             || site.apns && PUSHED.contains(&path)
+            || site.meetings && path == MEETING
             || site.secrets_elsewhere && SEALED.contains(&path);
         self.handlers.contains_key(path) && !elsewhere
     }

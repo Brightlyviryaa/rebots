@@ -15,6 +15,7 @@ mod pages;
 mod push;
 pub mod realtime;
 mod releases;
+mod roster;
 mod routes;
 pub mod rpc;
 pub mod server;

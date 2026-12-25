@@ -133,6 +133,10 @@ that opens no organization yet, or one of an account that may not sign in. The T
 trust the address `rakazo-api` calls from (`TRUSTED_PROXIES`), because the caller's address arrives
 in `CLIENT_IP_HEADER`.
 
+`api/generated` holds the model catalog, what each provider of models and computers needs, and
+connector names; `packages/adapters/src/rust-adapter-fixtures.test.ts` writes the first two, so run it
+with `vitest -u` after changing those lists.
+
 A new part of the contract is a module in `api/src/routes` that names its procedures, and a file in
 `api/parity/domains` that calls them:
 

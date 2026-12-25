@@ -1118,6 +1118,7 @@ dependencies = [
  "rakazo-core",
  "rakazo-db",
  "regress",
+ "serde",
  "serde_json",
  "sha2",
  "tokio",

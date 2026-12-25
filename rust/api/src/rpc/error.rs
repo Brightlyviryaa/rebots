@@ -112,6 +112,19 @@ impl Error {
         Self::Upstream(Box::new((error, cause)))
     }
 
+    /// What went wrong, for the log of work that goes on without it.
+    pub fn into_failure(self) -> Failure {
+        match self {
+            Self::Database(error) => error.into(),
+            Self::Other(failure) => *failure,
+            Self::Client(error) => Failure::new(error.message).with_code(error.code),
+            Self::Upstream(both) => both.1,
+            Self::Refused(refused) => Failure::new(refused.message).with_code(refused.code),
+            Self::Missing => Failure::named("IsolationError", "Resource not found"),
+            Self::Output(_) => Failure::new("Output validation failed"),
+        }
+    }
+
     /// What the caller can act on. An outage they are told to wait out is still reported.
     fn told(
         services: &Services,

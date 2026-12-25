@@ -1,4 +1,5 @@
 import type { ZodType } from "zod";
+import { z } from "zod";
 import { AuditEventMetadataSchema } from "./account/audit-events.js";
 import { PageCollectionBindingSchema } from "./artifacts/page-collections.js";
 import { PageLiveBindingSchema } from "./artifacts/page-live.js";
@@ -13,9 +14,12 @@ import {
   OneTimeCodeTarget,
 } from "./bots/bot-secrets.js";
 import { BotTemplateContentSchema } from "./bots/bot-template.js";
+import { NavLinkSchema } from "./clients/nav-links.js";
 import { ServerUpdateRunSchema } from "./clients/server-updates.js";
 import { DeviceActionId, DeviceActions } from "./devices/device-actions.js";
 import { ScopedBatchAction } from "./integrations/approvals.js";
+import { ModelApiProtocolSchema } from "./models/model-connections.js";
+import { ModelHeadersSchema } from "./models/model-headers.js";
 
 /**
  * Schemas the Rust backend checks values against that no procedure names, such as what a column
@@ -25,10 +29,15 @@ export const rustShapes: Record<string, ZodType> = {
   "approval/action": ScopedBatchAction,
   "audit/value": AuditEventMetadataSchema.valueType,
   "bot/template": BotTemplateContentSchema,
+  "model/server": z.object({
+    apiProtocol: ModelApiProtocolSchema.optional(),
+    headers: ModelHeadersSchema.optional(),
+  }),
   "page/collection": PageCollectionBindingSchema,
   "page/live": PageLiveBindingSchema,
   "page/state": PageStateSchema,
   "page/widget": WidgetLayoutSchema,
+  "site/links": z.array(NavLinkSchema.strict()).max(10),
   "updater/run": ServerUpdateRunSchema,
   "vault/auth": BotSecretAuth,
   "vault/card": CardSecretValue,

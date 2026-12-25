@@ -1,0 +1,302 @@
+{
+  "changelog": {
+    "known": [],
+    "hidden": [
+      "2026-12-bot-avatar-styles",
+      "2026-12-live-voice-chat",
+      "2026-12-use-your-computer",
+      "2026-12-point-and-ask",
+      "2026-12-dev-sandboxes"
+    ]
+  },
+  "computers": {
+    "none": {
+      "required": [],
+      "offersHostComputer": false
+    },
+    "docker": {
+      "required": [],
+      "offersHostComputer": true
+    },
+    "boat": {
+      "required": [
+        "BOAT_API_KEY"
+      ],
+      "offersHostComputer": false
+    },
+    "wuying": {
+      "required": [
+        "WUYING_ACCESS_KEY_ID",
+        "WUYING_ACCESS_KEY_SECRET",
+        "WUYING_DESKTOP_ID",
+        "WUYING_END_USER_ID",
+        "WUYING_MCP_URL",
+        "WUYING_MCP_TOKEN"
+      ],
+      "offersHostComputer": false
+    },
+    "e2b": {
+      "required": [
+        "E2B_API_KEY"
+      ],
+      "offersHostComputer": false
+    },
+    "novita": {
+      "required": [
+        "NOVITA_API_KEY"
+      ],
+      "offersHostComputer": false
+    },
+    "daytona": {
+      "required": [
+        "DAYTONA_API_KEY"
+      ],
+      "offersHostComputer": false
+    },
+    "createos": {
+      "required": [
+        "CREATEOS_SANDBOX_API_KEY"
+      ],
+      "offersHostComputer": false
+    },
+    "boxd": {
+      "required": [
+        "BOXD_API_KEY"
+      ],
+      "offersHostComputer": false
+    },
+    "instabox": {
+      "required": [
+        "INSTABOX_API_KEY"
+      ],
+      "offersHostComputer": false
+    },
+    "railway": {
+      "required": [
+        "RAILWAY_API_TOKEN",
+        "RAILWAY_ENVIRONMENT_ID"
+      ],
+      "offersHostComputer": false
+    },
+    "digitalocean": {
+      "required": [
+        "DIGITALOCEAN_TOKEN"
+      ],
+      "offersHostComputer": false
+    },
+    "kubernetes": {
+      "required": [],
+      "offersHostComputer": false
+    },
+    "incus": {
+      "required": [
+        "INCUS_SANDBOX_URL",
+        "INCUS_SANDBOX_CLIENT_CERT",
+        "INCUS_SANDBOX_CLIENT_KEY"
+      ],
+      "offersHostComputer": false
+    },
+    "exe": {
+      "required": [
+        "EXE_SANDBOX_KEY"
+      ],
+      "offersHostComputer": false
+    },
+    "local-vm": {
+      "required": [],
+      "offersHostComputer": true
+    },
+    "desktop": {
+      "required": [],
+      "offersHostComputer": false
+    },
+    "fake": {
+      "required": [],
+      "offersHostComputer": false
+    }
+  },
+  "decisionModels": [
+    {
+      "provider": "openrouter",
+      "ids": [
+        "typesafe/jev-1.14"
+      ],
+      "keyEnv": "OPENROUTER_API_KEY"
+    },
+    {
+      "provider": "openrouter",
+      "ids": [
+        "microsoft/microsoft-decision-1.1"
+      ],
+      "keyEnv": "OPENROUTER_API_KEY"
+    },
+    {
+      "provider": "typesafe",
+      "ids": [
+        "jev-1.14",
+        "jev-latest"
+      ],
+      "keyEnv": "TYPESAFE_API_KEY"
+    },
+    {
+      "provider": "opencode-go",
+      "ids": [
+        "jev-1.14"
+      ]
+    },
+    {
+      "provider": "opencode-go",
+      "ids": [
+        "gemini-decision-1"
+      ]
+    },
+    {
+      "provider": "opencode-go",
+      "ids": [
+        "gpt-6-luna-decision"
+      ]
+    },
+    {
+      "provider": "opencode-go",
+      "ids": [
+        "jev-1.16"
+      ]
+    },
+    {
+      "provider": "opencode-go",
+      "ids": [
+        "gemini-decision-2"
+      ]
+    },
+    {
+      "provider": "opencode",
+      "ids": [
+        "jev-1.14"
+      ]
+    },
+    {
+      "provider": "opencode",
+      "ids": [
+        "gemini-decision-1"
+      ]
+    },
+    {
+      "provider": "opencode",
+      "ids": [
+        "gpt-6-luna-decision"
+      ]
+    },
+    {
+      "provider": "opencode",
+      "ids": [
+        "jev-1.16"
+      ]
+    },
+    {
+      "provider": "opencode",
+      "ids": [
+        "gemini-decision-2"
+      ]
+    }
+  ],
+  "models": {
+    "local": {
+      "requiresHostConfiguration": true
+    },
+    "openai-compatible": {},
+    "openai-codex": {
+      "reviewModel": "gpt-6-luna"
+    },
+    "openai": {
+      "reviewModel": "gpt-6-luna"
+    },
+    "openrouter": {
+      "deployment": {
+        "keyEnv": "OPENROUTER_API_KEY",
+        "defaultModel": "anthropic/claude-haiku-5.5"
+      },
+      "reviewModel": "anthropic/claude-haiku-5.5"
+    },
+    "anthropic": {
+      "deployment": {
+        "keyEnv": "ANTHROPIC_API_KEY",
+        "defaultModel": "claude-sonnet-5-6"
+      },
+      "reviewModel": "claude-haiku-5-5"
+    },
+    "google": {},
+    "google-vertex": {
+      "hostCredentials": {
+        "source": "Google Cloud"
+      }
+    },
+    "groq": {},
+    "minimax": {},
+    "minimax-cn": {},
+    "mistral": {},
+    "moonshotai": {},
+    "moonshotai-cn": {},
+    "kimi-coding": {},
+    "zai": {},
+    "zai-coding-cn": {},
+    "vercel-ai-gateway": {},
+    "cloudflare-ai-gateway": {},
+    "opencode": {},
+    "opencode-go": {},
+    "huggingface": {},
+    "baseten": {},
+    "nvidia": {},
+    "qwen-token-plan": {},
+    "qwen-token-plan-cn": {},
+    "qwen-token-plan-individual": {},
+    "qwen-token-plan-individual-cn": {},
+    "github-copilot": {},
+    "xai": {},
+    "deepseek": {
+      "deployment": {
+        "keyEnv": "DEEPSEEK_API_KEY",
+        "defaultModel": "deepseek-flash"
+      },
+      "reviewModel": "deepseek-flash"
+    },
+    "digitalocean": {
+      "deployment": {
+        "keyEnv": "DIGITALOCEAN_TOKEN",
+        "defaultModel": "kimi-k2.6"
+      },
+      "reviewModel": "glm-5.3-flash"
+    },
+    "cloudflare-workers-ai": {},
+    "azure": {},
+    "amazon-bedrock": {
+      "hostCredentials": {
+        "source": "AWS IAM",
+        "resolvedAtRequest": true
+      }
+    },
+    "claude-code": {
+      "hostCredentials": {
+        "source": "CLI",
+        "resolvedAtRequest": true
+      }
+    },
+    "opencode-cli": {
+      "hostCredentials": {
+        "source": "CLI",
+        "resolvedAtRequest": true
+      }
+    },
+    "antigravity-cli": {
+      "hostCredentials": {
+        "source": "CLI",
+        "resolvedAtRequest": true
+      }
+    },
+    "kimi-code-cli": {
+      "hostCredentials": {
+        "source": "CLI",
+        "resolvedAtRequest": true
+      }
+    }
+  }
+}

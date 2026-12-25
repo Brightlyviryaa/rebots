@@ -1,15 +1,18 @@
-//! What a member's bots may do without asking. Mirrors `approvalRules` in
+//! What a member's bots may do without asking. Mirrors `approvalRules` and `autoReview` in
 //! `apps/api/src/routes/account.ts`.
 
 use rakazo_contract::value::{Object, Value};
 
 use super::{given, ok};
 use crate::approvals::{self, Expected, Rule, Wanted};
+use crate::models::review;
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 use crate::spaces::overrides::Holder;
 
-pub const PROCEDURES: [(&str, Handler); 4] = procedures![
+pub const PROCEDURES: [(&str, Handler); 6] = procedures![
+    "autoReview/get" => mode,
+    "autoReview/set" => set_mode,
     "approvalRules/effective" => effective,
     "approvalRules/list" => list,
     "approvalRules/set" => set,
@@ -93,4 +96,36 @@ async fn remove(call: Call, input: Value) -> Result<Value, Error> {
     approvals::remove(&call.db, &call.actor, given(&input, "id"), wanted(&input)).await?;
     changed(&call);
     Ok(ok())
+}
+
+/// How much the member is asked, and whether something can check actions for them.
+async fn mode(call: Call, input: Value) -> Result<Value, Error> {
+    let holder = holder(&input);
+    let review = approvals::review(&call.db, &call.actor, holder).await?;
+    let shown: Object = [
+        ("enabled", Value::from(review.enabled)),
+        ("skipApprovals", review.skip_approvals.into()),
+        ("mode", review.mode().into()),
+        (
+            "checkerAvailable",
+            review::available(&call, holder).await?.into(),
+        ),
+    ]
+    .into_iter()
+    .collect();
+    Ok(shown.into())
+}
+
+async fn set_mode(call: Call, input: Value) -> Result<Value, Error> {
+    let part = |name: &str| match input.at(name) {
+        Value::Bool(on) => Some(*on),
+        _ => None,
+    };
+    let choice = match input.at("mode").as_str() {
+        Some(mode) => (Some(mode == "auto"), Some(mode == "never")),
+        None => (part("enabled"), part("skipApprovals")),
+    };
+    approvals::save_review(&call.db, &call.actor, choice, wanted(&input)).await?;
+    changed(&call);
+    mode(call, input).await
 }

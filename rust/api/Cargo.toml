@@ -23,6 +23,7 @@ rakazo-contract.workspace = true
 rakazo-core.workspace = true
 rakazo-db.workspace = true
 regress.workspace = true
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true

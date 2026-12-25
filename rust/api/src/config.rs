@@ -4,9 +4,11 @@
 use std::path::Path;
 
 use http::header::HeaderName;
+use rakazo_contract::Contract;
+use rakazo_contract::value::Value;
 use rakazo_core::forward::Target;
 use rakazo_core::hosts::is_private_network_host;
-use rakazo_core::js::{is_space, parse_number, safe_integer, trim};
+use rakazo_core::js::{is_space, parse_json, parse_number, safe_integer, trim};
 use rakazo_core::logging::Logger;
 use rakazo_core::secrets::{Secret, auth_secret};
 use url::Url;
@@ -15,6 +17,8 @@ use crate::http::client_build::{Minimums, deployed_web_build};
 use crate::http::client_ip::ClientIp;
 use crate::http::origins::Origins;
 use crate::memory::MemoryBudget;
+use crate::models::catalog::computer;
+use crate::models::deployment::Models;
 
 type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
@@ -24,6 +28,9 @@ const MIB: usize = 1024 * 1024;
 /// A file's default size limit, in MiB.
 const UPLOAD_MIB: usize = 10;
 const MIN_REQUEST_BYTES: usize = 16 * MIB;
+/// How many files a message may carry, and the most an operator can allow.
+const ATTACHMENTS: i32 = 10;
+const MOST_ATTACHMENTS: i32 = 100;
 
 /// What this deployment offers.
 #[derive(Clone)]
@@ -62,6 +69,82 @@ pub struct Site {
     pub meetings: bool,
     /// How many seconds a bot's call rings, where bots may call.
     pub call_rings: Option<f64>,
+    /// The model this server offers, and what checks actions here.
+    pub models: Models,
+    /// Whether members buy the use of models here.
+    pub sells_models: bool,
+    /// Whether a provider pays online purchases for bots.
+    pub payment_wallet: bool,
+    /// Whether runs follow a script instead of a model.
+    pub scripted: bool,
+    pub computers: Computers,
+    /// The operator's own pages in the app's menu.
+    pub nav_links: Value,
+    /// The largest file, in bytes, and how many a message may carry.
+    pub upload_bytes: usize,
+    pub attachments: i32,
+    /// Whether administrators can add tool servers that run as commands on this server.
+    pub command_servers: bool,
+    /// Whether people are sorted between two ways of picking their first model.
+    pub compares_model_pickers: bool,
+}
+
+/// Where bots' computers run.
+#[derive(Clone)]
+pub struct Computers {
+    pub provider: String,
+    /// Whether the settings say where they run.
+    pub in_settings: bool,
+    /// Whether the desktop app started this server, whose computer bots can then use.
+    pub on_desktop: bool,
+}
+
+impl Computers {
+    fn from_env(env: Env) -> Self {
+        let chosen = env("SANDBOX_PROVIDER").map(|chosen| trim(&chosen).to_owned());
+        let chosen = chosen.unwrap_or_else(|| "docker".into());
+        let missing = computer(&chosen)
+            .is_some_and(|known| known.required.iter().any(|name| !is_given(env, name)));
+        // Production reaches Docker only through the supervisor.
+        let alone = chosen == "docker"
+            && env("NODE_ENV").as_deref() == Some("production")
+            && !is_given(env, "SANDBOX_SUPERVISOR_TOKEN");
+        let none = chosen.is_empty() || missing || alone;
+        Self {
+            provider: if none { "none".into() } else { chosen },
+            in_settings: env("COMPUTER_SETTINGS_ENABLED").as_deref() == Some("true"),
+            on_desktop: is_given(env, "RAKAZO_DESKTOP_STACK_TOKEN"),
+        }
+    }
+}
+
+/// The operator's links, which only open pages of this origin that the app does not answer.
+fn nav_links(env: Env, contract: &Contract) -> Result<Value, String> {
+    let Some(given) = optional(env, "RAKAZO_NAV_LINKS") else {
+        return Ok(Value::Array(Vec::new()));
+    };
+    let links = parse_json::<Value>(&given).map_err(|_| "RAKAZO_NAV_LINKS must be a JSON array")?;
+    let links = contract.shape("site/links", &links).map_err(|issues| {
+        let reasons = issues.iter().map(|issue| issue.message());
+        format!(
+            "Invalid RAKAZO_NAV_LINKS: {}",
+            reasons.collect::<Vec<_>>().join("; ")
+        )
+    })?;
+    let mut ids: Vec<_> = links
+        .as_array()
+        .unwrap_or_default()
+        .iter()
+        .map(|link| link.at("id").as_str())
+        .collect();
+    let count = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.len() == count {
+        Ok(links)
+    } else {
+        Err("Invalid RAKAZO_NAV_LINKS: two links have the same id".into())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -176,13 +259,16 @@ fn optional(env: Env, name: &str) -> Option<String> {
     Some(trim(&value).to_owned()).filter(|value| !value.is_empty())
 }
 
-fn positive(env: Env, name: &str, fallback: i32) -> Result<i32, String> {
+fn positive(env: Env, name: &str, fallback: i32, most: i32) -> Result<i32, String> {
     let Some(value) = optional(env, name) else {
         return Ok(fallback);
     };
     let digits = value.bytes().all(|byte| byte.is_ascii_digit());
-    let number = value.parse().ok().filter(|number| digits && *number >= 1);
-    number.ok_or_else(|| format!("{name} must be an integer from 1 to {}", i32::MAX))
+    let number = value
+        .parse()
+        .ok()
+        .filter(|number| digits && (1..=most).contains(number));
+    number.ok_or_else(|| format!("{name} must be an integer from 1 to {most}"))
 }
 
 /// Where the provider that publishes this deployment's inbound routes serves them.
@@ -290,7 +376,7 @@ fn upload_mib(value: Option<String>) -> Result<usize, String> {
 
 impl Settings {
     /// `root` is the folder the API runs in, where the built web app is.
-    pub fn load(env: Env, root: &Path, log: &Logger) -> Result<Self, String> {
+    pub fn load(env: Env, root: &Path, contract: &Contract, log: &Logger) -> Result<Self, String> {
         let upstream = env("API_UPSTREAM").ok_or("API_UPSTREAM is not set")?;
         let web_origin = origin(env("WEB_ORIGIN"), DEFAULT_WEB_ORIGIN, "WEB_ORIGIN")?;
         let auth_url = origin(env("BETTER_AUTH_URL"), &web_origin, "BETTER_AUTH_URL")?;
@@ -335,11 +421,37 @@ impl Settings {
             private_http_secrets: env("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP").as_deref() == Some("1"),
             inbound_origin: inbound_origin(env)?,
             api_keys: KeyLimits {
-                per_account: positive(env, "MAX_API_KEYS_PER_ACCOUNT", 50)?.into(),
-                requests_per_minute: positive(env, "API_KEY_REQUESTS_PER_MINUTE", 60)?,
+                per_account: positive(env, "MAX_API_KEYS_PER_ACCOUNT", 50, i32::MAX)?.into(),
+                requests_per_minute: positive(env, "API_KEY_REQUESTS_PER_MINUTE", 60, i32::MAX)?,
             },
             meetings: optional(env, "MEETING_PROVIDER").is_some(),
             call_rings: call_rings(env),
+            models: Models::from_env(env)?,
+            sells_models: env("MODEL_CREDIT_OFFERINGS").is_some(),
+            payment_wallet: matches!(
+                trim(&env("PAYMENT_WALLET_PROVIDER").unwrap_or_default())
+                    .to_lowercase()
+                    .as_str(),
+                "link" | "emulator"
+            ),
+            scripted: env("AGENT_RUNTIME").as_deref() == Some("scripted"),
+            computers: Computers::from_env(env),
+            nav_links: nav_links(env, contract)?,
+            upload_bytes: upload * MIB,
+            attachments: positive(
+                env,
+                "MAX_ATTACHMENTS_PER_MESSAGE",
+                ATTACHMENTS,
+                MOST_ATTACHMENTS,
+            )?,
+            command_servers: env("MCP_STDIO_ENABLED").as_deref() == Some("true")
+                && env("MCP_STDIO_ALLOWED_COMMANDS")
+                    .is_some_and(|commands| commands.split(',').any(|name| !trim(name).is_empty())),
+            compares_model_pickers: env("EXPERIMENTS").is_some_and(|running| {
+                running
+                    .split(',')
+                    .any(|key| trim(key) == "trial-model-picker")
+            }),
             apns: APNS
                 .iter()
                 .any(|name| env(name).is_some_and(|value| !value.is_empty())),
@@ -362,6 +474,8 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::LazyLock;
+
     use super::*;
 
     fn load(name: &str, value: &str) -> Result<Settings, String> {
@@ -372,7 +486,8 @@ mod tests {
             _ => None,
         };
         let log = Logger::to_sink("rakazo-test", |_| {});
-        Settings::load(&env, Path::new("."), &log)
+        static CONTRACT: LazyLock<Contract> = LazyLock::new(|| Contract::load().unwrap());
+        Settings::load(&env, Path::new("."), &CONTRACT, &log)
     }
 
     #[test]
@@ -402,6 +517,13 @@ mod tests {
             ("INGRESS_PROVIDER", "manual"),
             ("API_KEY_REQUESTS_PER_MINUTE", "0"),
             ("MAX_API_KEYS_PER_ACCOUNT", "2147483648"),
+            ("MAX_ATTACHMENTS_PER_MESSAGE", "101"),
+            ("RAKAZO_LOCAL_MODELS", r#"[{"id":"a","label":"A"}]"#),
+            ("RAKAZO_NAV_LINKS", "{}"),
+            (
+                "RAKAZO_NAV_LINKS",
+                r#"[{"id":"a","label":"A","path":"/x/..%2fapi"}]"#,
+            ),
         ] {
             assert!(load(name, value).is_err(), "{name}={value}");
         }

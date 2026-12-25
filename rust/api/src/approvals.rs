@@ -16,6 +16,7 @@ use rakazo_db::value::{Param, Timestamp};
 use regress::Regex;
 
 use crate::auth::session::Actor;
+use crate::organizations::lock;
 use crate::rpc::error::Error;
 use crate::spaces::overrides::{Holder, Setting, lock_settings};
 
@@ -128,6 +129,7 @@ async fn organization_allows(
 }
 
 const FOR_GOOD: &str = "allowPermanentApprovals";
+const NEVER_ASK: &str = "allowNeverAsk";
 
 pub struct Rule {
     pub id: String,
@@ -241,7 +243,7 @@ pub async fn review(
         enabled: row.try_get(0)?,
         skip_approvals: row.try_get(1)?,
     };
-    if review.skip_approvals && !organization_allows(db, &actor.space_id, "allowNeverAsk").await? {
+    if review.skip_approvals && !organization_allows(db, &actor.space_id, NEVER_ASK).await? {
         return Ok(Review::ASK);
     }
     Ok(review)
@@ -287,9 +289,8 @@ pub async fn save(
         Holder::Account => format!("account:{user}"),
         Holder::Space => format!("{space}:{user}"),
     };
-    let lock = format!("approval-rule:{owner}:{kind}:{own_target}");
-    let sql = "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))::text";
-    tx.rows(sql, &[&lock]).await?;
+    let key = format!("approval-rule:{owner}:{kind}:{own_target}");
+    lock(&tx, &key).await?;
 
     let (table, own) = rules_of(holder);
     let sql = format!(r#"SELECT {RULE} FROM "{table}" WHERE {own} AND "matchKind" = $3"#);
@@ -332,6 +333,57 @@ pub async fn save(
         value: value.into(),
         created_at: now,
     })
+}
+
+/// Saves what of the mode is given; the rest stays, or is the default at first.
+pub async fn save_review(
+    db: &Scoped,
+    actor: &Actor,
+    (enabled, skip_approvals): (Option<bool>, Option<bool>),
+    wanted: Wanted<'_>,
+) -> Result<(), Error> {
+    let (space, user) = (&actor.space_id, &actor.user_id);
+    let tx = db.begin(Options::default()).await?;
+    if skip_approvals == Some(true) && !organization_allows(&tx, space, NEVER_ASK).await? {
+        return Err(not_allowed("Never ask").into());
+    }
+    let (id, now) = (row_id::create()?, Timestamp::now());
+    let sql = match wanted.hold(&tx, actor).await? {
+        Holder::Account => {
+            // Every Space that follows the account's copy waits for this.
+            lock(&tx, &format!("approval-account:{user}")).await?;
+            r#"INSERT INTO "user_action_auto_review_preferences" AS saved
+                ("userId", "enabled", "skipApprovals", "createdAt", "updatedAt")
+            SELECT $3, COALESCE($4, $6), COALESCE($5, $7), $8, $8
+                WHERE $1::text IS NOT NULL AND $2::text IS NOT NULL
+            ON CONFLICT ("userId") DO UPDATE SET "enabled" = COALESCE($4, saved."enabled"),
+                "skipApprovals" = COALESCE($5, saved."skipApprovals"), "updatedAt" = $8"#
+        }
+        Holder::Space => {
+            r#"INSERT INTO "action_auto_review_preferences" AS saved
+                ("id", "spaceId", "userId", "enabled", "skipApprovals", "createdAt", "updatedAt")
+            VALUES ($1, $2, $3, COALESCE($4, $6), COALESCE($5, $7), $8, $8)
+            ON CONFLICT ("spaceId", "userId") DO UPDATE SET "enabled" = COALESCE($4, saved."enabled"),
+                "skipApprovals" = COALESCE($5, saved."skipApprovals"), "updatedAt" = $8"#
+        }
+    };
+    let Review {
+        enabled: on,
+        skip_approvals: skip,
+    } = Review::DEFAULT;
+    let params: [&dyn Param; 8] = [
+        &id,
+        space,
+        user,
+        &enabled,
+        &skip_approvals,
+        &on,
+        &skip,
+        &now,
+    ];
+    tx.execute(sql, &params).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 pub async fn remove(db: &Scoped, actor: &Actor, id: &str, wanted: Wanted<'_>) -> Result<(), Error> {

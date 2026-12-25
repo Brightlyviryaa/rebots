@@ -51,7 +51,8 @@ async fn run() -> Result<(), StartError> {
     if let Some(reason) = ca_ignored {
         log.warn("api.extra_ca_ignored", &[("reason", reason.into())]);
     }
-    let settings = Settings::load(&env, &root, &log)?;
+    let contract = Contract::load()?;
+    let settings = Settings::load(&env, &root, &contract, &log)?;
     let host = env("API_HOST").unwrap_or_else(|| "127.0.0.1".into());
     let port = u16::try_from(whole(&environment, "API_PORT", 3100)?)?;
     let outage = Arc::new(Outage::new(log.clone()));
@@ -76,7 +77,7 @@ async fn run() -> Result<(), StartError> {
         tasks: tasks.clone(),
     };
     let services = Services {
-        contract: Contract::load()?,
+        contract,
         warned: Default::default(),
         labs: Deployment::from_env(&env),
         db: db.clone(),

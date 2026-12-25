@@ -33,6 +33,9 @@ const LABS: [Lab; 3] = [
 /// The setting that turns a feature on for every account.
 const FOR_EVERYONE: [(&str, &str); 1] = [("board", "TICKET_BOARD_ENABLED")];
 
+/// Every feature people can turn on, in the order they are shown.
+const FEATURES: [&str; 4] = ["mail", "calendar", "board", "collections"];
+
 /// What this deployment turns on for everyone.
 #[derive(Default)]
 pub struct Deployment(Vec<&'static str>);
@@ -43,6 +46,24 @@ impl Deployment {
             .iter()
             .filter(|(_, setting)| env(setting).as_deref() == Some("true"));
         Self(on.map(|(name, _)| *name).collect())
+    }
+
+    pub fn has(&self, feature: &str) -> bool {
+        self.0.contains(&feature)
+    }
+
+    /// The features that are on for a person who turned these on.
+    pub fn on(&self, own: &[String]) -> Vec<&'static str> {
+        let on = |name: &&str| self.has(name) || own.iter().any(|own| own == name);
+        FEATURES.into_iter().filter(on).collect()
+    }
+
+    /// The features each person decides on for themselves.
+    pub fn optional(&self) -> Vec<&'static str> {
+        FEATURES
+            .into_iter()
+            .filter(|name| !self.has(name))
+            .collect()
     }
 
     /// Refuses a procedure of a feature that is off for this person.

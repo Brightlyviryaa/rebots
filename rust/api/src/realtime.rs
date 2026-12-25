@@ -77,6 +77,25 @@ impl Signals {
         self.log.emit(Level::Warn, message, Some(&failure), &[]);
     }
 
+    /// Tells the open apps of a chat how far its events go now.
+    pub fn thread_changed(&self, thread_id: &str, seq: i32) {
+        let signals = self.clone();
+        let topic = format!("thread:{thread_id}");
+        self.tasks.spawn(inherit(async move {
+            let payload = json!({ "cursor": seq }).to_string();
+            let publish = async {
+                signals
+                    .publish(&topic, &payload)
+                    .await
+                    .map_err(Failure::from)
+            };
+            signals
+                .log
+                .best_effort("publish thread change", publish)
+                .await;
+        }));
+    }
+
     /// Tells everyone in these Spaces, and these people, to read their Spaces and chats again.
     pub fn roster_changed(&self, spaces: &[impl AsRef<str>], users: &[&str]) {
         let spaces = spaces

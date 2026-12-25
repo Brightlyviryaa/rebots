@@ -18,7 +18,7 @@ const ACTIVE: &str = "('queued', 'leased', 'running', 'waiting_input', 'waiting_
 pub const AVATARS: [&str; 5] = ["organic", "graphic", "matte", "birds", "rakazo"];
 
 /// The avatar style, or the default for one this release does not know.
-fn avatar_set(stored: &str) -> &'static str {
+pub fn avatar_set(stored: &str) -> &'static str {
     let known = AVATARS.into_iter().find(|set| *set == stored);
     known.unwrap_or(AVATARS[0])
 }

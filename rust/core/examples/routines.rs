@@ -5,7 +5,7 @@
 use std::io::{BufRead, Write, stdin, stdout};
 
 use rakazo_core::js::compare;
-use rakazo_core::routines::{Routine, Runs, occurrences};
+use rakazo_core::routines::{Planned, Routine, Runs, occurrences};
 use rakazo_core::zones::Zone;
 use serde_json::{Value, json};
 
@@ -16,9 +16,23 @@ fn answer(question: &Value) -> Value {
         return json!(compare(text("one"), text("two")) as i8);
     }
     let from = time("from").unwrap_or_default();
+    let crons = question["crons"].as_array().into_iter().flatten();
+    let crons = crons.filter_map(Value::as_str).map(str::to_owned);
+    if question["moved"].is_string() {
+        let (old, new) = (Zone::or_utc(text("zone")), Zone::or_utc(text("moved")));
+        let planned = Planned {
+            crons: crons.collect(),
+            next_run: time("next"),
+            ends: time("ends"),
+            active: question["active"] == true,
+            watches: question["watches"] == true,
+        };
+        return json!([
+            planned.next_run_in(&old, &new, from),
+            planned.end_in(&old, &new)
+        ]);
+    }
     if let Some(to) = time("to") {
-        let crons = question["crons"].as_array().into_iter().flatten();
-        let crons = crons.filter_map(Value::as_str).map(str::to_owned);
         let routine = Routine {
             crons: crons.collect(),
             timezone: text("zone").to_owned(),

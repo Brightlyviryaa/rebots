@@ -1,8 +1,10 @@
 //! When routines run. Mirrors `packages/core/src/routines/schedule.ts`.
 
 pub mod cron;
+mod moving;
 mod occurrences;
 
+pub use moving::Planned;
 pub use occurrences::{Routine, occurrences};
 
 use crate::js::{finite_number, is_space, trim};

@@ -12,6 +12,7 @@ mod calendar;
 pub mod collections;
 mod devices;
 mod groups;
+mod me;
 mod memory;
 mod onboarding;
 mod organizations;
@@ -57,6 +58,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(collections::PROCEDURES)
         .chain(devices::PROCEDURES)
         .chain(groups::PROCEDURES)
+        .chain(me::PROCEDURES)
         .chain(memory::PROCEDURES)
         .chain(onboarding::PROCEDURES)
         .chain(organizations::PROCEDURES)

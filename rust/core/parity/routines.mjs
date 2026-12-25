@@ -10,6 +10,8 @@ if (!built) throw new Error("name cargo's target folder");
 const core = new URL("../../../packages/core/src/", import.meta.url).href;
 const { calendarOccurrences } = await import(`${core}calendar/occurrences.ts`);
 const { cronRunsAfter } = await import(`${core}routines/schedule.ts`);
+const adapters = new URL("../../../packages/adapters/src/", import.meta.url).href;
+const { changeUserTimezone } = await import(`${adapters}tools/schedule/schedule-timezone.ts`);
 
 let state = Number(seed);
 /** A number below `limit`, the same for the same seed. */
@@ -69,6 +71,21 @@ const word = () => Array.from({ length: pick(5) }, () => one(WORDS)).join("");
 function question() {
   if (chance(15)) return { one: word(), two: word() };
   const zone = one(ZONES);
+  if (chance(30)) {
+    const from = time(1_200);
+    return {
+      crons: Array.from({ length: chance(70) ? 1 : pick(4) }, () =>
+        chance(5) ? " @once" : cron(),
+      ),
+      zone: zone || "Etc/UTC",
+      moved: one(ZONES.filter((other) => other && other !== zone)),
+      from,
+      next: chance(85) ? from + (pick(100) - 20) * (DAY / 8) + pick(3) * 500 : null,
+      ends: chance(30) ? from + pick(200) * (DAY / 4) + pick(1_000) : null,
+      active: chance(90),
+      watches: chance(5),
+    };
+  }
   if (chance(50)) return { cron: cron(), zone, from: time(1_200) };
   const from = time(1_200);
   const crons = Array.from({ length: chance(75) ? 1 : pick(4) }, () =>
@@ -85,7 +102,58 @@ function question() {
   };
 }
 const date = (at) => (at === null ? null : new Date(at));
+/** The clock shows `now` while `ask` runs. */
+async function at(now, ask) {
+  const real = globalThis.Date;
+  globalThis.Date = class extends real {
+    constructor(...given) {
+      super(...(given.length ? given : [now]));
+    }
+    static now() {
+      return now;
+    }
+    static [Symbol.hasInstance](value) {
+      return value instanceof real;
+    }
+  };
+  try {
+    return await ask();
+  } finally {
+    globalThis.Date = real;
+  }
+}
+/** What a change of zone writes for one routine, whose owner's zone it has. */
+async function moved(asked) {
+  const routine = {
+    id: "r",
+    spaceId: "s",
+    crons: asked.crons,
+    timezone: asked.zone,
+    nextRunAt: date(asked.next),
+    active: asked.active,
+    watch: asked.watches ? {} : null,
+    endsAt: date(asked.ends),
+  };
+  let written = routine;
+  const tx = {
+    $queryRaw: async () => [{ id: "r" }],
+    user: { findUnique: async () => ({ timezone: asked.zone, labs: [] }), update: async () => {} },
+    routine: {
+      findMany: async () => [routine],
+      updateMany: async ({ data }) => {
+        written = { ...routine, ...data };
+        return { count: 1 };
+      },
+    },
+  };
+  const prisma = { $transaction: (work) => work(tx) };
+  await at(asked.from, () =>
+    changeUserTimezone({ prisma, jobs: { enqueue: async () => {} } }, "u", asked.moved),
+  );
+  return [written.nextRunAt?.getTime() ?? null, written.endsAt?.getTime() ?? null];
+}
 function typescript(asked) {
+  if (asked.moved !== undefined) return moved(asked);
   if (asked.one !== undefined) return Math.sign(asked.one.localeCompare(asked.two, "en-US"));
   if (asked.to !== undefined) {
     return calendarOccurrences(
@@ -124,13 +192,13 @@ const rust = spawnSync(`${built}/examples/routines`, { input, maxBuffer: 1 << 30
 if (rust.status !== 0) throw new Error(String(rust.stderr));
 const answers = String(rust.stdout).split("\n");
 let different = 0;
-questions.forEach((asked, index) => {
-  if (asked.cron === "@once") return;
-  const expected = JSON.stringify(typescript(asked));
-  if (expected === answers[index]) return;
+for (const [index, asked] of questions.entries()) {
+  if (asked.cron === "@once") continue;
+  const expected = JSON.stringify(await typescript(asked));
+  if (expected === answers[index]) continue;
   different += 1;
-  if (different > 20) return;
+  if (different > 20) continue;
   console.log(`DIFFERENT ${JSON.stringify(asked)}\n  ${expected}\n  ${answers[index]}`);
-});
+}
 console.log(`${questions.length} questions, ${different} different (seed ${seed})`);
 process.exitCode = different ? 1 : 0;

@@ -1,0 +1,383 @@
+//! Which model runs for a member, and on whose connection. Mirrors `appliedModelRole` in
+//! `packages/db/src/models/model-roles.ts`, `model-credentials.ts` beside it, and the selecting half
+//! of `packages/adapters/src/models/{model-roles,model-selection}.ts`.
+
+pub mod catalog;
+pub mod deployment;
+pub mod review;
+mod secret;
+
+use std::cmp::Reverse;
+use std::time::Instant;
+
+use rakazo_core::logging::Level;
+use rakazo_db::Row;
+use rakazo_db::query::Queries;
+use rakazo_db::value::{Param, Timestamp};
+
+use crate::auth::session::Actor;
+use crate::organizations::{GUEST, owned_by};
+use crate::rpc::Call;
+use crate::rpc::error::Error;
+use crate::spaces::overrides::{Holder, Setting};
+use catalog::{COMPATIBLE, stored, usable};
+use secret::enabled_models;
+
+/// A model picked for a purpose.
+pub struct Choice {
+    pub provider: String,
+    pub model: String,
+    /// The connection it is bound to.
+    pub credential: Option<String>,
+    /// What is bought when it runs on credits.
+    pub offering: Option<String>,
+}
+
+impl Choice {
+    pub fn of(provider: &str, model: &str) -> Self {
+        Self {
+            provider: provider.into(),
+            model: model.into(),
+            credential: None,
+            offering: None,
+        }
+    }
+}
+
+/// The models of one purpose: the one that runs, and those that take over in order.
+#[derive(Default)]
+pub struct Role {
+    pub primary: Option<Choice>,
+    pub backups: Vec<Choice>,
+}
+
+/// A member's connection to a provider.
+pub struct Connection {
+    pub id: String,
+    secret_id: String,
+    /// The model it was last saved with.
+    default_model: Option<String>,
+}
+
+/// The main model a member chose.
+pub struct Main {
+    pub provider: String,
+    pub model: String,
+    /// The member's connection that serves it.
+    pub connection: Option<Connection>,
+    /// Whether one of the organization's serves it.
+    pub organization: bool,
+}
+
+/// Whether the member `$2` may use connections of their own in the Space `$1`: one of their
+/// organizations allows it, and the Space is that organization's.
+const OWN_ALLOWED: &str = r#"EXISTS (SELECT 1 FROM "member"
+    JOIN "organization" ON "organization"."id" = "member"."organizationId"
+    JOIN "spaces" ON "spaces"."organizationId" = "organization"."id"
+    WHERE "member"."userId" = $2 AND "organization"."allowPersonalModels" AND "spaces"."id" = $1)"#;
+
+/// The models the member picked for a purpose, as they apply in the Space. Those on a connection
+/// that the organization does not allow here are kept, but not in use.
+pub async fn role(
+    db: &impl Queries,
+    actor: &Actor,
+    purpose: &str,
+    asked: Option<Holder>,
+) -> Result<Role, Error> {
+    let (table, own) = match Holder::in_use(db, actor, Setting::Models, asked).await? {
+        Holder::Account => ("user_model_role_choices", ""),
+        Holder::Space => ("space_model_role_choices", r#"AND "spaceId" = $1"#),
+    };
+    let sql = format!(
+        r#"SELECT "position", "provider", "modelId", "credentialId", "creditOfferingId" FROM "{table}"
+        WHERE "userId" = $2 {own} AND "role" = $3 AND ("credentialId" IS NULL OR {OWN_ALLOWED})
+        ORDER BY "position""#
+    );
+    let params: [&dyn Param; 3] = [&actor.space_id, &actor.user_id, &purpose];
+    let mut role = Role::default();
+    let given = |id: Option<String>| id.filter(|id| !id.is_empty());
+    for row in db.rows(&sql, &params).await? {
+        let choice = Choice {
+            provider: row.try_get(1)?,
+            model: row.try_get(2)?,
+            credential: given(row.try_get(3)?),
+            offering: given(row.try_get(4)?),
+        };
+        match row.try_get::<_, i32>(0)? {
+            0 => role.primary = Some(choice),
+            position if position > 0 => role.backups.push(choice),
+            _ => {}
+        }
+    }
+    Ok(role)
+}
+
+const CONNECTION: &str = r#"SELECT credential."id", credential."secretId", preference."modelId",
+        preference."updatedAt", credential."updatedAt", credential."createdAt"
+    FROM "user_model_credentials" AS credential LEFT JOIN "user_model_preferences" AS preference
+        ON preference."credentialId" = credential."id" AND preference."userId" = $2
+    WHERE credential."userId" = $2 AND "#;
+
+/// A connection with what orders it.
+struct Listed {
+    connection: Connection,
+    /// The model it was last saved with, as it is stored, and when.
+    preference: Option<(Option<String>, Timestamp)>,
+    updated: Timestamp,
+    created: Timestamp,
+}
+
+impl Listed {
+    fn read(row: &Row) -> Result<Self, Error> {
+        let model: Option<String> = row.try_get(2)?;
+        let saved: Option<Timestamp> = row.try_get(3)?;
+        Ok(Self {
+            connection: Connection {
+                id: row.try_get(0)?,
+                secret_id: row.try_get(1)?,
+                default_model: usable(model.as_deref()).map(str::to_owned),
+            },
+            preference: saved.map(|saved| (model, saved)),
+            updated: row.try_get(4)?,
+            created: row.try_get(5)?,
+        })
+    }
+}
+
+/// Reads members' connections and what is in them.
+pub struct Connections<'a, Q> {
+    call: &'a Call,
+    db: &'a Q,
+    actor: &'a Actor,
+}
+
+impl<'a, Q> Connections<'a, Q> {
+    pub fn new(call: &'a Call, db: &'a Q) -> Self {
+        Self {
+            call,
+            db,
+            actor: &call.actor,
+        }
+    }
+}
+
+impl<Q: Queries> Connections<'_, Q> {
+    /// One connection. `provider` leaves out one to another provider.
+    pub async fn by_id(
+        &self,
+        id: &str,
+        provider: Option<&str>,
+    ) -> Result<Option<Connection>, Error> {
+        let sql = format!(
+            r#"{CONNECTION}{OWN_ALLOWED} AND credential."id" = $3
+                AND ($4::text[] IS NULL OR credential."provider" = ANY($4))"#
+        );
+        let names = provider.map(|provider| owned(&stored(provider)));
+        let Actor { space_id, user_id } = self.actor;
+        let params: [&dyn Param; 4] = [space_id, user_id, &id, &names];
+        let row = self.db.first(&sql, &params).await?;
+        let listed = row.as_ref().map(Listed::read).transpose()?;
+        Ok(listed.map(|listed| listed.connection))
+    }
+
+    async fn of_provider(&self, provider: &str) -> Result<Vec<Listed>, Error> {
+        let sql = format!(r#"{CONNECTION}{OWN_ALLOWED} AND credential."provider" = ANY($3)"#);
+        let Actor { space_id, user_id } = self.actor;
+        let names = owned(&stored(provider));
+        let params: [&dyn Param; 3] = [space_id, user_id, &names];
+        let rows = self.db.rows(&sql, &params).await?;
+        rows.iter().map(Listed::read).collect()
+    }
+
+    /// The connection a model of this provider runs on: the one last saved with that model, then
+    /// the one last saved with any, then the newest.
+    pub async fn choose(
+        &self,
+        provider: &str,
+        model: Option<&str>,
+    ) -> Result<Option<Connection>, Error> {
+        let mut all = self.of_provider(provider).await?;
+        Ok(chosen(&all, usable(model)).map(|index| all.swap_remove(index).connection))
+    }
+
+    /// The connection that serves a chosen model. A custom server's can also be another one that
+    /// says it has the model.
+    pub async fn serving(&self, choice: &Choice) -> Result<Option<Connection>, Error> {
+        let provider = &choice.provider;
+        if let Some(id) = &choice.credential {
+            return self.by_id(id, Some(provider)).await;
+        }
+        let model = usable(Some(&choice.model));
+        let (Some(id), COMPATIBLE) = (model, provider.as_str()) else {
+            return self.choose(provider, model).await;
+        };
+        let mut all = self.of_provider(provider).await?;
+        let Some(index) = chosen(&all, Some(id)) else {
+            return Ok(None);
+        };
+        let best = all.swap_remove(index).connection;
+        if best.default_model.as_deref() == Some(id) {
+            return Ok(Some(best));
+        }
+        let has = |models: &Option<Vec<String>>| {
+            let models = models.as_ref();
+            models.is_some_and(|models| models.iter().any(|model| model == id))
+        };
+        if has(&self.models_of(&best).await?) {
+            return Ok(Some(best));
+        }
+        all.sort_by_key(newest);
+        let mut other = None;
+        for listed in all {
+            let connection = listed.connection;
+            // Every one is read, so that the log says who read what as it always did.
+            let found = has(&self.models_of(&connection).await?);
+            if found && other.is_none() {
+                other = Some(connection);
+            }
+        }
+        Ok(Some(other.unwrap_or(best)))
+    }
+
+    /// The models a custom server's connection says it has; nothing where it does not say. One that
+    /// cannot be read has none.
+    async fn models_of(&self, connection: &Connection) -> Result<Option<Vec<String>>, Error> {
+        let sql = r#"SELECT "ciphertext" FROM "secrets"
+            WHERE "id" = $1 AND "userId" = $2 AND "spaceId" IS NULL"#;
+        let id = &connection.secret_id;
+        let params: [&dyn Param; 2] = [id, &self.actor.user_id];
+        let Some(row) = self.db.first(sql, &params).await? else {
+            return Ok(Some(Vec::new()));
+        };
+        let sealed: String = row.try_get(0)?;
+        let start = Instant::now();
+        let services = &self.call.services;
+        let opened = services.sealer.open(&sealed, id).await;
+        let level = if opened.is_ok() {
+            Level::Info
+        } else {
+            Level::Warn
+        };
+        let fields = [
+            ("model.record_id", id.as_str().into()),
+            ("model.read_purpose", "selection".into()),
+            ("model.read_success", opened.is_ok().into()),
+            (
+                "model.read_ms",
+                (start.elapsed().as_secs_f64() * 1_000.0).round().into(),
+            ),
+        ];
+        services
+            .log
+            .emit(level, "model.credential.read", None, &fields);
+        let Ok(text) = opened else {
+            return Ok(Some(Vec::new()));
+        };
+        Ok(enabled_models(&services.contract, &text))
+    }
+
+    /// The main model the member chose: the organization's connection they picked for this Space,
+    /// or else what they set for the purpose.
+    pub async fn main(&self, asked: Option<Holder>) -> Result<Option<Main>, Error> {
+        // An organization's connection is picked for one Space at a time.
+        if asked != Some(Holder::Account)
+            && let Some(main) = self.of_organization().await?
+        {
+            return Ok(Some(main));
+        }
+        let role = role(self.db, self.actor, "main", asked).await?;
+        let Some(choice) = role.primary else {
+            return Ok(None);
+        };
+        let connection = match &choice.offering {
+            Some(_) => None,
+            None => self.serving(&choice).await?,
+        };
+        Ok(Some(Main {
+            provider: choice.provider,
+            model: choice.model,
+            connection,
+            organization: false,
+        }))
+    }
+
+    async fn of_organization(&self) -> Result<Option<Main>, Error> {
+        let sql = r#"SELECT "organizationModelProvider", "organizationModelId" FROM "space_members"
+            WHERE "spaceId" = $1 AND "userId" = $2 AND "organizationModelConnectionId" <> ''
+                AND "organizationModelProvider" <> '' AND "organizationModelId" <> ''"#;
+        let Actor { space_id, user_id } = self.actor;
+        let Some(row) = self.db.first(sql, &[space_id, user_id]).await? else {
+            return Ok(None);
+        };
+        Ok(Some(Main {
+            provider: row.try_get(0)?,
+            model: row.try_get(1)?,
+            connection: None,
+            organization: true,
+        }))
+    }
+}
+
+fn owned(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+fn newest(listed: &Listed) -> Reverse<(Timestamp, Timestamp, String)> {
+    let id = listed.connection.id.clone();
+    Reverse((listed.updated, listed.created, id))
+}
+
+fn chosen(all: &[Listed], model: Option<&str>) -> Option<usize> {
+    let saved = all.iter().enumerate().filter_map(|(index, listed)| {
+        let (id, saved) = listed.preference.as_ref()?;
+        Some((index, id.as_deref(), (*saved, &listed.connection.id)))
+    });
+    let mut saved: Vec<_> = saved.collect();
+    saved.sort_by_key(|(_, _, order)| Reverse(*order));
+    let same = saved
+        .iter()
+        .find(|(_, id, _)| model.is_some() && *id == model);
+    if let Some((index, ..)) = same.or_else(|| saved.first()) {
+        return Some(*index);
+    }
+    let listed = all.iter().enumerate();
+    listed
+        .min_by_key(|(_, listed)| newest(listed))
+        .map(|(index, _)| index)
+}
+
+/// Whether the member's organization still has credits for models of the provider this server pays
+/// for, and the member connected none of their own.
+pub async fn has_credits(
+    db: &impl Queries,
+    actor: &Actor,
+    models: &deployment::Models,
+    provider: &str,
+) -> Result<bool, Error> {
+    if !models.configured || models.provider != provider {
+        return Ok(false);
+    }
+    let Actor { space_id, user_id } = actor;
+    let sql = r#"SELECT member."role", space."organizationId" FROM "spaces" AS space
+        JOIN "member" AS member ON member."organizationId" = space."organizationId"
+        WHERE space."id" = $1 AND member."userId" = $2"#;
+    let Some(row) = db.first(sql, &[space_id, user_id]).await? else {
+        return Ok(false);
+    };
+    let mut payer: String = row.try_get(1)?;
+    if row.try_get::<_, &str>(0)? == GUEST {
+        // A guest is paid for by their own organization, not by who shares the Space.
+        payer = owned_by(db, user_id).await?.ok_or(Error::Missing)?;
+    }
+    let sql = r#"SELECT 1 FROM "model_credit_accounts" WHERE "organizationId" = $1
+        AND ("mode" = 'credits' OR "balanceMicros" > 0)"#;
+    if db.first(sql, &[&payer]).await?.is_none() {
+        return Ok(false);
+    }
+    let sql = format!(
+        r#"SELECT 1 FROM "user_model_credentials" WHERE "userId" = $2 AND "provider" = ANY($3) AND {OWN_ALLOWED}"#
+    );
+    let names = owned(&stored(provider));
+    let params: [&dyn Param; 3] = [space_id, user_id, &names];
+    Ok(db.first(&sql, &params).await?.is_none())
+}

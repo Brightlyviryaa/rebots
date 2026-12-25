@@ -9,7 +9,7 @@ function gcm(key, text, bound) {
   return { iv, sealed, tag: cipher.getAuthTag() };
 }
 /** As the secret store writes a value. */
-function stored(text, id) {
+export function stored(text, id) {
   const salt = randomBytes(16);
   const key = scryptSync(ENCRYPTION_KEY, salt, 32, { N: 16384, r: 8, p: 1 });
   const { iv, sealed, tag } = gcm(key, text, id);

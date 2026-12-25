@@ -4,6 +4,7 @@
 //   cargo build -p rakazo-api
 //   DATABASE_URL=… DATABASE_MIGRATION_URL=… node rust/api/parity/compare.mjs rust/target/debug [domain…]
 //
+// PARITY_ENV holds more settings for both, as JSON.
 // Use a migrated database made for this: it adds people, Spaces and content and leaves them.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -17,7 +18,7 @@ import { AUTH_SECRET, ENCRYPTION_KEY, UPDATER, World } from "./world.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const { Client } = createRequire(`${root}packages/db/src/index.ts`)("pg");
-const { DATABASE_URL: url, DATABASE_MIGRATION_URL: ownerUrl } = process.env;
+const { DATABASE_URL: url, DATABASE_MIGRATION_URL: ownerUrl, PARITY_ENV = "{}" } = process.env;
 const [built, ...asked] = process.argv.slice(2);
 if (!url || !ownerUrl || !built)
   throw new Error("set DATABASE_URL and DATABASE_MIGRATION_URL, and name cargo's target folder");
@@ -53,6 +54,7 @@ const env = {
     .join(", "),
   RAKAZO_UPDATER_URL: `${UPDATER.url}//`,
   RAKAZO_UPDATER_TOKEN: UPDATER.token,
+  ...JSON.parse(PARITY_ENV),
 };
 const logs = { typescript: new Map(), rust: new Map() };
 const children = [];
@@ -181,6 +183,7 @@ const LOGGED_ONCE = [
   "span.id",
   "http.duration_ms",
   "db.pool.wait_ms",
+  "model.read_ms",
   "outage.ms",
   "outage.failures",
 ];

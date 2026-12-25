@@ -117,19 +117,27 @@ const PUSHED: [&str; 4] = [
 ];
 /// Says what a bot may do in meetings, which the TypeScript API still knows where they are on.
 const MEETING: &str = "bots/get";
+/// Procedures that answer what this server offers the person. The TypeScript API still knows it
+/// where members pay, or where a provider of meetings or of purchases is on.
+const OFFERS: [&str; 3] = ["me", "preferences/adoptTimezone", "preferences/update"];
+/// Looks for a model that can check actions, which the TypeScript API still does where members pay.
+const REVIEW: &str = "autoReview/";
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 5] = [
+const SEALED: [&str; 8] = [
     "bots/ensureWebhookSecret",
     "bots/revealWebhookSecret",
     "bots/rotateWebhookSecret",
+    "me",
     "pages/get",
     "pages/setVisibility",
+    "preferences/adoptTimezone",
+    "preferences/update",
 ];
 
 /// Parts of the contract that read or store such secrets in all they do.
-const SEALED_PARTS: [&str; 3] = ["agentSecrets/", "botSecrets/", "vault/"];
+const SEALED_PARTS: [&str; 4] = ["agentSecrets/", "autoReview/", "botSecrets/", "vault/"];
 /// Asks the services that keep logins what they hold first, which the TypeScript API still does.
 const PROVIDED: &str = "vault/list";
 
@@ -194,7 +202,11 @@ impl Rpc {
             let part = SEALED_PARTS.iter().any(|part| path.starts_with(part));
             part || SEALED.contains(&path)
         };
+        let sells = site.billing || site.sells_models;
+        let offers = OFFERS.contains(&path) && (sells || site.meetings || site.payment_wallet);
         let elsewhere = site.billing && billed()
+            || offers
+            || sells && path.starts_with(REVIEW)
             || site.analytics && path.starts_with(TRACKED)
             || site.sends_email && EMAILED.contains(&path)
             || site.apns && PUSHED.contains(&path)

@@ -171,9 +171,8 @@ async fn wake(call: &Call, ticket: &str, bot: &str) -> Result<(), Error> {
         thread: &thread,
         user: &user,
         trigger: "tickets",
-        prompt: wake_prompt::wake(&name),
     };
-    let run = run.record(call, &tx).await?;
+    let run = run.record(call, &tx, wake_prompt::wake(&name)).await?;
     tx.commit().await?;
     runs::wake(call, &run).await;
     Ok(())

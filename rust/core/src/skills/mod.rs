@@ -3,10 +3,14 @@
 mod file;
 mod forced_prompt;
 mod mentions;
+mod playbook;
+mod playbook_prompt;
 
 pub use file::{SkillFile, write};
 pub use forced_prompt::forced;
 pub use mentions::{Skill, expand, mentioned, rename};
+pub use playbook::{Playbook, invokes};
+pub use playbook_prompt::run as run_prompt;
 
 use crate::js;
 

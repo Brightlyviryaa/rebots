@@ -306,7 +306,7 @@ async function runStep(domain, step) {
   const shown = (side, text) =>
     worlds[side]
       .plain(step.serverWide ? text.replaceAll(worlds[other[side]].tag, "world") : text)
-      .replace(step.drawn ? /(?<="color":")#[0-9A-F]{6}(?=")/g : /$^/, "<drawn>")
+      .replace(step.drawn || /$^/, "<drawn>")
       .replace(/(?<="remainingMs":)[1-9]\d*/g, (left) => `<${Math.ceil(left / 10_000)}0 s>`);
   const answers = {};
   for (const side of sides) answers[side] = await send(side, step);

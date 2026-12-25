@@ -144,6 +144,11 @@ impl Skill {
         self.source != Source::User
     }
 
+    /// Whether an organization that does without its members' own plugins does without it.
+    pub fn is_personal_plugin(&self) -> bool {
+        self.source == Source::Plugin && self.organization.is_none()
+    }
+
     /// What a list says of it. `managed` is the organization whose skills the member can change.
     fn listed(&self, managed: Option<&str>) -> Object {
         let is_others = self
@@ -223,6 +228,13 @@ fn merged<T>(builtins: Vec<T>, own: Vec<T>, name_of: impl Fn(&T) -> &str) -> Vec
     let builtins = builtins.into_iter();
     let builtins = builtins.filter(|skill| !names.contains(&skills::key(name_of(skill))));
     builtins.chain(own).collect()
+}
+
+/// Every skill that a run of the member can use, with what it says.
+pub async fn usable(db: &impl Queries, actor: &Actor) -> Result<Vec<Skill>, Error> {
+    let own = available(db, actor, WITH_CONTENT, None).await?;
+    let builtins = builtins_for(db, &actor.user_id).await?;
+    Ok(merged(builtins, own, |skill| &skill.name))
 }
 
 async fn visible(db: &impl Queries, actor: &Actor, id: &str) -> Result<Skill, Error> {

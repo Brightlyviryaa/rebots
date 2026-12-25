@@ -21,16 +21,18 @@ use crate::jobs::{self, Job};
 use crate::pages::links::{alone, close, open, shared};
 use crate::pages::sharing::Owner;
 use crate::pages::{images, lists, sources, state, tell};
+use crate::routines::from_page;
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 
-pub const PROCEDURES: [(&str, Handler); 10] = procedures![
+pub const PROCEDURES: [(&str, Handler); 11] = procedures![
     "pages/list" => list,
     "pages/get" => get,
     "pages/rename" => rename,
     "pages/setVisibility" => set_visibility,
     "pages/chatPins" => chat_pins,
     "pages/pin" => pin,
+    "pages/routineAction" => routine_action,
     "pages/readCollection" => lists::read,
     "pages/writeCollection" => lists::write,
     "pageApps/install" => install,
@@ -503,4 +505,8 @@ async fn remove_app(call: Call, input: Value) -> Result<Value, Error> {
     db.execute(sql, &[&given(&input, "appId"), &call.actor.user_id])
         .await?;
     Ok(super::ok())
+}
+
+async fn routine_action(call: Call, input: Value) -> Result<Value, Error> {
+    from_page::preview(&call, &input).await
 }

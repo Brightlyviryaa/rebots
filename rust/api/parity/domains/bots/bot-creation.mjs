@@ -179,7 +179,7 @@ const make = (as, input, extra = {}, space = "work") => ({
   as,
   input: typeof input === "function" ? input : { name: "New", ...input },
   ...within(space),
-  drawn: true,
+  drawn: /(?<="color":")#[0-9A-F]{6}(?=")/g,
   ...extra,
 });
 const good = (as, input, extra = {}, space = "work") =>

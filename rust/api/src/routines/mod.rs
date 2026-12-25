@@ -4,8 +4,10 @@
 pub mod change;
 pub mod create;
 mod events;
+pub mod from_page;
 pub mod history;
 pub mod notice;
+pub mod press;
 mod timing;
 pub mod views;
 

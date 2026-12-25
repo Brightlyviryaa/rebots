@@ -2,7 +2,7 @@
 
 use rakazo_contract::issue::{Issue, Segment};
 use rakazo_contract::value::Value;
-use rakazo_core::client_error::ClientError;
+use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::failure::Failure;
 use rakazo_core::logging::{current, enrich};
 use rakazo_db::error::Error as DatabaseError;
@@ -48,6 +48,9 @@ pub enum Error {
     Client(ClientError),
     /// The same, about a service this one asked, and what went wrong there.
     Upstream(Box<(ClientError, Failure)>),
+    /// What a transaction read changed under it. It is run again, and when that keeps happening the
+    /// caller is told to retry.
+    Conflict(&'static str),
     /// Already in the words the caller reads.
     Refused(Box<Refused>),
     Database(DatabaseError),
@@ -83,7 +86,11 @@ impl From<rakazo_db::RowError> for Error {
 
 impl Retryable for Error {
     fn can_run_again(&self) -> bool {
-        matches!(self, Self::Database(error) if error.can_run_again())
+        match self {
+            Self::Database(error) => error.can_run_again(),
+            Self::Conflict(_) => true,
+            _ => false,
+        }
     }
 }
 
@@ -121,6 +128,7 @@ impl Error {
             Self::Other(failure) => *failure,
             Self::Client(error) => Failure::new(error.message).with_code(error.code),
             Self::Upstream(both) => both.1,
+            Self::Conflict(message) => Failure::named("TransactionConflictError", message),
             Self::Refused(refused) => Failure::new(refused.message).with_code(refused.code),
             Self::Missing => Failure::named("IsolationError", "Resource not found"),
             Self::Output(_) => Failure::new("Output validation failed"),
@@ -162,6 +170,10 @@ impl Error {
             }
             Self::Client(error) => Self::told(services, &failed, error, None),
             Self::Upstream(both) => Self::told(services, &failed, both.0, Some(both.1)),
+            Self::Conflict(message) => {
+                let error = ClientError::new(Kind::Conflict, message);
+                Self::told(services, &failed, error, None)
+            }
             Self::Database(error) if is_outage(services, &error) => {
                 Refused::new("SERVICE_UNAVAILABLE", 503, "Service Unavailable")
             }

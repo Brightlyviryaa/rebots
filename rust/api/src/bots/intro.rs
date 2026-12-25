@@ -64,9 +64,8 @@ pub async fn begin(call: &Call, bot: &Value) -> Result<(), Error> {
         thread,
         user,
         trigger: "created",
-        prompt,
     };
-    let run = run.record(call, &tx).await?;
+    let run = run.record(call, &tx, prompt).await?;
     tx.commit().await?;
     runs::wake(call, &run).await;
     Ok(())

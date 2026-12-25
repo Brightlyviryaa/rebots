@@ -29,6 +29,14 @@ impl Columns {
         columns.join(", ")
     }
 
+    /// `, "name", "color"` and `, $3, $4`: further columns of a new row and their values.
+    pub fn added(&self, first: usize) -> (String, String) {
+        let columns = self.0.iter().zip(first..);
+        columns
+            .map(|((column, _), at)| (format!(r#", "{column}""#), format!(", ${at}")))
+            .unzip()
+    }
+
     /// Further conditions that each column of `row` still holds the value.
     pub fn held(&self, row: &str, first: usize) -> String {
         let columns = self.0.iter().zip(first..);

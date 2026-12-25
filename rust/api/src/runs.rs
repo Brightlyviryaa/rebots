@@ -3,6 +3,7 @@
 
 use rakazo_core::failure::Failure;
 use rakazo_core::logging::Level;
+use rakazo_db::columns::Columns;
 use rakazo_db::content::models::TASK;
 use rakazo_db::content::{Content, RowRef, Write};
 use rakazo_db::query::{Queries, Transaction};
@@ -12,7 +13,7 @@ use rakazo_db::value::{Param, Timestamp};
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 
-/// Work nobody wrote a message for, which a bot does in one of its chats.
+/// Work for a bot in one of its chats.
 pub struct Queued<'a> {
     pub bot: &'a str,
     pub thread: &'a str,
@@ -20,25 +21,33 @@ pub struct Queued<'a> {
     pub user: &'a str,
     /// What the run is recorded as started by.
     pub trigger: &'a str,
-    /// What the bot is told.
-    pub prompt: String,
 }
 
 impl Queued<'_> {
-    /// Records the run in the actor's Space. It starts once that is committed and [`wake`] is told.
-    pub async fn record(self, call: &Call, tx: &Transaction) -> Result<String, Error> {
-        let Self {
-            bot,
-            thread,
-            user,
-            trigger,
-            prompt,
-        } = self;
-        let space = &call.actor.space_id;
-        let (task, run) = (row_id::create()?, row_id::create()?);
+    /// Records what the bot is told, and the run that does it, in the actor's Space. The run starts
+    /// once that is committed and [`wake`] is told.
+    pub async fn record(
+        &self,
+        call: &Call,
+        tx: &Transaction,
+        prompt: String,
+    ) -> Result<String, Error> {
+        let task = self.task(call, tx, prompt, &Columns::default()).await?;
+        self.run(call, tx, &task, &Columns::default()).await
+    }
+
+    /// Records what the bot is told. `more` holds what further columns are to have.
+    pub async fn task(
+        &self,
+        call: &Call,
+        tx: &Transaction,
+        prompt: String,
+        more: &Columns,
+    ) -> Result<String, Error> {
+        let (space, id) = (&call.actor.space_id, row_id::create()?);
         let at = RowRef {
-            id: &task,
-            owner: thread,
+            id: &id,
+            owner: self.thread,
             space_id: Some(space),
         };
         let content = [("prompt", Content::Text(prompt))];
@@ -47,17 +56,55 @@ impl Queued<'_> {
         let missing = || Failure::new("The prompt was not sealed");
         let prompt = sealed.values.into_iter().next().ok_or_else(missing)?;
         let now = Timestamp::now();
-        let sql = r#"INSERT INTO "tasks"
-                ("id", "spaceId", "botId", "threadId", "userId", "prompt", "status", "createdAt", "updatedAt")
-            VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $7)"#;
-        let params: [&dyn Param; 7] = [&task, space, &bot, &thread, &user, &prompt, &now];
-        tx.execute(sql, &params).await?;
-        let sql = r#"INSERT INTO "runs" ("id", "spaceId", "botId", "threadId", "taskId", "userId", "status",
-                "trigger", "createdAt", "updatedAt")
-            VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $8, $8)"#;
-        let params: [&dyn Param; 8] = [&run, space, &bot, &thread, &task, &user, &trigger, &now];
-        tx.execute(sql, &params).await?;
-        Ok(run)
+        let mut params: Vec<&dyn Param> = vec![
+            &id,
+            space,
+            &self.bot,
+            &self.thread,
+            &self.user,
+            &prompt,
+            &now,
+        ];
+        let (names, values) = more.added(params.len() + 1);
+        params.extend(more.params());
+        let sql = format!(
+            r#"INSERT INTO "tasks"
+                ("id", "spaceId", "botId", "threadId", "userId", "prompt", "status", "createdAt", "updatedAt"{names})
+            VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $7{values})"#
+        );
+        tx.execute(&sql, &params).await?;
+        Ok(id)
+    }
+
+    /// Records the run of a task, with further columns.
+    pub async fn run(
+        &self,
+        call: &Call,
+        tx: &Transaction,
+        task: &str,
+        more: &Columns,
+    ) -> Result<String, Error> {
+        let (space, id) = (&call.actor.space_id, row_id::create()?);
+        let now = Timestamp::now();
+        let mut params: Vec<&dyn Param> = vec![
+            &id,
+            space,
+            &self.bot,
+            &self.thread,
+            &task,
+            &self.user,
+            &self.trigger,
+            &now,
+        ];
+        let (names, values) = more.added(params.len() + 1);
+        params.extend(more.params());
+        let sql = format!(
+            r#"INSERT INTO "runs" ("id", "spaceId", "botId", "threadId", "taskId", "userId", "status",
+                "trigger", "createdAt", "updatedAt"{names})
+            VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $8, $8{values})"#
+        );
+        tx.execute(&sql, &params).await?;
+        Ok(id)
     }
 }
 

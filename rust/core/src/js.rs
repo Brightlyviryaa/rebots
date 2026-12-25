@@ -52,6 +52,24 @@ pub fn base36(mut value: u64, width: usize) -> String {
 }
 
 /// `String(value)`.
+pub fn text_of(value: &serde_json::Value) -> String {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number_text(number.as_f64().unwrap_or(f64::NAN)),
+        Value::Array(all) => {
+            let all = all.iter().map(|one| match one {
+                Value::Null => String::new(),
+                one => text_of(one),
+            });
+            all.collect::<Vec<_>>().join(",")
+        }
+        Value::Object(_) => "[object Object]".into(),
+        Value::Null | Value::Bool(_) => value.to_string(),
+    }
+}
+
+/// `String(value)`.
 pub fn number_text(value: f64) -> String {
     if value == 0.0 {
         return "0".into();

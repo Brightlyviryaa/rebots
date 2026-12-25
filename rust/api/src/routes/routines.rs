@@ -1,4 +1,4 @@
-//! Routines. Running one now, watching something and reading a connected app's events are still the
+//! Routines. Watching something, reading a connected app's events and stopping a run are still the
 //! TypeScript API's.
 
 use std::collections::HashMap;
@@ -10,16 +10,19 @@ use rakazo_db::value::Param;
 use super::{given, ok, space_owner};
 use crate::bots;
 use crate::roster::ACTIVE;
-use crate::routines::{Owner, Routine, change, create, history, views};
+use crate::routines::from_page::Asked;
+use crate::routines::{Owner, Routine, change, create, history, press, views};
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 
-pub const PROCEDURES: [(&str, Handler); 6] = procedures![
+pub const PROCEDURES: [(&str, Handler); 8] = procedures![
     "routines/create" => create,
     "routines/history" => history,
     "routines/list" => list,
     "routines/listForMentions" => list_for_mentions,
     "routines/remove" => remove,
+    "routines/runFromPage" => run_from_page,
+    "routines/testRun" => test_run,
     "routines/update" => update,
 ];
 
@@ -122,4 +125,15 @@ async fn remove(call: Call, input: Value) -> Result<Value, Error> {
 
 async fn update(call: Call, input: Value) -> Result<Value, Error> {
     change::update(&call, &input).await
+}
+
+async fn test_run(call: Call, input: Value) -> Result<Value, Error> {
+    let key = input.at("clientNonce").as_str();
+    press::run(&call, given(&input, "routineId"), key, None).await
+}
+
+async fn run_from_page(call: Call, input: Value) -> Result<Value, Error> {
+    let key = format!("page-action:{}", given(&input, "clientNonce"));
+    let page = Asked::read(&input);
+    press::run(&call, given(&input, "routineId"), Some(&key), Some(page)).await
 }

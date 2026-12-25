@@ -11,6 +11,7 @@ use rakazo_db::value::Param;
 
 use super::catalog::{self, CODEX, COMPATIBLE, canonical, usable};
 use super::deployment::{Settings, review_model};
+use super::display::secret;
 use super::offer::{Purpose, for_purpose, is_on_a_computer, offered, serves_one};
 use super::reads::Reads;
 use super::secret::{CLI, SERVER, SIGNED_IN, Stored, enabled, field, kind, texts};
@@ -22,7 +23,7 @@ use crate::rpc::error::{Error, Refused};
 use crate::spaces::overrides::{Holder, Setting, lock_settings};
 
 const NOT_CONNECTED: &str = "Connect that model provider first";
-const UNKNOWN: &str = "Unknown model for that provider";
+pub(super) const UNKNOWN: &str = "Unknown model for that provider";
 const NOT_HERE: &str = "That model is not available for this connection";
 const NOT_ALLOWED: &str = "This model provider is not allowed on this server.";
 const TAKEN: &str = "This model is already in the list.";
@@ -101,6 +102,14 @@ impl Wanted {
         Some(input.as_array()?.iter().map(Self::read).collect())
     }
 
+    /// One that also says how much the model thinks where it names no level.
+    pub fn whole(choice: Choice) -> Self {
+        Self {
+            choice,
+            keeps_thinking: false,
+        }
+    }
+
     /// One that keeps what is saved of the same model where it says nothing of it itself.
     pub fn new(choice: Choice) -> Self {
         Self {
@@ -120,7 +129,7 @@ pub struct Patch {
     pub replaced: Option<(String, Wanted)>,
 }
 
-fn conflict(message: &str) -> Error {
+pub(super) fn conflict(message: &str) -> Error {
     ClientError::new(Kind::Conflict, message).into()
 }
 
@@ -205,7 +214,8 @@ fn changed(stored: Role, current: Role, patch: &Patch) -> Result<Role, Error> {
     })
 }
 
-async fn write(
+/// Saves the models of one purpose in one copy of the settings.
+pub(super) async fn write(
     tx: &Transaction,
     actor: &Actor,
     purpose: &str,
@@ -570,60 +580,98 @@ pub fn signal(call: &Call) {
     signals.space_changed(&topic, "preferences");
 }
 
-fn bad(message: impl Into<String>) -> Error {
+pub(super) fn bad(message: impl Into<String>) -> Error {
     Refused::new("BAD_REQUEST", 400, message).into()
 }
 
-/// How much thinking a choice can ask its model for; nothing where nobody knows.
-async fn levels(call: &Call, choice: &Choice) -> Result<Option<Vec<String>>, Error> {
+/// How much thinking a choice can ask its model for, with what a member's own server says.
+#[derive(Default)]
+pub(super) struct Thinking {
+    /// Nothing where nobody knows.
+    pub levels: Option<Vec<String>>,
+    /// The secret it was read from, with its text as it was stored then.
+    pub secret: Option<(String, String)>,
+    /// The models the connection offers, the one it was saved with first.
+    pub enabled: Vec<String>,
+    /// Those it names itself, where it does.
+    pub listed: Option<Vec<String>>,
+}
+
+pub(super) async fn thinking(call: &Call, choice: &Choice) -> Result<Thinking, Error> {
     let models = &call.services.site.models;
     let (provider, model) = (choice.provider.as_str(), choice.model.as_str());
     let is_program = program(provider).is_some();
     if provider != COMPATIBLE && !is_program {
         let entry = models.catalog.get(provider, model);
-        return Ok(entry.and_then(|entry| texts(entry.get("thinkingLevels"))));
+        return Ok(Thinking {
+            levels: entry.and_then(|entry| texts(entry.get("thinkingLevels"))),
+            ..Thinking::default()
+        });
     }
     let off = || Some(vec!["off".to_owned()]);
     let connection = Connections::new(call, &call.db).serving(choice).await?;
-    let stored = match &connection {
-        Some(connection) => Reads::new(call).stored(&connection.secret_id).await?,
+    let Some(connection) = connection else {
+        return Ok(Thinking {
+            levels: if is_program { None } else { off() },
+            ..Thinking::default()
+        });
+    };
+    let secret = secret(call, &connection.secret_id).await?;
+    let stored = match &secret {
+        Some(secret) => secret.stored(call, "selection").await,
         None => None,
     };
+    let stored = stored.unwrap_or_default();
+    let secret = secret.map(|secret| (secret.id, secret.sealed));
     if is_program {
-        let stored = stored.filter(|stored| kind(stored) == CLI);
-        let levels = stored.and_then(|stored| {
-            let levels = field(&stored, "modelThinkingLevels").at(trim(model));
-            texts(levels)
+        let levels = field(&stored, "modelThinkingLevels").at(trim(model));
+        let levels = texts(levels).filter(|_| kind(&stored) == CLI);
+        return Ok(Thinking {
+            levels: levels.and_then(|levels| match levels.is_empty() {
+                true => off(),
+                false => Some(levels),
+            }),
+            secret,
+            ..Thinking::default()
         });
-        let some = |levels: Vec<String>| match levels.is_empty() {
-            true => off(),
-            false => Some(levels),
-        };
-        return Ok(levels.and_then(some));
     }
-    let stored = stored.filter(|stored| kind(stored) == SERVER);
-    let Some((connection, stored)) = connection.zip(stored) else {
-        return Ok(off());
-    };
     let server = Server {
         models,
         stored: &stored,
         model: connection.default_model.as_deref(),
         sees: connection.sees,
     };
-    let has = enabled(&stored).is_none() || server.enabled().iter().any(|id| id == trim(model));
-    if !has {
-        return Ok(off());
-    }
-    let levels = server.levels(trim(model)).into_iter();
-    Ok(Some(levels.map(str::to_owned).collect()))
+    let (all, is_server) = (server.enabled(), kind(&stored) == SERVER);
+    let listed = enabled(&stored).filter(|_| is_server);
+    let has = is_server && (listed.is_none() || all.iter().any(|id| id == trim(model)));
+    let levels = if has {
+        let levels = server.levels(trim(model)).into_iter();
+        Some(levels.map(str::to_owned).collect())
+    } else {
+        off()
+    };
+    Ok(Thinking {
+        levels,
+        secret,
+        enabled: all,
+        listed,
+    })
 }
 
 /// A program on this server that members connect themselves.
-fn program(provider: &str) -> Option<&'static catalog::Agent> {
+pub(super) fn program(provider: &str) -> Option<&'static catalog::Agent> {
     let agents = catalog::agents().iter();
     let mut agents = agents.filter(|agent| agent.connection.is_some());
     agents.find(|agent| agent.id == provider)
+}
+
+/// Refuses a provider that whoever runs this server left out.
+pub(super) fn check_provider(call: &Call, provider: &str) -> Result<(), Error> {
+    if call.services.site.models.allows(provider) {
+        return Ok(());
+    }
+    let refused = ClientError::new(Kind::BadRequest, NOT_ALLOWED);
+    Err(refused.with_code("model_provider_not_allowed").into())
 }
 
 /// Refuses models that would not run for the member.
@@ -639,10 +687,7 @@ pub async fn check(
     let entries = for_purpose(call, Mode::Runs, purpose).await?;
     for choice in choices {
         let provider = choice.provider.as_str();
-        if !call.services.site.models.allows(provider) {
-            let refused = ClientError::new(Kind::BadRequest, NOT_ALLOWED);
-            return Err(refused.with_code("model_provider_not_allowed").into());
-        }
+        check_provider(call, provider)?;
         let program = program(provider);
         if let Some(program) = program {
             check_program(call, purpose, program, programs).await?;
@@ -674,7 +719,7 @@ pub async fn check(
             }
         }
         if let Some(level) = &choice.thinking
-            && let Some(levels) = levels(call, choice).await?
+            && let Some(levels) = thinking(call, choice).await?.levels
             && !levels.contains(level)
         {
             let levels = levels.join(", ");
@@ -697,7 +742,7 @@ pub async fn check(
     Ok(())
 }
 
-/// Refuses a program where it cannot run, or where it would run for more than its one person.
+/// Refuses a program where it may not be used.
 async fn check_program(
     call: &Call,
     purpose: Purpose,
@@ -714,6 +759,11 @@ async fn check_program(
             "Local CLI connections can only be used as the main model, not as a backup model.",
         ));
     }
+    check_runs(call, program).await
+}
+
+/// Refuses a program where it cannot run, or where it would run for more than its one person.
+pub(super) async fn check_runs(call: &Call, program: &catalog::Agent) -> Result<(), Error> {
     if !serves_one(call).await? {
         return Err(bad(
             "Personal CLI access runs only on a server with one account, because its sign-in belongs to one person.",

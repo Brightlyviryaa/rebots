@@ -18,7 +18,7 @@ use crate::models::server::Servers;
 type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// The room most models have for a conversation, in tokens.
-const WINDOW: f64 = 262_144.0;
+pub(super) const WINDOW: f64 = 262_144.0;
 /// The most a model that nothing is known of is asked to answer.
 const OUTPUT: f64 = 32_768.0;
 /// How much thinking most models can be asked for.

@@ -125,7 +125,7 @@ const MEETING: &str = "bots/get";
 const OFFERS: [&str; 3] = ["me", "preferences/adoptTimezone", "preferences/update"];
 /// Parts of the contract about which model runs for whom, which the TypeScript API still knows
 /// where members pay for models.
-const SOLD: [&str; 2] = ["autoReview/", "models/"];
+const SOLD: [&str; 3] = ["autoReview/", "models/", "spacePolicy/save"];
 /// Of those, what is the same wherever members pay.
 const NOT_SOLD: [&str; 4] = [
     "models/backups",
@@ -136,7 +136,7 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 17] = [
+const SEALED: [&str; 20] = [
     "bots/ensureWebhookSecret",
     "bots/revealWebhookSecret",
     "bots/rotateWebhookSecret",
@@ -148,12 +148,15 @@ const SEALED: [&str; 17] = [
     "models/list",
     "models/replaceFallback",
     "models/role",
+    "models/saveModelSettings",
     "models/setBackups",
+    "models/setDefault",
     "models/setRole",
     "pages/get",
     "pages/setVisibility",
     "preferences/adoptTimezone",
     "preferences/update",
+    "spacePolicy/save",
 ];
 
 /// Parts of the contract that read or store such secrets in all they do.

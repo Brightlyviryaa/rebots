@@ -14,12 +14,12 @@ use crate::models::disconnect::{disconnect, preview};
 use crate::models::entry::Entry;
 use crate::models::offer::{Purpose, for_purpose, offered, with_connections};
 use crate::models::roles::{self, Patch, Place, Wanted, signal};
-use crate::models::{listing, media, role};
+use crate::models::{default, listing, media, role, settings};
 use crate::rpc::error::{Error, Refused};
 use crate::rpc::{Call, Handler, procedures};
 use crate::spaces::overrides::Holder;
 
-pub const PROCEDURES: [(&str, Handler); 14] = procedures![
+pub const PROCEDURES: [(&str, Handler); 16] = procedures![
     "models/backups" => backups,
     "models/credentials" => credentials,
     "models/deployment/get" => deployment,
@@ -31,7 +31,9 @@ pub const PROCEDURES: [(&str, Handler); 14] = procedures![
     "models/rename" => rename,
     "models/replaceFallback" => replace_backup,
     "models/role" => view_role,
+    "models/saveModelSettings" => save_settings,
     "models/setBackups" => set_backups,
+    "models/setDefault" => set_default,
     "models/setMedia" => set_media,
     "models/setRole" => set_role,
 ];
@@ -186,6 +188,25 @@ async fn set_backups(call: Call, input: Value) -> Result<Value, Error> {
         in_use: false,
     };
     roles::update(&call, place, "main", &patch).await?;
+    signal(&call);
+    Ok(ok())
+}
+
+async fn set_default(call: Call, input: Value) -> Result<Value, Error> {
+    let thinking = input.at("thinkingLevel");
+    let asked = default::Asked {
+        provider: given(&input, "provider"),
+        model: given(&input, "modelId"),
+        thinking: (!thinking.is_undefined()).then(|| thinking.as_str()),
+    };
+    default::set(&call, &asked).await?;
+    Ok(ok())
+}
+
+async fn save_settings(call: Call, input: Value) -> Result<Value, Error> {
+    let (id, model) = (given(&input, "credentialId"), given(&input, "modelId"));
+    let settings = input.at("settings").as_object().ok_or(Error::Missing)?;
+    settings::save(&call, id, model, settings).await?;
     signal(&call);
     Ok(ok())
 }

@@ -50,7 +50,7 @@ const PASTED: [&str; 5] = [
     "/embeddings",
 ];
 /// The usual share of a model's most output that a request asks for, and that of one that thinks.
-const OUTPUT: f64 = 4_096.0;
+pub(super) const OUTPUT: f64 = 4_096.0;
 const THINKING_OUTPUT: f64 = 32_768.0;
 
 /// Whether a part of a path names a version, such as `v1` or `v1beta`.
@@ -194,7 +194,7 @@ fn is_among(ids: &[String], id: Option<&str>) -> bool {
 }
 
 /// Whether an answer of this length leaves room for a question.
-fn leaves_room(settings: &Object) -> bool {
+pub(super) fn leaves_room(settings: &Object) -> bool {
     let tokens = |name: &str| settings.get(name).and_then(Value::as_number);
     let limits = tokens("maxTokens").zip(tokens("contextWindow"));
     limits.is_none_or(|(output, window)| output < window)

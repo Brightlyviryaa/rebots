@@ -470,6 +470,68 @@ const on = (provider, modelId, text) => ({
   text,
 });
 
+const none = { model: null, membersCreateBots: true, allowedTools: null };
+const limit = (as, space, name, values, extra = {}) =>
+  call(
+    "spacePolicy/save",
+    as,
+    (world) => ({ ...none, ...(typeof values === "function" ? values(world) : values) }),
+    {
+      name: `spacePolicy/save ${as} in ${space} ${name}`,
+      before: saved(null),
+      unorderedLog: true,
+      ...within(space),
+      ...extra,
+    },
+  );
+const offers = { before: saved(on("deepseek", "deepseek-flash", "sk")) };
+const pick = (provider, modelId) => ({ model: { provider, modelId } });
+const items = (...names) =>
+  function allowed(world) {
+    return { allowedTools: names.map((name) => name.replace(/<(.+)>/, (_, id) => world.id(id))) };
+  };
+const policySteps = [
+  limit("mate", "limited", "as a member", none),
+  limit("mate", "limited", "another model as a member", pick("openai", "x")),
+  limit("guide", "half", "without owning it", none),
+  limit("guide", "limited", "the same model", pick("openai", "gpt-6")),
+  limit("guide", "limited", "a model of nobody", pick("openai", "gpt-5.2")),
+  limit("guide", "limited", "this server's model", pick("deepseek", "deepseek-flash"), offers),
+  limit("guide", "limited", "another of its provider", pick("deepseek", "deepseek-pro"), offers),
+  limit("guide", "limited", "a model it no longer offers", pick("deepseek", "deepseek-flash")),
+  limit("guide", "limited", "nothing", none),
+  limit("guide", "limited", "nothing again", none),
+  limit("guide", "limited", "no tools", { allowedTools: [] }),
+  limit("guide", "limited", "no new bots", { membersCreateBots: false }),
+  limit("guide", "limited", "apps in any case", {
+    allowedTools: [
+      "app:Slack",
+      "app:slack",
+      "app:Zeta",
+      "app:\u{1F600}",
+      "app:\uFF5E",
+      "app:gmail",
+    ],
+  }),
+  limit("guide", "limited", "a key without a kind", { allowedTools: ["slack"] }),
+  limit(
+    "guide",
+    "limited",
+    "tools of everyone",
+    items(
+      ...["mine", "theirs", "installed", "free", "everywhere", "listed", "shared", "nothing"].map(
+        (name) => `mcp:<server-${name}>`,
+      ),
+      ...["Zed", "Skills", "Api", "Every", "Skill", "Shared", "Listed", "Nothing"].map(
+        (name) => `capability:<install-${name}>`,
+      ),
+      "app:gmail",
+    ),
+  ),
+  limit("guide", "free", "in a Space without one", items("mcp:<server-listed>", "app:x")),
+  limit("guide", "free", "none of its own", items("mcp:<server-mine>")),
+];
+
 export const steps = [
   ...Object.keys(PEOPLE).flatMap((as) => [
     call("models/credentials", as, undefined, { unorderedLog: true, before: saved(null) }),
@@ -564,6 +626,7 @@ export const steps = [
       }),
     ),
   ),
+  ...policySteps,
 ];
 
 export const tables = [
@@ -572,6 +635,8 @@ export const tables = [
   "user_model_role_choices",
   "space_model_role_choices",
   "model_oauth_sessions",
+  "space_policies",
+  "audit_events",
 ];
 
 export const queries = {

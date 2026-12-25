@@ -19,17 +19,18 @@ use rakazo_core::fetch::fetch;
 use rakazo_core::js::{json_text, parse_json, trim};
 use rakazo_core::locks::{KeyedLocks, hold};
 use rakazo_core::logging::inherit;
-use rakazo_db::query::{Options, Queries};
-use rakazo_db::value::Timestamp;
+use rakazo_db::query::{Options, Queries, Scoped, Transaction};
+use rakazo_db::value::{Param, Timestamp};
 use regress::Regex;
 use tokio::time::Instant;
 use url::form_urlencoded;
 
 use super::catalog::CODEX;
+use super::display::shown;
 use super::outside::{Asker, request};
-use super::secret::{SIGNED_IN, Stored, field, kind, open, parse};
-use crate::rpc::Services;
+use super::secret::{SIGNED_IN, Stored, field, kind, open, parse, text};
 use crate::rpc::error::Error;
+use crate::rpc::{Call, Services};
 
 /// How long a renewal may take that nobody waits for.
 const KICKED: Duration = Duration::from_secs(30);
@@ -218,23 +219,6 @@ async fn renewed(services: &Services, old: &Value, limit: Duration) -> Result<Va
     .into())
 }
 
-/// The text a renewed sign-in is stored as, with the settings its member made.
-fn kept(stored: &Stored, credential: Value) -> String {
-    let settings: Object = ["signInExpiresAt", "maxTokens", "models"]
-        .into_iter()
-        .filter_map(|name| Some((name, stored.get(name)?.clone())))
-        .collect();
-    if settings.is_empty() {
-        return json_text(&credential);
-    }
-    let mut whole = Object::from_iter([("kind", Value::from(SIGNED_IN))]);
-    whole.insert("credential", credential);
-    for (name, value) in settings.iter() {
-        whole.insert(name, value.clone());
-    }
-    json_text::<Value>(&whole.into())
-}
-
 fn log_refused(
     services: &Services,
     age: Timestamp,
@@ -254,6 +238,49 @@ fn log_refused(
     }
     let message = "model sign-in refresh refused";
     services.log.warn(message, &fields);
+}
+
+/// Begins a transaction that no other change of the secret runs beside, in any process.
+async fn in_turn(db: &Scoped, secret: &str) -> Result<Transaction, Error> {
+    let options = Options {
+        budget: TRANSACTION,
+        ..Options::default()
+    };
+    let transaction = db.begin(options).await?;
+    let sql = "SELECT set_config('lock_timeout', $1, true)";
+    transaction.rows(sql, &[&LOCK_WAIT]).await?;
+    let sql = "SELECT pg_advisory_xact_lock(hashtext('model-credential'), hashtext($1))";
+    transaction.rows(sql, &[&secret]).await?;
+    Ok(transaction)
+}
+
+/// Changes what a stored connection holds. It takes turns with renewals, so that neither undoes
+/// the other. Says whether the connection was still there.
+pub async fn change(
+    call: &Call,
+    secret: &str,
+    change: impl FnOnce(Stored) -> Result<Stored, Error>,
+) -> Result<bool, Error> {
+    let services = &*call.services;
+    let _turn = services.outside.renewals.turns.lock(secret).await;
+    let transaction = in_turn(&call.db, secret).await?;
+    let sql = r#"SELECT "ciphertext" FROM "secrets"
+        WHERE "id" = $1 AND "userId" = $2 AND "spaceId" IS NULL"#;
+    let params: [&dyn Param; 2] = [&secret, &call.actor.user_id];
+    let Some(row) = transaction.first(sql, &params).await? else {
+        return Ok(false);
+    };
+    let plain = open(services, row.try_get(0)?, secret, "refresh").await?;
+    let text = text(&change(parse(&services.contract, &plain)?)?);
+    let sealed = services.sealer.seal(&text, secret).await?;
+    let stored = parse(&services.contract, &text)?;
+    let shown = shown(&services.contract, &stored, &sealed)?;
+    let shown = shown.map(|shown| json_text::<Value>(&shown.into()));
+    let sql = r#"UPDATE "secrets" SET "ciphertext" = $2, "modelDisplay" = $3::text::jsonb WHERE "id" = $1"#;
+    let params: [&dyn Param; 3] = [&secret, &sealed, &shown];
+    transaction.execute(sql, &params).await?;
+    transaction.commit().await?;
+    Ok(true)
 }
 
 async fn renew(asker: &Asker, secret: &str) -> Result<(), Error> {
@@ -276,16 +303,8 @@ async fn renew(asker: &Asker, secret: &str) -> Result<(), Error> {
     if !due(&parse(&services.contract, &plain)?) {
         return Ok(());
     }
-    let options = Options {
-        budget: TRANSACTION,
-        ..Options::default()
-    };
     // Other processes renew the same sign-ins, so that what is stored is read again in turn.
-    let transaction = db.begin(options).await?;
-    let sql = "SELECT set_config('lock_timeout', $1, true)";
-    transaction.rows(sql, &[&LOCK_WAIT]).await?;
-    let sql = "SELECT pg_advisory_xact_lock(hashtext('model-credential'), hashtext($1))";
-    transaction.rows(sql, &[&secret]).await?;
+    let transaction = in_turn(&db, secret).await?;
     let sql = r#"SELECT "ciphertext", "createdAt" FROM "secrets" WHERE "id" = $1"#;
     let Some(row) = transaction.first(sql, &[&secret]).await? else {
         // A sign-in that was disconnected meanwhile is not used again.
@@ -293,7 +312,7 @@ async fn renew(asker: &Asker, secret: &str) -> Result<(), Error> {
     };
     let plain = open(services, row.try_get(0)?, secret, "refresh").await?;
     let created: Timestamp = row.try_get(1)?;
-    let stored = parse(&services.contract, &plain)?;
+    let mut stored = parse(&services.contract, &plain)?;
     let Some(old) = credential(&stored).filter(|_| due(&stored)) else {
         return Ok(());
     };
@@ -310,7 +329,9 @@ async fn renew(asker: &Asker, secret: &str) -> Result<(), Error> {
         log_refused(services, created, now, "account_changed", None, true);
         return Ok(());
     }
-    let sealed = services.sealer.seal(&kept(&stored, new), secret).await?;
+    // The settings its member made stay.
+    stored.insert("credential", new);
+    let sealed = services.sealer.seal(&text(&stored), secret).await?;
     let sql = r#"UPDATE "secrets" SET "ciphertext" = $2, "modelDisplay" = NULL WHERE "id" = $1"#;
     transaction.execute(sql, &[&secret, &sealed]).await?;
     transaction.commit().await?;

@@ -367,7 +367,11 @@ impl Change<'_> {
         caller: &Caller,
     ) -> Result<(), rpc::Error> {
         let id = row_id::create()?;
-        Ok(self.insert(tx, &id, user_id, caller).await?)
+        // The log is nobody's to write to.
+        let system = tx.elevate("append an audit event").await?;
+        self.insert(&*system, &id, user_id, caller).await?;
+        system.restore().await?;
+        Ok(())
     }
 
     async fn insert(

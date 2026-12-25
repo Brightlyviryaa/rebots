@@ -13,7 +13,7 @@ use crate::spaces::enrollment::Enrollment;
 use crate::spaces::overrides::{self, Setting};
 use crate::spaces::{self, enter, invites, members, navigation, policy};
 
-pub const PROCEDURES: [(&str, Handler); 13] = procedures![
+pub const PROCEDURES: [(&str, Handler); 14] = procedures![
     "spaces/list" => list,
     "spaces/create" => create,
     "spaces/rename" => rename,
@@ -25,11 +25,20 @@ pub const PROCEDURES: [(&str, Handler); 13] = procedures![
     "spaces/invites/accept" => accept,
     "spaces/invites/cancel" => cancel,
     "spacePolicy/get" => policy,
+    "spacePolicy/save" => save_policy,
     "spaceSettings/overrides" => list_overrides,
     "spaceSettings/setOverride" => set_override,
 ];
 
 async fn policy(call: Call, _: Value) -> Result<Value, Error> {
+    policy::view(&call).await
+}
+
+async fn save_policy(call: Call, input: Value) -> Result<Value, Error> {
+    policy::save(&call, &input).await?;
+    let signals = &call.services.signals;
+    // Members' open chats read the policy for their limits.
+    signals.space_changed(&call.actor.space_id, "capabilities");
     policy::view(&call).await
 }
 

@@ -5,7 +5,7 @@ use std::time::Instant;
 use rakazo_contract::Contract;
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::failure::Failure;
-use rakazo_core::js::{parse_json, trim};
+use rakazo_core::js::{json_text, parse_json, trim};
 use rakazo_core::logging::Level;
 
 use crate::rpc::Services;
@@ -192,6 +192,21 @@ pub fn parse(contract: &Contract, plain: &str) -> Result<Stored, Failure> {
         }
     }
     Ok(stored)
+}
+
+/// The text a connection is stored as. A key or a sign-in without any settings stays as it was
+/// given.
+pub fn text(stored: &Stored) -> String {
+    let alone = match kind(stored) {
+        KEY => field(stored, "key"),
+        SIGNED_IN => field(stored, "credential"),
+        _ => &Value::Undefined,
+    };
+    match alone {
+        Value::String(key) if stored.len() == 2 => key.clone(),
+        Value::Object(_) if stored.len() == 2 => json_text(alone),
+        _ => json_text::<Value>(&stored.clone().into()),
+    }
 }
 
 /// What a provider answered to a sign-in, when all of it is there.

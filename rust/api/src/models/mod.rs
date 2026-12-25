@@ -4,6 +4,7 @@
 
 pub mod access;
 pub mod catalog;
+pub mod default;
 pub mod deployment;
 pub mod disconnect;
 pub mod display;
@@ -13,16 +14,19 @@ pub mod live;
 pub mod media;
 pub mod offer;
 pub mod outside;
+mod pins;
 pub mod reads;
 pub mod refresh;
 pub mod review;
 pub mod roles;
 pub mod secret;
 pub mod server;
+pub mod settings;
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
+use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_db::Row;
 use rakazo_db::query::Queries;
 use rakazo_db::value::{Param, Timestamp};
@@ -188,6 +192,27 @@ impl Listed {
             created: row.try_get(5)?,
         })
     }
+}
+
+/// All of a member's connections to a provider, with those that may not be used here.
+async fn every(db: &impl Queries, actor: &Actor, provider: &str) -> Result<Vec<Listed>, Error> {
+    let sql = format!(r#"{CONNECTION}$1::text IS NOT NULL AND credential."provider" = ANY($3)"#);
+    let names = owned(&stored(provider));
+    let params: [&dyn Param; 3] = [&actor.space_id, &actor.user_id, &names];
+    let rows = db.rows(&sql, &params).await?;
+    rows.iter().map(Listed::read).collect()
+}
+
+/// Refuses to change a member's own connections where the Space's organization allows none.
+async fn require_own(call: &Call) -> Result<(), Error> {
+    let sql = r#"SELECT "allowPersonalModels" FROM "organization" JOIN "spaces"
+        ON "spaces"."organizationId" = "organization"."id" WHERE "spaces"."id" = $1"#;
+    let row = call.db.first(sql, &[&call.actor.space_id]).await?;
+    if row.ok_or(Error::Missing)?.try_get(0)? {
+        return Ok(());
+    }
+    let message = "Your organization doesn't allow personal model connections.";
+    Err(ClientError::new(Kind::Forbidden, message).into())
 }
 
 /// Reads members' connections and what is in them.

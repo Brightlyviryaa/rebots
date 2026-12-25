@@ -29,7 +29,11 @@ fn is_sealed(stored: &str) -> bool {
 
 /// What may be kept beside a sealed connection. An address of the member's own can hold private
 /// routing, so it stays sealed.
-fn shown(contract: &Contract, stored: &Stored, sealed: &str) -> Result<Option<Object>, Failure> {
+pub(super) fn shown(
+    contract: &Contract,
+    stored: &Stored,
+    sealed: &str,
+) -> Result<Option<Object>, Failure> {
     if !is_sealed(sealed) {
         return Ok(None);
     }

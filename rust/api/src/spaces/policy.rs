@@ -1,15 +1,21 @@
 //! The limits a Space's owner sets for everyone in it. Mirrors `readSpacePolicy` in
 //! `packages/db/src/spaces/space-policy.ts` and `apps/api/src/spaces/space-policy.ts`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use rakazo_contract::value::{Object, Value};
+use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::js::{parse_json, trim};
-use rakazo_db::query::Queries;
-use rakazo_db::value::Param;
+use rakazo_core::sealed::digest;
+use rakazo_db::query::{Options, Queries, Transaction};
+use rakazo_db::value::{Param, Timestamp};
+use serde_json::json;
 
-use super::is_owner;
-use crate::organizations::{GUEST, live};
+use super::{is_owner, require_owner};
+use crate::auth::audit::{Change, Place};
+use crate::auth::session::Actor;
+use crate::models::secret::texts;
+use crate::organizations::{GUEST, live, lock};
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 use crate::stored::{MISMATCH, StoredShape};
@@ -20,6 +26,7 @@ const CONFIG: StoredShape<'static> = StoredShape {
     shape: "",
 };
 
+#[derive(PartialEq)]
 pub struct Policy {
     /// The provider and id of the model every bot runs.
     pub model: Option<(String, String)>,
@@ -29,16 +36,28 @@ pub struct Policy {
 }
 
 impl Policy {
+    const NONE: Self = Self {
+        model: None,
+        members_create_bots: true,
+        allowed_tools: None,
+    };
+
+    fn read(input: &Value) -> Self {
+        let model = input.at("model");
+        let text = |name: &str| model.at(name).as_str().map(str::to_owned);
+        Self {
+            model: text("provider").zip(text("modelId")),
+            members_create_bots: input.at("membersCreateBots").is_truthy(),
+            allowed_tools: texts(input.at("allowedTools")),
+        }
+    }
+
     /// A Space without one has none of its limits.
     pub async fn of(db: &impl Queries, space_id: &str) -> Result<Self, Error> {
         let sql = r#"SELECT "modelProvider", "modelId", "membersCreateBots", "restrictTools", "allowedTools"
             FROM "space_policies" WHERE "spaceId" = $1"#;
         let Some(row) = db.first(sql, &[&space_id]).await? else {
-            return Ok(Self {
-                model: None,
-                members_create_bots: true,
-                allowed_tools: None,
-            });
+            return Ok(Self::NONE);
         };
         let whole = |name: Option<String>| name.filter(|name| !name.is_empty());
         let restricts: bool = row.try_get(3)?;
@@ -72,12 +91,17 @@ struct Tools {
     listed: Vec<Value>,
 }
 
+/// What a policy calls a tool. An app has one name however its case was sent.
+fn tool_key(kind: &str, id: &str) -> String {
+    match kind {
+        "app" => format!("app:{}", trim(id).to_lowercase()),
+        _ => format!("{kind}:{id}"),
+    }
+}
+
 impl Tools {
     fn add(&mut self, kind: &str, id: &str, name: &str) {
-        let key = match kind {
-            "app" => format!("app:{}", trim(id).to_lowercase()),
-            _ => format!("{kind}:{id}"),
-        };
+        let key = tool_key(kind, id);
         if self.known.insert(key.clone()) {
             let tool: Object = [("key", key.as_str()), ("kind", kind), ("name", name)]
                 .into_iter()
@@ -111,8 +135,8 @@ fn connects(call: &Call, id: &str, config: &Value) -> bool {
     }
 }
 
-/// Every tool in use in the Space, whoever connected it, then the other apps it allows.
-async fn tools(call: &Call, allowed: &[String]) -> Result<Vec<Value>, Error> {
+/// The organization that shares things with the member in this Space.
+async fn sharing(call: &Call) -> Result<Option<String>, Error> {
     let actor = &call.actor;
     let sql = format!(
         r#"SELECT space."organizationId" FROM "spaces" AS space WHERE space."id" = $1 AND {}
@@ -122,7 +146,13 @@ async fn tools(call: &Call, allowed: &[String]) -> Result<Vec<Value>, Error> {
     );
     let params: [&dyn Param; 3] = [&actor.space_id, &actor.user_id, &GUEST];
     let row = call.db.first(&sql, &params).await?;
-    let organization: Option<String> = row.map(|row| row.try_get(0)).transpose()?;
+    Ok(row.map(|row| row.try_get(0)).transpose()?)
+}
+
+/// Every tool in use in the Space, whoever connected it, then the other apps it allows.
+async fn tools(call: &Call, allowed: &[String]) -> Result<Vec<Value>, Error> {
+    let actor = &call.actor;
+    let organization = sharing(call).await?;
     let reason = "list the tools in use in a Space for its owner's policy";
     let system = call.services.db.system(reason);
     let params: [&dyn Param; 2] = [&actor.space_id, &organization];
@@ -175,4 +205,144 @@ pub async fn view(call: &Call) -> Result<Value, Error> {
         shown.insert("tools", tools(call, &allowed).await?);
     }
     Ok(shown.into())
+}
+
+/// Leaves out the servers and installs that nobody in the Space can use, so that allowing someone
+/// else's by its id never makes its owner answer to this Space when they change it.
+async fn keep_own_tools(call: &Call, allowed: &mut Vec<String>) -> Result<(), Error> {
+    if allowed.iter().all(|key| key.starts_with("app:")) {
+        return Ok(());
+    }
+    let organization = sharing(call).await?;
+    let reason = "check the tools a Space policy allows";
+    let system = call.services.db.system(reason);
+    let mut usable: HashSet<String> = HashSet::new();
+    for (kind, table, spaces, item) in [
+        ("mcp", "mcp_servers", "mcp_server_spaces", "serverId"),
+        (
+            "capability",
+            "capability_installs",
+            "capability_install_spaces",
+            "installId",
+        ),
+    ] {
+        let ids = allowed.iter().filter_map(|key| key.split_once(':'));
+        let ids = ids.filter(|(of, _)| *of == kind).map(|(_, id)| id);
+        let ids: Vec<String> = ids.map(str::to_owned).collect();
+        let own = in_space(spaces, item);
+        let sql = format!(
+            r#"SELECT item."id" FROM "{table}" AS item WHERE item."id" = ANY($3) AND {own}"#
+        );
+        let params: [&dyn Param; 3] = [&call.actor.space_id, &organization, &ids];
+        for row in system.rows(&sql, &params).await? {
+            usable.insert(tool_key(kind, row.try_get(0)?));
+        }
+    }
+    allowed.retain(|key| key.starts_with("app:") || usable.contains(key));
+    Ok(())
+}
+
+/// Refuses a newly picked model, as only a server that sells models runs any for everyone, and the
+/// TypeScript API saves policies there. One already picked stays.
+async fn check_model(call: &Call, policy: &Policy) -> Result<(), Error> {
+    let Actor { space_id, user_id } = &call.actor;
+    // Saving refuses anyone else, so that only an owner's choice is worth checking.
+    if policy.model.is_none() || !is_owner(&call.db, space_id, user_id).await? {
+        return Ok(());
+    }
+    if Policy::of(&call.db, space_id).await?.model == policy.model {
+        return Ok(());
+    }
+    let message = "Choose a model everyone in this Space can use";
+    Err(ClientError::new(Kind::BadRequest, message).into())
+}
+
+/// How many locks all tools share, so that allowing thousands still takes few.
+const TOOL_LOCKS: u32 = 64;
+
+/// Holds tools against being changed by whoever can, until the transaction ends. The locks are
+/// taken in order, so that two holders never wait for each other.
+async fn lock_tools(tx: &Transaction, keys: impl Iterator<Item = &String>) -> Result<(), Error> {
+    let slots = keys.filter_map(|key| {
+        let digest = digest(key);
+        u32::from_str_radix(digest.get(..8)?, 16).ok()
+    });
+    let slots: BTreeSet<u32> = slots.map(|first| first % TOOL_LOCKS).collect();
+    for slot in slots {
+        lock(tx, &format!("space-policy-tool:{slot}")).await?;
+    }
+    Ok(())
+}
+
+/// Saves the limits an owner sets. One without any leaves the Space as if it never had a policy.
+pub async fn save(call: &Call, input: &Value) -> Result<(), Error> {
+    let Actor { space_id, user_id } = &call.actor;
+    let mut next = Policy::read(input);
+    if let Some(allowed) = &mut next.allowed_tools {
+        keep_own_tools(call, allowed).await?;
+    }
+    check_model(call, &next).await?;
+    if let Some(allowed) = &mut next.allowed_tools {
+        for key in allowed.iter_mut() {
+            if let Some((kind, id)) = key.split_once(':') {
+                *key = tool_key(kind, id);
+            }
+        }
+        allowed.sort_by(|one, two| one.encode_utf16().cmp(two.encode_utf16()));
+        allowed.dedup();
+    }
+    let tx = call.db.begin(Options::default()).await?;
+    require_owner(&tx, space_id, user_id).await?;
+    lock(&tx, &format!("space-policy:{space_id}")).await?;
+    let before = Policy::of(&tx, space_id).await?;
+    // A server being moved holds these, so that it is moved wholly before this allows it or after.
+    let had: HashSet<&String> = before.allowed_tools.iter().flatten().collect();
+    let allowed = next.allowed_tools.iter().flatten();
+    let new = allowed.filter(|key| !key.starts_with("app:") && !had.contains(key));
+    lock_tools(&tx, new).await?;
+    if before == next {
+        tx.commit().await?;
+        return Ok(());
+    }
+    let (provider, model) = next.model.clone().unzip();
+    let tools = next.allowed_tools.clone();
+    let count = tools.as_ref().map(Vec::len);
+    if next == Policy::NONE {
+        let sql = r#"DELETE FROM "space_policies" WHERE "spaceId" = $1"#;
+        tx.execute(sql, &[space_id]).await?;
+    } else {
+        let sql = r#"INSERT INTO "space_policies" ("spaceId", "modelProvider", "modelId",
+                "membersCreateBots", "restrictTools", "allowedTools", "updatedAt")
+            VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT ("spaceId") DO UPDATE SET
+                "modelProvider" = EXCLUDED."modelProvider", "modelId" = EXCLUDED."modelId",
+                "membersCreateBots" = EXCLUDED."membersCreateBots",
+                "restrictTools" = EXCLUDED."restrictTools",
+                "allowedTools" = EXCLUDED."allowedTools", "updatedAt" = EXCLUDED."updatedAt""#;
+        let params: [&dyn Param; 7] = [
+            space_id,
+            &provider,
+            &model,
+            &next.members_create_bots,
+            &tools.is_some(),
+            &tools.unwrap_or_default(),
+            &Timestamp::now(),
+        ];
+        tx.execute(sql, &params).await?;
+    }
+    let change = Change {
+        action: "space.policy.changed",
+        place: Place::Space(space_id),
+        target: Some(("space", space_id)),
+        label: None,
+        metadata: json!({
+            "modelProvider": provider,
+            "modelId": model,
+            "membersCreateBots": next.members_create_bots,
+            "toolsRestricted": next.allowed_tools.is_some(),
+            "allowedToolCount": count,
+        }),
+    };
+    change.append(&tx, user_id, &call.caller).await?;
+    tx.commit().await?;
+    Ok(())
 }

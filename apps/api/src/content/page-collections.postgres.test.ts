@@ -187,6 +187,28 @@ describe.skipIf(!enabled)("lists on a page (PostgreSQL)", () => {
     await expect(create(other.actor, pageId, { title: "x" })).rejects.toThrow();
   });
 
+  it("opens the page only for the exact address invited, whatever its capitals", async () => {
+    const pageId = await savePage();
+    const invited = await person();
+    const lookalike = await person();
+    await share(pageId);
+    const local = `a_b-${randomUUID()}`;
+    await system.user.update({
+      where: { id: lookalike.actor.userId },
+      data: { email: `${local.replace("_", "x")}@rakazo.test` },
+    });
+    await invite(pageId, `${local}@rakazo.test`);
+    await expect(read(lookalike.actor, pageId)).rejects.toThrow();
+
+    await system.user.update({
+      where: { id: invited.actor.userId },
+      data: { email: `${local.toUpperCase()}@rakazo.test` },
+    });
+    await invite(pageId, `${local}@rakazo.test`);
+    await expect(read(invited.actor, pageId)).resolves.toBeTruthy();
+    await expect(read(lookalike.actor, pageId)).rejects.toThrow();
+  });
+
   it("lets an invited viewer read and an invited editor change, only while invited", async () => {
     const pageId = await savePage({ allow: everything });
     const viewer = await person();

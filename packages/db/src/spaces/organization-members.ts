@@ -16,6 +16,7 @@ import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.j
 import { MemberBudgetPermissionError, monthlyMemberUsage } from "../billing/member-budget.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { ignoringCase } from "../database/ignoring-case.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import {
@@ -549,7 +550,7 @@ export async function createOrganizationInvitation(
         where: {
           organizationId: input.organizationId,
           role: { not: GUEST_ROLE },
-          user: { email: { equals: email, mode: "insensitive" } },
+          user: { email: ignoringCase(email) },
         },
         select: { id: true },
       });

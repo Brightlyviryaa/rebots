@@ -17,6 +17,7 @@ import { resolveMeetingSigningKey } from "@rakazo/core/node/secrets-guard";
 import {
   createDb,
   createThreadEvents,
+  ignoringCase,
   installAuditEventStore,
   installSecurityEventStore,
   runAsSystem,
@@ -48,7 +49,7 @@ try {
     const exact = await prisma.user.findUnique({ where: { email }, select: { id: true } });
     if (exact) return exact;
     const matches = await prisma.user.findMany({
-      where: { email: { equals: email, mode: "insensitive" } },
+      where: { email: ignoringCase(email) },
       select: { id: true },
       take: 2,
     });

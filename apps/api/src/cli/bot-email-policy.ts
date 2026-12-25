@@ -1,7 +1,7 @@
 // Operator-only: bot-email-policy.js status <email> | limit <email> <0..1000> | replies|approvals <email> on|off | allow|deny <email> <recipient>
 import { contentKeyProviderFromEnv, unwrapEnvFromKeyManager } from "@rakazo/adapters/key-provider";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
-import { createDb, runAsSystem } from "@rakazo/db";
+import { createDb, ignoringCase, runAsSystem } from "@rakazo/db";
 
 const [action, address, value, ...extra] = process.argv.slice(2);
 const recipient = BotEmailRecipientSchema.safeParse(value?.trim());
@@ -30,7 +30,7 @@ try {
   await runAsSystem("manage an account's bot email sending policy", () =>
     prisma.$transaction(async (tx) => {
       const matches = await tx.user.findMany({
-        where: { email: { equals: address.trim(), mode: "insensitive" } },
+        where: { email: ignoringCase(address.trim()) },
         select: { id: true },
         take: 2,
       });

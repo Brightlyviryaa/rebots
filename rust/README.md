@@ -192,8 +192,6 @@ All deliberate:
 - Apps may be told of a change just after the call that made it is answered, not just before.
 - A spending period that starts at a midnight the clock shows twice starts at the first. TypeScript
   takes the one that suits the time of day.
-- An address a page is shared with has to be the account's, apart from capitals. TypeScript takes its
-  `_` and `%` for any characters, so the page could open for someone else.
 - A page list cursor nobody was given, with a date or a position that is none, is refused as invalid.
 - An updater or GitHub that sends the API elsewhere is not followed there.
 - A saved value is not announced to the other processes: only a cache of remote values listens, and a

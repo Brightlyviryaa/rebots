@@ -16,6 +16,7 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertSpaceNotPaused,
+  ignoringCase,
   isOwnerRole,
   runAsSystem,
   runAsTenant,
@@ -213,7 +214,7 @@ export function createBotAccess(deps: BotAccessDeps) {
         prisma.bot.count({
           where: {
             AND: [
-              { OR: [{ id: ref }, { name: { equals: ref, mode: "insensitive" } }] },
+              { OR: [{ id: ref }, { name: ignoringCase(ref) }] },
               {
                 OR: [
                   ...(ownerSpaceIds.length > 0 ? [{ spaceId: { in: ownerSpaceIds } }] : []),

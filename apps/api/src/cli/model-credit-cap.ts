@@ -1,6 +1,12 @@
 // Operator control: model-credit-cap.js set <email> <total-usd> | clear|status <email>
 import { contentKeyProviderFromEnv, unwrapEnvFromKeyManager } from "@rakazo/adapters";
-import { createDb, modelCreditCapStatus, runAsSystem, setModelCreditCap } from "@rakazo/db";
+import {
+  createDb,
+  ignoringCase,
+  modelCreditCapStatus,
+  runAsSystem,
+  setModelCreditCap,
+} from "@rakazo/db";
 import { loadEnv } from "../env.js";
 
 const [action, address, dollars, ...extra] = process.argv.slice(2);
@@ -29,7 +35,7 @@ try {
     const matches = exact
       ? [exact]
       : await prisma.user.findMany({
-          where: { email: { equals: email, mode: "insensitive" } },
+          where: { email: ignoringCase(email) },
           select: { id: true },
           take: 2,
         });

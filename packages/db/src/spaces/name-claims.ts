@@ -1,5 +1,6 @@
 import { ClientError } from "@rakazo/core";
 import { GUEST_ROLE } from "../billing/billing.js";
+import { ignoringCase } from "../database/ignoring-case.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { SpaceAvailability } from "./availability.js";
@@ -47,7 +48,7 @@ export async function assertNameFreeWhereAvailable(
       ? tx.agentSkill.findMany({
           where: {
             userId: actor.userId,
-            name: { equals: name, mode: "insensitive" },
+            name: ignoringCase(name),
             ...(excludeId ? { NOT: { id: excludeId } } : {}),
           },
           select: { spaceId: true, allSpaces: true, availableIn: AVAILABILITY_SELECT },

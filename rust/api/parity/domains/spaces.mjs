@@ -332,6 +332,14 @@ export const steps = [
   join("ann", "NEW@example.com"),
   join("ann", "of:bob"),
   join("ann", "of:gone"),
+  {
+    ...join("ann", "of:bob"),
+    name: "an address like a member's",
+    input: (world) => ({
+      organizationId: world.id("org"),
+      email: `${world.id("bob").replace("-", "_")}@example.com`,
+    }),
+  },
   join("bob", "x@example.com"),
   join("cat", "x@example.com"),
   joinMany("ann", ["a@example.com", "bob", "A@example.com", "b@example.com"]),

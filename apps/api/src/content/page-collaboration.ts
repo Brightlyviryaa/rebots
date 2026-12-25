@@ -17,6 +17,7 @@ import {
   canPageRequestRevision,
   findPageVersionImage,
   IsolationError,
+  ignoringCase,
   lockPage,
   pageOwnerWhere,
   pageRevisionBotSelect,
@@ -262,7 +263,7 @@ export async function grantPage(
         throw new ClientError("CONFLICT", "This page has reached its sharing limit");
       // The owner sees only the address they entered, even when it cannot be bound to a reviewer.
       const users = await tx.user.findMany({
-        where: { ...verifiedPageAccount, email: { equals: recipientEmail, mode: "insensitive" } },
+        where: { ...verifiedPageAccount, email: ignoringCase(recipientEmail) },
         select: { id: true },
         take: 2,
       });

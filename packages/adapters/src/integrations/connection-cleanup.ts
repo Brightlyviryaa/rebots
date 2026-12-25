@@ -13,6 +13,7 @@ import {
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  ignoringCase,
   JsonColumnMismatchError,
   ProviderTransactionBusyError,
   readJsonColumn,
@@ -37,7 +38,7 @@ export function connectionOwnerWhere(owner: ConnectionOwner) {
 }
 
 export function connectionProviderWhere(owner: ConnectionOwner, provider: string) {
-  return owner.organizationId ? { equals: provider, mode: "insensitive" as const } : provider;
+  return owner.organizationId ? ignoringCase(provider) : provider;
 }
 
 /** Connection flows hold the provider lock across provider calls (45s budget plus database work). */

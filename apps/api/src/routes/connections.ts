@@ -22,6 +22,7 @@ import {
   connectionIn,
   connectionListIn,
   IsolationError,
+  ignoringCase,
   managedOrganizationId,
   recordSecurityEvent,
   ToolNotAllowedError,
@@ -364,7 +365,7 @@ export function connectionsRoutes(ctx: RouterContext) {
           where: {
             ...connectionIn(context.actor),
             connectorId: input.connectorId,
-            provider: { equals: input.provider, mode: "insensitive" },
+            provider: ignoringCase(input.provider),
             status: "connected",
           },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],

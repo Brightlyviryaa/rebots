@@ -86,7 +86,7 @@ pub async fn page(
         WHERE "organizationId" = $1
             AND ($2::text IS NULL OR "spaceId" = $2)
             AND ($3::text IS NULL OR "actorId" = $3)
-            AND ($4::text IS NULL OR "actorLabel" ILIKE $4)
+            AND ($4::text IS NULL OR lower("actorLabel") = lower($4))
             AND ($5::text IS NULL OR "outcome" = $5)
             AND ($6::text IS NULL OR "action" = $6)
             AND ($7::timestamp IS NULL OR "createdAt" >= $7)

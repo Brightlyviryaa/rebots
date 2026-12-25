@@ -723,6 +723,19 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     expect(await system.scimUser.findFirstOrThrow({ where: { userId: user.id } })).toBeTruthy();
   });
 
+  it("never takes over an account whose email only resembles the directory's", async () => {
+    const other = await system.user.create({
+      data: { id: "lookalike", name: "Other", email: "axb@example.test", emailVerified: true },
+    });
+    const created = await scim(
+      "POST",
+      "/Users",
+      userResource("a_b@example.test", "directory-lookalike"),
+    );
+    expect(created.status).toBe(201);
+    expect(await system.scimUser.count({ where: { userId: other.id } })).toBe(0);
+  });
+
   it("leaves two accounts that differ only by case to the operator", async () => {
     await system.user.createMany({
       data: [

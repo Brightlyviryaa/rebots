@@ -14,6 +14,7 @@ import type { DeletedDevSandboxTemplate } from "../computers/dev-sandbox-templat
 import { listSpaceDevSandboxTemplates } from "../computers/dev-sandbox-templates.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { ignoringCase } from "../database/ignoring-case.js";
 import type { HeldLease } from "../database/leases.js";
 import { assertLeaseHeld } from "../database/leases.js";
 import { IsolationError } from "../database/scope.js";
@@ -689,7 +690,7 @@ export async function rehomeSharedItems(
       await Promise.all(
         items.names.map((name) =>
           tx.agentSkill.count({
-            where: { spaceId: home, userId, name: { equals: name, mode: "insensitive" } },
+            where: { spaceId: home, userId, name: ignoringCase(name) },
           }),
         ),
       )

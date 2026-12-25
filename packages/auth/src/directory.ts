@@ -1,5 +1,5 @@
 import type { SCIMOptions } from "@better-auth/scim";
-import { displayName, isMessagingEmail } from "@rakazo/core";
+import { displayName, escapeSearchWildcards, isMessagingEmail } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   AccountBeingDeletedError,
@@ -68,6 +68,7 @@ export async function createDirectory(
       type Match = { id: string; emailVerified: boolean };
       // Accounts store emails lowercased. One an older release wrote with capitals is found
       // by case; two that differ only by case are a conflict for the operator to resolve.
+      // That lookup is ILIKE, so a "_" in the address must not match another person's.
       const exact = await database.findOne<Match>({
         model: "user",
         where: [{ field: "email", value: email }],
@@ -76,7 +77,7 @@ export async function createDirectory(
         ? [exact]
         : await database.findMany<Match>({
             model: "user",
-            where: [{ field: "email", value: email, mode: "insensitive" }],
+            where: [{ field: "email", value: escapeSearchWildcards(email), mode: "insensitive" }],
             limit: 2,
           });
       if (other)

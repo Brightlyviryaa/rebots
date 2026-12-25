@@ -55,7 +55,7 @@ pub async fn create(
         let tx = db.begin(Options::default()).await?;
         manage(&tx, organization, user_id).await?;
         let sql = r#"SELECT 1 FROM "member" JOIN "user" AS person ON person."id" = member."userId"
-            WHERE member."organizationId" = $1 AND member."role" <> $2 AND person."email" ILIKE $3 LIMIT 1"#;
+            WHERE member."organizationId" = $1 AND member."role" <> $2 AND lower(person."email") = lower($3) LIMIT 1"#;
         let params: [&dyn Param; 3] = [&organization, &GUEST, &email];
         if tx.first(sql, &params).await?.is_some() {
             return Err(already_member());

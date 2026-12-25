@@ -14,6 +14,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { GUEST_ROLE, ownedOrganizationId } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { ignoringCase } from "../database/ignoring-case.js";
 import { JsonObject, readJsonColumn, warnJsonColumnOnce } from "../database/json-column.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import { IsolationError } from "../database/scope.js";
@@ -273,9 +274,7 @@ function filterWhere(
     organizationId,
     ...(filter.spaceId ? { spaceId: filter.spaceId } : {}),
     ...(filter.actorId ? { actorId: filter.actorId } : {}),
-    ...(filter.actorLabel
-      ? { actorLabel: { equals: filter.actorLabel, mode: "insensitive" as const } }
-      : {}),
+    ...(filter.actorLabel ? { actorLabel: ignoringCase(filter.actorLabel) } : {}),
     ...(filter.outcome ? { outcome: filter.outcome } : {}),
     ...(filter.action ? { action: filter.action } : {}),
     ...(filter.from || filter.to

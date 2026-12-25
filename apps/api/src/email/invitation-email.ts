@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import { emailLocale } from "@rakazo/auth";
+import { ignoringCase } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 
 /** Names an invited address in the security log, so its daily limit outlives any deletion. */
@@ -22,7 +23,7 @@ export async function sendInvitationEmail(
     // The invitee's own language when they have an account here, else the inviter's.
     const [invitee, inviter] = await Promise.all([
       deps.prisma.user.findFirst({
-        where: { email: { equals: to, mode: "insensitive" } },
+        where: { email: ignoringCase(to) },
         select: { locale: true },
       }),
       deps.prisma.user.findUnique({ where: { id: inviterId }, select: { locale: true } }),

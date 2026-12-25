@@ -194,7 +194,7 @@ async fn require_free_name(
         let sql = r#"SELECT item."spaceId", item."allSpaces", false,
                 ARRAY(SELECT placed."spaceId" FROM "agent_skill_spaces" AS placed WHERE placed."skillId" = item."id" ORDER BY placed."spaceId")
             FROM "agent_skills" AS item
-            WHERE item."userId" = $1 AND item."name" ILIKE $2 AND item."id" <> $3"#;
+            WHERE item."userId" = $1 AND lower(item."name") = lower($2) AND item."id" <> $3"#;
         let params: [&dyn Param; 3] = [&actor.user_id, &item.claimed, &item.id];
         (
             elevated.rows(sql, &params).await?,

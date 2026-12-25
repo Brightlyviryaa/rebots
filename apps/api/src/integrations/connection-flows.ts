@@ -40,6 +40,7 @@ import {
   allowConnectedTool,
   assertToolAllowed,
   IsolationError,
+  ignoringCase,
   lockOrganizationSpaces,
   ProviderTransactionBusyError,
   recordSecurityEvent,
@@ -478,7 +479,7 @@ export async function beginConnection(
               ...owned,
               connectorId: input.connectorId,
               provider: connectionProviderWhere(owner, input.provider),
-              providerRef: { equals: input.provider, mode: "insensitive" },
+              providerRef: ignoringCase(input.provider),
               status: "revoked",
             },
           });

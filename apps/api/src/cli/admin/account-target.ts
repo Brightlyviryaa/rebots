@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@rakazo/db";
+import { ignoringCase } from "@rakazo/db";
 import { z } from "zod";
 import { AdminCommandError } from "./admin-command.js";
 
@@ -20,7 +21,7 @@ export function adminAccountTarget(value: string | undefined): AdminAccountTarge
 
 export async function findAdminAccount(prisma: PrismaClient, email: string) {
   const accounts = await prisma.user.findMany({
-    where: { email: { equals: email, mode: "insensitive" } },
+    where: { email: ignoringCase(email) },
     select: { id: true, email: true },
     take: 2,
   });

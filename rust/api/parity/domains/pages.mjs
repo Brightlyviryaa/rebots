@@ -508,6 +508,7 @@ export const steps = [
       },
     },
   ),
+  review("grant", "ann", "named", { email: "grant_lost" }, { name: "an address like another's" }),
   review("grant", "ann", "space-lists", { email: "cat" }),
   review("grant", "ann", "lists", { email: "nobody@example.com" }),
   review(

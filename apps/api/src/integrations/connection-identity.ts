@@ -2,6 +2,7 @@ import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-k
 import { connectionOwnerWhere } from "@rakazo/adapters";
 import { mapConcurrent } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
+import { ignoringCase } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 export async function findDuplicateAccount(
@@ -16,7 +17,7 @@ export async function findDuplicateAccount(
     where: {
       ...connectionOwnerWhere(context),
       connectorId: current.connectorId,
-      provider: { equals: current.provider, mode: "insensitive" },
+      provider: ignoringCase(current.provider),
       status: "connected",
       id: { not: current.id },
     },

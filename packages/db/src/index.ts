@@ -45,6 +45,7 @@ export * from "./database/client.js";
 export * from "./database/database-access.js";
 export * from "./database/database-outage.js";
 export * from "./database/deferred-migrations.js";
+export * from "./database/ignoring-case.js";
 export * from "./database/json-column.js";
 export * from "./database/leases.js";
 export * from "./database/prisma-errors.js";

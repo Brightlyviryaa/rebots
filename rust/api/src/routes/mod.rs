@@ -21,6 +21,7 @@ mod organizations;
 mod page_reviews;
 mod pages;
 mod pins;
+mod routines;
 mod scratchpad;
 pub mod sections;
 mod server;
@@ -69,6 +70,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(page_reviews::PROCEDURES)
         .chain(pages::PROCEDURES)
         .chain(pins::PROCEDURES)
+        .chain(routines::PROCEDURES)
         .chain(scratchpad::PROCEDURES)
         .chain(sections::PROCEDURES)
         .chain(server::PROCEDURES)

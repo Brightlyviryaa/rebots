@@ -104,7 +104,13 @@ const BILLED: [&str; 5] = [
 /// Parts of the contract the TypeScript API still answers wherever organizations pay.
 const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
 /// Events for a product analytics provider, which the TypeScript API still sends.
-const TRACKED: [&str; 2] = ["analytics/", "models/disconnect"];
+const TRACKED: [&str; 5] = [
+    "analytics/",
+    "models/disconnect",
+    "routines/create",
+    "routines/remove",
+    "routines/update",
+];
 /// Procedures that send email where a provider is configured, which the TypeScript API still does.
 const EMAILED: [&str; 3] = [
     "organizations/invitations/create",
@@ -125,7 +131,13 @@ const MEETING: &str = "bots/get";
 const OFFERS: [&str; 3] = ["me", "preferences/adoptTimezone", "preferences/update"];
 /// Parts of the contract about which model runs for whom, which the TypeScript API still knows
 /// where members pay for models.
-const SOLD: [&str; 3] = ["autoReview/", "models/", "spacePolicy/save"];
+const SOLD: [&str; 5] = [
+    "autoReview/",
+    "models/",
+    "routines/create",
+    "routines/update",
+    "spacePolicy/save",
+];
 /// Of those, what is the same wherever members pay.
 const NOT_SOLD: [&str; 4] = [
     "models/backups",
@@ -136,7 +148,7 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 21] = [
+const SEALED: [&str; 23] = [
     "bots/ensureWebhookSecret",
     "bots/revealWebhookSecret",
     "bots/rotateWebhookSecret",
@@ -157,6 +169,8 @@ const SEALED: [&str; 21] = [
     "pages/setVisibility",
     "preferences/adoptTimezone",
     "preferences/update",
+    "routines/create",
+    "routines/update",
     "spacePolicy/save",
 ];
 
@@ -164,6 +178,10 @@ const SEALED: [&str; 21] = [
 const SEALED_PARTS: [&str; 4] = ["agentSecrets/", "autoReview/", "botSecrets/", "vault/"];
 /// Asks the services that keep logins what they hold first, which the TypeScript API still does.
 const PROVIDED: &str = "vault/list";
+
+/// Procedures that may set what a routine watches, for which the TypeScript API still asks the
+/// bot's apps and its computer.
+const WATCHED: [&str; 2] = ["routines/create", "routines/update"];
 
 pub struct Rpc {
     handlers: HashMap<&'static str, Handler>,
@@ -202,6 +220,15 @@ pub struct Sent<'a> {
     pub content_type: Option<&'a str>,
     pub disposition: bool,
     pub body: &'a [u8],
+}
+
+impl Sent<'_> {
+    /// What the procedure is given, where the body can be read.
+    fn given(&self) -> Option<Value> {
+        let text = String::from_utf8_lossy(self.body);
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        decode_body(self.content_type, self.disposition, text).ok()
+    }
 }
 
 impl Rpc {
@@ -244,6 +271,14 @@ impl Rpc {
         self.handlers.contains_key(path) && !elsewhere
     }
 
+    /// Whether what a request asks of a ported procedure is still the TypeScript API's to do.
+    pub fn leaves(&self, path: &str, sent: &Sent<'_>) -> bool {
+        WATCHED.contains(&path)
+            && sent
+                .given()
+                .is_some_and(|given| given.at("watch").is_truthy())
+    }
+
     /// The answer to a request nobody is signed in for.
     pub fn stranger() -> Reply {
         Reply::refused(Refused::new("UNAUTHORIZED", 401, "Unauthorized"))
@@ -269,9 +304,7 @@ impl Rpc {
         ) else {
             return Err(Refused::new("NOT_FOUND", 404, "Not Found").into());
         };
-        let text = String::from_utf8_lossy(sent.body);
-        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-        let given = decode_body(sent.content_type, sent.disposition, text).map_err(|_| {
+        let given = sent.given().ok_or_else(|| {
             Refused::new("BAD_REQUEST", 400, "Malformed request. Ensure the request body is properly formatted and the 'Content-Type' header is set correctly.")
         })?;
         if member.space_paused && !WHILE_PAUSED.contains(&path) {

@@ -7,11 +7,11 @@ use http::header::{
     USER_AGENT,
 };
 use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode};
-use hyper::body::Incoming;
+use hyper::body::{Body as HttpBody, Bytes, Incoming};
 use rakazo_contract::rpc::Refusal;
 use rakazo_contract::value::Value;
 use rakazo_core::answer::{read_body, refuse, text};
-use rakazo_core::body::{Body, full};
+use rakazo_core::body::{Body, BoxError, boxed, full};
 use rakazo_core::forward::{CalledBy, Forwarder, Unanswered};
 use rakazo_core::headers::{joined, wants_upgrade};
 use rakazo_core::logging::request::{Answer, logged_unless};
@@ -99,7 +99,11 @@ impl App {
             .then(|| path.to_owned())
     }
 
-    async fn forward(&self, caller: &Caller, request: Request<Incoming>) -> Response<Body> {
+    async fn forward<B>(&self, caller: &Caller, request: Request<B>) -> Response<Body>
+    where
+        B: HttpBody<Data = Bytes> + Send + Unpin + 'static,
+        B::Error: Into<BoxError>,
+    {
         let url = request.uri().path_and_query();
         let url = url.map_or_else(|| "/".to_owned(), ToString::to_string);
         let answered = match CalledBy::address(self.client_ip.header().clone(), caller.ip) {
@@ -115,13 +119,13 @@ impl App {
     }
 
     /// Answers a ported procedure, or gives the request back when its session is not for this
-    /// server to decide on.
+    /// server to decide on or what it asks for is not ported yet.
     async fn rpc(
         &self,
         path: &str,
         caller: &Caller,
         request: Request<Incoming>,
-    ) -> Result<Answer, Box<Request<Incoming>>> {
+    ) -> Result<Answer, Box<Request<Body>>> {
         let headers = request.headers().clone();
         describe(&headers);
         enrich("rpc.procedure", path);
@@ -140,10 +144,13 @@ impl App {
         } else {
             let services = &self.rpc.services;
             match self.sessions.identify(&services.db, &headers).await {
-                Ok(Identity::Undecided) => return Err(request.into()),
+                Ok(Identity::Undecided) => {
+                    let own = request.map(boxed);
+                    return Err(own.into());
+                }
                 Ok(Identity::Stranger) => answered(respond(Rpc::stranger())),
                 Ok(Identity::Member(member)) => {
-                    answered(self.member(path, member, caller, request).await)
+                    answered(self.member(path, member, caller, request).await?)
                 }
                 Err(error) => {
                     let response = if is_outage(services, &error) {
@@ -177,12 +184,12 @@ impl App {
         member: Member,
         caller: &Caller,
         request: Request<Incoming>,
-    ) -> Response<Body> {
+    ) -> Result<Response<Body>, Box<Request<Body>>> {
         let (head, body) = request.into_parts();
         let read = read_body(&head.headers, body, self.request_bytes, &self.too_large);
         let body = match read.await {
             Ok(body) => body,
-            Err(response) => return response,
+            Err(response) => return Ok(response),
         };
         enrich("user.id", member.actor.user_id.as_str());
         enrich("space.id", member.actor.space_id.as_str());
@@ -192,12 +199,15 @@ impl App {
             disposition: head.headers.contains_key(CONTENT_DISPOSITION),
             body: &body,
         };
+        if self.rpc.leaves(path, &sent) {
+            return Err(Request::from_parts(head, full(body)).into());
+        }
         let reply = self.rpc.call(path, member, caller, sent).await;
         // A request that went through reached the database, so any outage is over.
         if reply.status < 500 {
             self.rpc.services.outage.succeeded();
         }
-        respond(reply)
+        Ok(respond(reply))
     }
 }
 

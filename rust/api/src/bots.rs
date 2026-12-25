@@ -27,6 +27,11 @@ pub async fn get(call: &Call, bot_id: &str) -> Result<Bot, Error> {
     find(call, bot_id, false).await
 }
 
+/// The same, archived or not.
+pub async fn get_any(call: &Call, bot_id: &str) -> Result<Bot, Error> {
+    find(call, bot_id, true).await
+}
+
 /// The bot, for a member who may delete it for good: its creator or an owner of the Space.
 pub async fn removable(call: &Call, bot_id: &str) -> Result<Bot, Error> {
     let bot = find(call, bot_id, true).await?;
@@ -65,17 +70,26 @@ async fn find(call: &Call, bot_id: &str, archived: bool) -> Result<Bot, Error> {
 
 /// The member's own chat with a private bot, made when it is first needed.
 pub async fn member_thread(call: &Call, bot_id: &str) -> Result<String, Error> {
-    let (space, user) = (&call.actor.space_id, &call.actor.user_id);
+    let Actor { user_id, space_id } = &call.actor;
+    thread_of(&call.db, space_id, user_id, bot_id).await
+}
+
+/// A member's own chat with a private bot, made when it is first needed.
+pub async fn thread_of(
+    db: &Scoped,
+    space: &str,
+    user: &str,
+    bot_id: &str,
+) -> Result<String, Error> {
     let sql = r#"SELECT "id" FROM "threads" WHERE "memberBotId" = $1 AND "memberUserId" = $2"#;
-    if let Some(row) = call.db.first(sql, &[&bot_id, user]).await? {
+    if let Some(row) = db.first(sql, &[&bot_id, &user]).await? {
         return Ok(row.try_get(0)?);
     }
     let made = r#"INSERT INTO "threads" ("id", "spaceId", "memberBotId", "memberUserId", "userId")
         VALUES ($1, $2, $3, $4, $4) ON CONFLICT DO NOTHING"#;
-    call.db
-        .execute(made, &[&row_id::create()?, space, &bot_id, user])
-        .await?;
-    let row = call.db.first(sql, &[&bot_id, user]).await?;
+    let params: [&dyn Param; 4] = [&row_id::create()?, &space, &bot_id, &user];
+    db.execute(made, &params).await?;
+    let row = db.first(sql, &[&bot_id, &user]).await?;
     let missing = || rakazo_core::failure::Failure::new("Member chat was not created");
     Ok(row.ok_or_else(missing)?.try_get(0)?)
 }
@@ -128,6 +142,18 @@ const CONTROL: &str = r#"SELECT "userId", "conversationMode" = 'private', "acces
     FROM "bots" WHERE "id" = $1 AND "spaceId" = $2"#;
 
 impl Control {
+    pub async fn read(db: &impl Queries, actor: &Actor, bot_id: &str) -> Result<Self, Error> {
+        Self::of(db, actor, bot_id, "").await
+    }
+
+    /// The same bot as if its chats were not private.
+    pub fn shared(self) -> Self {
+        Self {
+            private: false,
+            ..self
+        }
+    }
+
     async fn of(db: &impl Queries, actor: &Actor, bot_id: &str, lock: &str) -> Result<Self, Error> {
         let sql = format!("{CONTROL}{lock}");
         let row = db.first(&sql, &[&bot_id, &actor.space_id]).await?;

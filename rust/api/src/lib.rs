@@ -18,6 +18,7 @@ pub mod realtime;
 mod releases;
 mod roster;
 mod routes;
+mod routines;
 pub mod rpc;
 pub mod server;
 mod spaces;

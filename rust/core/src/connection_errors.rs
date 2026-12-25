@@ -12,6 +12,7 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use regress::{Match, Regex};
 
 use crate::js::{is_space, json_text, length, trim};
+use crate::patterns::plain;
 
 const MARKER: &str = "•••";
 /// A shorter credential cannot be hidden, as it would blank words and numbers that hold it.
@@ -622,13 +623,6 @@ impl Known {
                 .as_ref()
                 .is_some_and(|it| it.find(&plain(text)).is_some())
     }
-}
-
-/// The text as patterns have to be given it, as long as it was. They would take a long s for an s
-/// and the kelvin sign for a k, which ignoring case does not do in TypeScript.
-fn plain(text: &str) -> String {
-    text.replace('\u{17f}', "\u{283}")
-        .replace('\u{212a}', "\u{2603}")
 }
 
 /// The long unbroken lines of a value of several, such as the body of a private key.

@@ -8,8 +8,9 @@ use rakazo_contract::Contract;
 use rakazo_contract::value::Value;
 use rakazo_core::forward::Target;
 use rakazo_core::hosts::is_private_network_host;
-use rakazo_core::js::{is_space, parse_json, parse_number, safe_integer, trim};
+use rakazo_core::js::{is_space, length, parse_json, parse_number, safe_integer, trim};
 use rakazo_core::logging::Logger;
+use rakazo_core::patterns::Pattern;
 use rakazo_core::secrets::{Secret, auth_secret};
 use url::Url;
 
@@ -38,8 +39,12 @@ pub struct Site {
     pub memory: MemoryBudget,
     /// Where the web app is.
     pub web_origin: Url,
+    /// Whether members can pair computers of their own.
+    pub user_devices: bool,
     /// Whether websites can see a bot arrive from its owner's computer.
     pub browser_egress: bool,
+    /// Where bots have email addresses, if they can.
+    pub mail_domain: Option<String>,
     /// Whether the server sends account email, so that people can prove their address.
     pub sends_email: bool,
     /// Whether organizations pay for seats here.
@@ -356,6 +361,29 @@ fn billing(env: Env) -> bool {
     stripe.iter().any(|name| is_given(env, name)) || emulated(env, "BILLING_EMULATOR")
 }
 
+/// The domain whose mail reaches bots, where this server receives any.
+fn mail_domain(env: Env) -> Result<Option<String>, String> {
+    static DOMAIN: Pattern = Pattern::new(
+        r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{0,58}[a-z0-9])$",
+        "",
+    );
+    let domain = optional(env, "INBOUND_EMAIL_DOMAIN").map(|domain| domain.to_lowercase());
+    let secret = optional(env, "INBOUND_EMAIL_SECRET");
+    let (domain, secret) = match (domain, secret) {
+        (None, None) => return Ok(None),
+        (Some(domain), Some(secret)) => (domain, secret),
+        _ => return Err("Set INBOUND_EMAIL_DOMAIN and INBOUND_EMAIL_SECRET together".into()),
+    };
+    if !DOMAIN.is_in(&domain) {
+        let message = "INBOUND_EMAIL_DOMAIN must be a domain name such as bots.example.com";
+        return Err(message.into());
+    }
+    if length(&secret) < 32 {
+        return Err("INBOUND_EMAIL_SECRET must be at least 32 characters".into());
+    }
+    Ok(Some(domain))
+}
+
 fn upload_mib(value: Option<String>) -> Result<usize, String> {
     let value = value.unwrap_or_default();
     let value = trim(&value);
@@ -396,9 +424,12 @@ impl Settings {
         let web = Url::parse(&web_origin).map_err(|error| error.to_string())?;
         let kilobytes = env("RAKAZO_BOT_MEMORY_MAX_KB");
         let kilobytes = kilobytes.and_then(|text| parse_number(&text));
+        let user_devices = flag(env, "USER_DEVICES_ENABLED", true)?;
         let site = Site {
             memory: MemoryBudget::new(kilobytes.and_then(safe_integer)),
-            browser_egress: flag(env, "USER_DEVICES_ENABLED", true)? && web.scheme() == "https",
+            user_devices,
+            browser_egress: user_devices && web.scheme() == "https",
+            mail_domain: mail_domain(env)?,
             web_origin: web,
             sends_email: sends_email(env)?,
             billing: billing(env),

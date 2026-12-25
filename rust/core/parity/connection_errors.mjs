@@ -35,7 +35,9 @@ const secret = () => {
       pick(["local", "Abcd", "a/b?c", "é1234", "key!*'", "A1b2C3d4 /%", "abcabcabcabc", "ßtrasse"]),
     () => `${some(4)}\n${"Zx9".repeat(6)}\r${some(3)}`,
   ])();
-  return pick([made, made, ` ${made} `]);
+  // V8 takes a long s for an s where two credentials that start alike meet in one pattern, which
+  // the standard does not.
+  return pick([made, made, ` ${made} `]).replaceAll("ſ", "f");
 };
 const written = (secret) =>
   pick([

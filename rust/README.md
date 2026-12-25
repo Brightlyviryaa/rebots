@@ -128,10 +128,11 @@ its seed too; `[rounds] [seed]` repeats a run.
 `API_UPSTREAM` names. It answers the procedures in `api/src/routes` itself and passes everything
 else on, streams and upgrades included. It takes the TypeScript API's settings.
 
-It also passes on a call whose session it cannot judge by reading alone: one to extend or end, one
-that opens no organization yet, or one of an account that may not sign in. The TypeScript API has to
-trust the address `rakazo-api` calls from (`TRUSTED_PROXIES`), because the caller's address arrives
-in `CLIENT_IP_HEADER`.
+It also passes on a call to a ported procedure that asks for something not ported yet, such as a
+routine that watches an app, and one whose session it cannot judge by reading alone: one to extend
+or end, one that opens no organization yet, or one of an account that may not sign in. The
+TypeScript API has to trust the address `rakazo-api` calls from (`TRUSTED_PROXIES`), because the
+caller's address arrives in `CLIENT_IP_HEADER`.
 
 `api/generated` holds the model catalog, what each provider of models and computers needs, and
 connector names; `packages/adapters/src/rust-adapter-fixtures.test.ts` writes the first two, so run it
@@ -204,6 +205,7 @@ All deliberate:
   process keeps. That one lasts until it is due again.
 - Asking which models a server has opens no saved connection when its address is none.
 - Where the bots of a Space are placed is listed by Space, not in the order the database has them.
+- A schedule that is a date, as `Date` would read it, is refused as no schedule.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

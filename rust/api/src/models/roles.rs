@@ -321,6 +321,19 @@ async fn update_once(
     Ok(role)
 }
 
+/// Refuses a model that a routine of the member could not run with.
+pub async fn assert_runs(call: &Call, provider: &str, model: &str) -> Result<(), Error> {
+    check_provider(call, provider)?;
+    if let Some(program) = program(provider) {
+        check_runs(call, program).await?;
+    }
+    let choice = Choice::of(provider, model);
+    let connection = Connections::new(call, &call.db).serving(&choice).await?;
+    let reads = Reads::new(call);
+    let missing = lacks(&reads, connection.as_ref(), &choice, false, true).await?;
+    missing.map_or(Ok(()), |message| Err(bad(message)))
+}
+
 /// Whether the connection has the model, as a message for its member where not. `pinned` says that
 /// nothing else may run it, and `accounts` that a ChatGPT account may be asked.
 async fn lacks(

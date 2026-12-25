@@ -1,14 +1,16 @@
 //! What happens in a chat, in order. Mirrors `appendEventInTransaction` in
 //! `packages/db/src/threads/events.ts`.
 
-use rakazo_contract::value::Object;
+use rakazo_contract::value::{Object, Value};
+use rakazo_core::failure::Failure;
 use rakazo_db::Database;
-use rakazo_db::content::models::EVENT;
+use rakazo_db::content::models::{EVENT, MESSAGE};
 use rakazo_db::content::{Content, RowRef, Write};
-use rakazo_db::query::{Queries, Transaction};
+use rakazo_db::query::{Options, Queries, THREAD_LOCK_TRANSACTION, Transaction};
 use rakazo_db::row_id;
 use rakazo_db::value::{Param, Timestamp};
 
+use crate::rpc::Call;
 use crate::rpc::error::Error;
 
 pub struct Event<'a> {
@@ -31,7 +33,7 @@ pub async fn append(db: &Database, tx: &Transaction, event: Event<'_>) -> Result
     } = event;
     let sql = r#"UPDATE "threads" SET "nextEventSeq" = "nextEventSeq" + 1 WHERE "id" = $1
         RETURNING "nextEventSeq" - 1"#;
-    let row = tx.first(sql, &[&thread_id]).await?.ok_or(Error::Missing)?;
+    let row = tx.first(sql, &[&thread_id]).await?.ok_or_else(missing)?;
     let seq: i32 = row.try_get(0)?;
     let id = row_id::create()?;
     let at = RowRef {
@@ -39,10 +41,7 @@ pub async fn append(db: &Database, tx: &Transaction, event: Event<'_>) -> Result
         owner: thread_id,
         space_id: Some(space_id),
     };
-    let given = [(
-        "payload",
-        Content::Json(rakazo_contract::value::Value::from(payload).into()),
-    )];
+    let given = [("payload", Content::Json(Value::from(payload).into()))];
     let sealed = db.vault().seal(&EVENT, &at, Write::Create, &given).await?;
     let [(_, plain)] = given;
     let payload = sealed.values.into_iter().next().unwrap_or(plain);
@@ -54,4 +53,76 @@ pub async fn append(db: &Database, tx: &Transaction, event: Event<'_>) -> Result
     ];
     tx.execute(sql, &params).await?;
     Ok(seq)
+}
+
+fn missing() -> Failure {
+    Failure::new("Thread not found")
+}
+
+/// Adds an event of the member's Space on its own, and tells the chat's readers.
+pub async fn say(
+    call: &Call,
+    thread_id: &str,
+    bot_id: &str,
+    kind: &str,
+    payload: Object,
+) -> Result<(), Error> {
+    let tx = call.db.begin(locking()).await?;
+    let event = Event {
+        space_id: &call.actor.space_id,
+        thread_id,
+        bot_id,
+        kind,
+        payload,
+    };
+    let seq = append(&call.services.db, &tx, event).await?;
+    tx.commit().await?;
+    call.services.signals.thread_changed(thread_id, seq);
+    Ok(())
+}
+
+/// A transaction that may wait for others to be done with the chat.
+pub fn locking() -> Options {
+    Options {
+        budget: THREAD_LOCK_TRANSACTION,
+        ..Options::default()
+    }
+}
+
+/// A note of the system in a chat, which is new to nobody.
+pub struct Note<'a> {
+    pub thread_id: &'a str,
+    pub bot_id: &'a str,
+    pub blocks: Value,
+}
+
+/// Adds the note as the chat's next message, and answers its id.
+pub async fn note(db: &Database, tx: &Transaction, note: Note<'_>) -> Result<String, Error> {
+    let Note {
+        thread_id,
+        bot_id,
+        blocks,
+    } = note;
+    let sql = r#"UPDATE "threads" SET "nextMessageSeq" = "nextMessageSeq" + 1 WHERE "id" = $1
+        RETURNING "nextMessageSeq" - 1, "spaceId""#;
+    let row = tx.first(sql, &[&thread_id]).await?.ok_or(Error::Missing)?;
+    let (seq, space_id): (i32, String) = (row.try_get(0)?, row.try_get(1)?);
+    let id = row_id::create()?;
+    let at = RowRef {
+        id: &id,
+        owner: thread_id,
+        space_id: Some(&space_id),
+    };
+    let given = [("blocks", Content::Json(blocks.into()))];
+    let vault = db.vault();
+    let sealed = vault.seal(&MESSAGE, &at, Write::Create, &given).await?;
+    let [(_, plain)] = given;
+    let blocks = sealed.values.into_iter().next().unwrap_or(plain);
+    let sql = r#"INSERT INTO "messages" ("id", "threadId", "seq", "role", "blocks", "searchTokens", "botId", "createdAt")
+        VALUES ($1, $2, $3, 'system', $4, COALESCE($5, ARRAY[]::integer[]), $6, $7)"#;
+    let now = Timestamp::now();
+    let tokens = &sealed.search_tokens;
+    let params: [&dyn Param; 7] = [&id, &thread_id, &seq, &blocks, tokens, &bot_id, &now];
+    tx.execute(sql, &params).await?;
+    Ok(id)
 }

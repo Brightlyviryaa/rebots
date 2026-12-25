@@ -8,7 +8,7 @@ use http::header::{CONNECTION, CONTENT_TYPE, HOST};
 use http::uri::{Authority, Scheme};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode, Uri};
 use http_body_util::BodyExt;
-use hyper::body::Incoming;
+use hyper::body::{Body as HttpBody, Bytes, Incoming};
 use hyper::upgrade::Upgraded;
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use url::Url;
 
-use crate::body::{Body, Deadline, empty};
+use crate::body::{Body, BoxError, Deadline, boxed, empty};
 use crate::headers::without_hop_by_hop;
 use crate::serve::Aborted;
 use crate::upstream::HttpClient;
@@ -130,12 +130,16 @@ impl Forwarder {
     }
 
     /// The service's answer, without the headers that describe its connection.
-    pub async fn forward(
+    pub async fn forward<B>(
         &self,
         url: &str,
-        request: Request<Incoming>,
+        request: Request<B>,
         called_by: CalledBy,
-    ) -> Result<Response<Body>, Unanswered> {
+    ) -> Result<Response<Body>, Unanswered>
+    where
+        B: HttpBody<Data = Bytes> + Send + Unpin + 'static,
+        B::Error: Into<BoxError>,
+    {
         let (head, body) = request.into_parts();
         let (body, expired) = Deadline::new(body, REQUEST_BODY_LIMIT);
         let body = body.boxed_unsync();
@@ -154,7 +158,7 @@ impl Forwarder {
         let (head, body) = upstream.into_parts();
         // A service that drops mid-stream ends this body with an error, which closes the client's
         // connection instead of leaving it waiting.
-        let mut response = Response::new(body.map_err(Into::into).boxed_unsync());
+        let mut response = Response::new(boxed(body));
         *response.status_mut() = head.status;
         *response.headers_mut() = without_hop_by_hop(&head.headers);
         Ok(response)
@@ -191,7 +195,7 @@ impl Forwarder {
         }
         // A refused upgrade is an ordinary response, and the last one on this connection.
         let (head, body) = upstream.into_parts();
-        let mut response = Response::new(body.map_err(Into::into).boxed_unsync());
+        let mut response = Response::new(boxed(body));
         *response.status_mut() = head.status;
         *response.headers_mut() = without_hop_by_hop(&head.headers);
         response

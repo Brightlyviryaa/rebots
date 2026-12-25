@@ -6,12 +6,10 @@ use std::collections::BTreeSet;
 use rakazo_core::failure::Failure;
 use rakazo_core::routines::Planned;
 use rakazo_core::zones::Zone;
-use rakazo_db::error::Error as DatabaseError;
 use rakazo_db::query::{Options, Queries, Transaction};
 use rakazo_db::value::{Param, Timestamp};
-use serde_json::{Map, Value};
 
-use crate::jobs;
+use crate::routines::wake;
 use crate::rpc::Services;
 use crate::rpc::error::Error;
 
@@ -113,29 +111,4 @@ async fn move_routines(
         tx.execute(sql, &[&unchanged, &after, &now]).await?;
     }
     Ok(moved)
-}
-
-/// Asks for the routine's next run, in place of the one asked for before.
-async fn wake(services: &Services, routine: &str, at: Timestamp) -> Result<(), DatabaseError> {
-    let payload: Map<String, Value> = [
-        ("routineId".into(), routine.into()),
-        ("scheduledFor".into(), at.iso().into()),
-    ]
-    .into_iter()
-    .collect();
-    let tx = services
-        .db
-        .system("wake a routine")
-        .begin(Options::default())
-        .await?;
-    jobs::enqueue(
-        &tx,
-        "routine.wakeup",
-        payload,
-        &format!("routine:{routine}"),
-        at,
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(())
 }

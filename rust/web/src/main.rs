@@ -46,6 +46,7 @@ async fn run() -> Result<(), StartError> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    rakazo_core::serve::raise_file_limit();
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

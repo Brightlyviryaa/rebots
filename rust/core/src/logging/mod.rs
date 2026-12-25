@@ -8,6 +8,7 @@ mod correlation;
 mod health;
 mod outbox;
 mod redaction;
+pub mod request;
 mod sentry;
 mod time;
 
@@ -17,7 +18,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value};
 
-pub use context::{Fields, current, enrich, mark_request_failure, scope};
+pub use context::{Fields, current, enrich, inherit, mark_request_failure, scope};
 pub use correlation::Correlation;
 pub use redaction::redact_text;
 pub use time::iso_timestamp;

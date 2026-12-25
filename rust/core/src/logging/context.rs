@@ -19,7 +19,7 @@ tokio::task_local! {
 }
 
 /// The fields of the work this is called from. A task it starts does not inherit them; give it
-/// these with `scope`.
+/// its own with `scope`, or these with `inherit`.
 pub fn current() -> Fields {
     CONTEXT
         .try_with(|context| hold(context).clone())
@@ -28,6 +28,17 @@ pub fn current() -> Fields {
 
 pub async fn scope<T>(fields: Fields, work: impl Future<Output = T>) -> T {
     CONTEXT.scope(Arc::new(Mutex::new(fields)), work).await
+}
+
+/// Lets a task started by the current work share its fields, both ways.
+pub fn inherit<T>(work: impl Future<Output = T>) -> impl Future<Output = T> {
+    let context = CONTEXT.try_with(Arc::clone).ok();
+    async move {
+        match context {
+            Some(context) => CONTEXT.scope(context, work).await,
+            None => work.await,
+        }
+    }
 }
 
 fn change(change: impl FnOnce(&mut Fields)) {

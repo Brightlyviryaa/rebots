@@ -6,18 +6,19 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 
 ## Status
 
-| Piece                                         | TypeScript                          | Rust        |
-| --------------------------------------------- | ----------------------------------- | ----------- |
-| Logging, redaction, serving, outgoing HTTP    | `packages/logging`, `packages/core` | `core`      |
-| Web server: files, API proxy, screen proxy    | `apps/web/server`                   | `web`       |
-| Computer supervisor and updater               | `infra/sandboxes`, `infra/updater`  | not started |
-| Database access, sessions, encryption         | `packages/db`, `packages/auth`      | not started |
-| API procedures, webhooks, bot API, MCP server | `apps/api`                          | not started |
-| Jobs and sweeps                               | `apps/worker`                       | not started |
-| Run engine, tools, computers, providers       | `packages/adapters`                 | not started |
+| Piece                                         | TypeScript                          | Rust         |
+| --------------------------------------------- | ----------------------------------- | ------------ |
+| Logging, redaction, serving, outgoing HTTP    | `packages/logging`, `packages/core` | `core`       |
+| Web server: files, API proxy, screen proxy    | `apps/web/server`                   | `web`        |
+| Computer supervisor                           | `infra/sandboxes/supervisor`        | `supervisor` |
+| Updater                                       | `infra/updater`                     | not started  |
+| Database access, sessions, encryption         | `packages/db`, `packages/auth`      | not started  |
+| API procedures, webhooks, bot API, MCP server | `apps/api`                          | not started  |
+| Jobs and sweeps                               | `apps/worker`                       | not started  |
+| Run engine, tools, computers, providers       | `packages/adapters`                 | not started  |
 
-No deployment uses the Rust web server yet. Compose, Railway and the desktop app still start the
-TypeScript one.
+No deployment uses a Rust piece yet. Compose, Railway and the desktop app still start the
+TypeScript ones.
 
 ## Web server
 
@@ -39,6 +40,25 @@ client, the API and the computer's screen receive, and in the log.
 `apps/web/server/rust-web-fixtures.test.ts` fails when they are out of date; run it with
 `vitest -u` to write them again, then update the Rust side if its tests fail.
 
+## Computer supervisor
+
+`rakazo-supervisor [repository]` reads the environment the TypeScript supervisor reads and talks to
+Docker itself. The repository, by default the current folder, is where a relative `DATA_DIR` and
+the computer image's sources are found. `rakazo-supervisor egress` prints what the running
+supervisor found out about computers' egress. It runs on Linux only.
+
+```bash
+cd rust && cargo build --release && sudo node supervisor/parity/compare.mjs target/release/rakazo-supervisor
+```
+
+This plays the same scenarios to both supervisors on a Docker daemon in memory, and prints every
+difference in what callers, Docker and the computers receive, and in the log. It needs root because
+the homes it makes belong to the computers' user.
+
+`supervisor/generated` holds the shell commands, names and limits taken from the TypeScript source.
+`infra/sandboxes/supervisor/src/rust-supervisor-fixtures.test.ts` keeps them up to date the same
+way.
+
 ## Logging
 
 `core/src/logging` writes the lines `packages/logging` writes and redacts them with the same
@@ -56,11 +76,18 @@ All deliberate:
 - SIGTERM also closes open WebSockets, so the process stops at once.
 - TCP keepalive ends connections to peers that vanished, and a socket half closed for 30 seconds
   is closed.
+- A computer's id is one path segment to Docker. The TypeScript supervisor lets `..` in it reach
+  other Docker paths.
+- The supervisor keeps at most 256 MiB of a command's output, and reads JSON at most 128 levels
+  deep. Streamed output has no limit.
+- A request body the supervisor waits for longer than five minutes is refused.
 - A screen authority answer over 256 KiB and a request or response head over 64 KiB are refused.
 
 ## Rules
 
 - No `unsafe`, and no `unwrap`, `expect`, `panic` or unchecked indexing outside tests.
 - Anything read from outside has a size limit or is streamed in fixed-size pieces.
-- A spawned task has an owner: hold it in `OwnedTask`, or spawn it on `App::tasks` with the
-  connection's `kill` token. `web/tests/lifecycle.rs` checks that nothing outlives its client.
+- A spawned task has an owner: hold it in `OwnedTask`, or spawn it on the web server's `App::tasks`
+  with the connection's `kill` token. `web/tests/lifecycle.rs` checks that nothing outlives its
+  client. The supervisor's `App::spawn` and `App::job` are for work that must go on without its
+  client, and that ends by itself.

@@ -1,5 +1,7 @@
 //! The JavaScript behaviours that reach other programs: number text, string lengths and trimming.
 
+use std::borrow::Cow;
+
 use serde_json::{Number, Value};
 
 /// Integers up to here are exact in both languages.
@@ -84,6 +86,47 @@ pub fn trim(text: &str) -> &str {
     })
 }
 
+/// `JSON.parse`. Text cut inside an emoji leaves half of it as an escape, which JavaScript accepts
+/// and Rust strings cannot hold; it becomes the replacement character JavaScript also sends once
+/// such text is written as UTF-8.
+pub fn parse_json(text: &str) -> serde_json::Result<Value> {
+    serde_json::from_str(&whole_escapes(text))
+}
+
+/// The UTF-16 unit of the `\uXXXX` escape that `text` starts with.
+fn escaped_unit(text: &str) -> Option<u16> {
+    let digits = text.strip_prefix("\\u")?.get(..4)?;
+    let hex = digits.bytes().all(|digit| digit.is_ascii_hexdigit());
+    u16::from_str_radix(digits, 16).ok().filter(|_| hex)
+}
+
+fn whole_escapes(text: &str) -> Cow<'_, str> {
+    if !(text.contains("\\ud") || text.contains("\\uD")) {
+        return Cow::Borrowed(text);
+    }
+    let mut whole = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('\\') {
+        let (before, escape) = rest.split_at(at);
+        whole.push_str(before);
+        let after = |length| escape.get(length..).unwrap_or_default();
+        let length = match escaped_unit(escape) {
+            Some(0xd800..=0xdbff) if matches!(escaped_unit(after(6)), Some(0xdc00..=0xdfff)) => 12,
+            Some(0xd800..=0xdfff) => {
+                whole.push('\u{fffd}');
+                rest = after(6);
+                continue;
+            }
+            // Any other escape is a backslash and one ASCII character.
+            _ => escape.chars().take(2).map(char::len_utf8).sum(),
+        };
+        whole.push_str(escape.get(..length).unwrap_or_default());
+        rest = after(length);
+    }
+    whole.push_str(rest);
+    Cow::Owned(whole)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,5 +158,20 @@ mod tests {
         assert_eq!(prefix("a😀b", 2), "a");
         assert_eq!(prefix("a😀b", 3), "a😀");
         assert_eq!(trim("\u{feff} x\u{a0}"), "x");
+    }
+
+    #[test]
+    fn accepts_text_cut_inside_an_emoji() {
+        let cases = [
+            (r#""\ud83d\ude00""#, "😀"),
+            (r#""a\ud83d""#, "a\u{fffd}"),
+            (r#""\ude00\uD83D\ud83d\ude00é\n""#, "\u{fffd}\u{fffd}😀é\n"),
+            (r#""\\ud83d \u0041""#, "\\ud83d A"),
+        ];
+        for (json, text) in cases {
+            assert_eq!(parse_json(json).unwrap(), text);
+        }
+        assert!(parse_json(r#""\ud83"#).is_err());
+        assert!(parse_json("\"\\").is_err());
     }
 }

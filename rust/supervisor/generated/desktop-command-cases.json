@@ -1,0 +1,402 @@
+[
+  {
+    "command": "ensureScreen",
+    "index": 0,
+    "screenId": "bot-1",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000001",
+    "controlToken": "fixture_Control-1",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000002",
+    "cwd": "/home/rakazo",
+    "sha256": "771170a1696a545350f427f78c0a82e70d3d9d918bd0e4dccc0f6f5264eea076"
+  },
+  {
+    "command": "startControl",
+    "index": 0,
+    "screenId": "bot-1",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000001",
+    "controlToken": "fixture_Control-1",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000002",
+    "cwd": "/home/rakazo",
+    "sha256": "5c429a2971e4fd345215205e031e52245eabc3f8f80819c27d261c30008d3690"
+  },
+  {
+    "command": "endControl",
+    "index": 0,
+    "screenId": "bot-1",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000001",
+    "controlToken": "fixture_Control-1",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000002",
+    "cwd": "/home/rakazo",
+    "sha256": "1e74e6b39bbf0cab0cd763248e8315ecc4ac00b00c96b04a1a3a9c27c2e4e1ce"
+  },
+  {
+    "command": "endControlOf",
+    "index": 0,
+    "screenId": "bot-1",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000001",
+    "controlToken": "fixture_Control-1",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000002",
+    "cwd": "/home/rakazo",
+    "sha256": "88b8c15e2c2855b5c3e92af977983317e7dff369a80b2de3b6780b8e9bb5e9af"
+  },
+  {
+    "command": "terminal",
+    "index": 0,
+    "screenId": "bot-1",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000001",
+    "controlToken": "fixture_Control-1",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000002",
+    "cwd": "/home/rakazo",
+    "sha256": "8e87cd2560448b376b35f6db9cb4d5789dcc9715dc17ac21b957388f809a80cc"
+  },
+  {
+    "command": "stopScreen",
+    "index": 0,
+    "screenId": "bot-1",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000001",
+    "controlToken": "fixture_Control-1",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000002",
+    "cwd": "/home/rakazo",
+    "sha256": "9ef7d32130604a8f7e7da83c8b06f929ed922066c61f2a7f4209947e715ccc49"
+  },
+  {
+    "command": "stopTransports",
+    "index": 0,
+    "screenId": "bot-1",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000001",
+    "controlToken": "fixture_Control-1",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000002",
+    "cwd": "/home/rakazo",
+    "sha256": "547d5f4ea509f2b730782687e31ffc0efce80ff4d048542cc6c9814cb1d7bf8e"
+  },
+  {
+    "command": "stopBrowser",
+    "index": 0,
+    "screenId": "bot-1",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000001",
+    "controlToken": "fixture_Control-1",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000002",
+    "cwd": "/home/rakazo",
+    "sha256": "0f5bf26f455ecc8da6e5cc6dc9ed9787ea29ec31700c7027ed743955034c785a"
+  },
+  {
+    "command": "quiesceBrowsers",
+    "index": 0,
+    "screenId": "bot-1",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000001",
+    "controlToken": "fixture_Control-1",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000002",
+    "cwd": "/home/rakazo",
+    "sha256": "8afd79c69134efd8a9dbf95f12fbc5618734f57eaa911cfc7ca3c0255e091a85"
+  },
+  {
+    "command": "resetDesktop",
+    "index": 0,
+    "screenId": "bot-1",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000001",
+    "controlToken": "fixture_Control-1",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000002",
+    "cwd": "/home/rakazo",
+    "sha256": "60a68eb44e5f81a59c0b69bf956dc97df767b94bc35d174f3f272d5460678597"
+  },
+  {
+    "command": "ensureScreen",
+    "index": 0,
+    "screenId": "bot-2",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000007",
+    "controlToken": "fixture_Control-2",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000008",
+    "cwd": "/home/rakazo/notes",
+    "sha256": "735ff1a8bfa2d7ef1f457d32041e5920bd923dcdd87f696d2de94e2e836bbe90"
+  },
+  {
+    "command": "startControl",
+    "index": 0,
+    "screenId": "bot-2",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000007",
+    "controlToken": "fixture_Control-2",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000008",
+    "cwd": "/home/rakazo/notes",
+    "sha256": "d71c5f04d063c25abde573000144547592877804e5bf82e9cb22542f903777f9"
+  },
+  {
+    "command": "endControl",
+    "index": 0,
+    "screenId": "bot-2",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000007",
+    "controlToken": "fixture_Control-2",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000008",
+    "cwd": "/home/rakazo/notes",
+    "sha256": "1e74e6b39bbf0cab0cd763248e8315ecc4ac00b00c96b04a1a3a9c27c2e4e1ce"
+  },
+  {
+    "command": "endControlOf",
+    "index": 0,
+    "screenId": "bot-2",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000007",
+    "controlToken": "fixture_Control-2",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000008",
+    "cwd": "/home/rakazo/notes",
+    "sha256": "cd1012ca08e9a9001daa2c31affa13345639cb722744617e477cfe0a71bcd709"
+  },
+  {
+    "command": "terminal",
+    "index": 0,
+    "screenId": "bot-2",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000007",
+    "controlToken": "fixture_Control-2",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000008",
+    "cwd": "/home/rakazo/notes",
+    "sha256": "3a0cc0db2411ab9f9acddd5ff409da2caf45c4ec34b7474b31d63a33ea9970c5"
+  },
+  {
+    "command": "stopScreen",
+    "index": 0,
+    "screenId": "bot-2",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000007",
+    "controlToken": "fixture_Control-2",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000008",
+    "cwd": "/home/rakazo/notes",
+    "sha256": "1ba529237d8b0a5d05ac4ee2f9e9bdde9794074d2a291421a50539bf6b4633d9"
+  },
+  {
+    "command": "stopTransports",
+    "index": 0,
+    "screenId": "bot-2",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000007",
+    "controlToken": "fixture_Control-2",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000008",
+    "cwd": "/home/rakazo/notes",
+    "sha256": "547d5f4ea509f2b730782687e31ffc0efce80ff4d048542cc6c9814cb1d7bf8e"
+  },
+  {
+    "command": "stopBrowser",
+    "index": 0,
+    "screenId": "bot-2",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000007",
+    "controlToken": "fixture_Control-2",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000008",
+    "cwd": "/home/rakazo/notes",
+    "sha256": "f5f49bdb4b7175c1ca7d53a046414e07271f13cba011611d4f1a3fd674379413"
+  },
+  {
+    "command": "quiesceBrowsers",
+    "index": 0,
+    "screenId": "bot-2",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000007",
+    "controlToken": "fixture_Control-2",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000008",
+    "cwd": "/home/rakazo/notes",
+    "sha256": "8afd79c69134efd8a9dbf95f12fbc5618734f57eaa911cfc7ca3c0255e091a85"
+  },
+  {
+    "command": "resetDesktop",
+    "index": 0,
+    "screenId": "bot-2",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000007",
+    "controlToken": "fixture_Control-2",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000008",
+    "cwd": "/home/rakazo/notes",
+    "sha256": "60a68eb44e5f81a59c0b69bf956dc97df767b94bc35d174f3f272d5460678597"
+  },
+  {
+    "command": "ensureScreen",
+    "index": 1,
+    "screenId": "böt/2 'x'",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000003",
+    "controlToken": "-",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000004",
+    "cwd": "/home/rakazo/it's $(a) \"b\" @@display@@ ż",
+    "sha256": "c4dfaabfd8396991809ff2e67a6e0c62087becf0e0779972d2e8d9f80f7b52d6"
+  },
+  {
+    "command": "startControl",
+    "index": 1,
+    "screenId": "böt/2 'x'",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000003",
+    "controlToken": "-",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000004",
+    "cwd": "/home/rakazo/it's $(a) \"b\" @@display@@ ż",
+    "sha256": "e301f732f4e94f0859f2959d0ab110898543fdfe93221113d246d1740471823e"
+  },
+  {
+    "command": "endControl",
+    "index": 1,
+    "screenId": "böt/2 'x'",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000003",
+    "controlToken": "-",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000004",
+    "cwd": "/home/rakazo/it's $(a) \"b\" @@display@@ ż",
+    "sha256": "bccbf8355977dc9a67229262a1a09809b0f5b18e786d36079f98e000062b0440"
+  },
+  {
+    "command": "endControlOf",
+    "index": 1,
+    "screenId": "böt/2 'x'",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000003",
+    "controlToken": "-",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000004",
+    "cwd": "/home/rakazo/it's $(a) \"b\" @@display@@ ż",
+    "sha256": "c5dd04f8d5941e5a72cf5b87a5a51b7925697f746e8fdf5e7e0b39c15df0da48"
+  },
+  {
+    "command": "terminal",
+    "index": 1,
+    "screenId": "böt/2 'x'",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000003",
+    "controlToken": "-",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000004",
+    "cwd": "/home/rakazo/it's $(a) \"b\" @@display@@ ż",
+    "sha256": "72781af374391694a273536b8a441e81618e0589581e91dd328ec6653b3538b5"
+  },
+  {
+    "command": "stopScreen",
+    "index": 1,
+    "screenId": "böt/2 'x'",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000003",
+    "controlToken": "-",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000004",
+    "cwd": "/home/rakazo/it's $(a) \"b\" @@display@@ ż",
+    "sha256": "57a928635af053a957995846d4863612ead0773c4f69ed53c4570cfd24bde8dd"
+  },
+  {
+    "command": "stopTransports",
+    "index": 1,
+    "screenId": "böt/2 'x'",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000003",
+    "controlToken": "-",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000004",
+    "cwd": "/home/rakazo/it's $(a) \"b\" @@display@@ ż",
+    "sha256": "cfeffdf5a492753ce1cbdee204b9748673c2d7189399492f34d2631239728561"
+  },
+  {
+    "command": "stopBrowser",
+    "index": 1,
+    "screenId": "böt/2 'x'",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000003",
+    "controlToken": "-",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000004",
+    "cwd": "/home/rakazo/it's $(a) \"b\" @@display@@ ż",
+    "sha256": "621ab79db96b4b8addee019881c824f36ca7b6503d8b2a25a2241a64e56dca49"
+  },
+  {
+    "command": "quiesceBrowsers",
+    "index": 1,
+    "screenId": "böt/2 'x'",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000003",
+    "controlToken": "-",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000004",
+    "cwd": "/home/rakazo/it's $(a) \"b\" @@display@@ ż",
+    "sha256": "8afd79c69134efd8a9dbf95f12fbc5618734f57eaa911cfc7ca3c0255e091a85"
+  },
+  {
+    "command": "resetDesktop",
+    "index": 1,
+    "screenId": "böt/2 'x'",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000003",
+    "controlToken": "-",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000004",
+    "cwd": "/home/rakazo/it's $(a) \"b\" @@display@@ ż",
+    "sha256": "60a68eb44e5f81a59c0b69bf956dc97df767b94bc35d174f3f272d5460678597"
+  },
+  {
+    "command": "ensureScreen",
+    "index": 56313,
+    "screenId": "",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000005",
+    "controlToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000006",
+    "cwd": "/home/rakazo/a\\b\nc",
+    "sha256": "4fc22cbf6d3fa7b515d2126a328cae63a03fc468e9fa3c6f1c48188da80e209a"
+  },
+  {
+    "command": "startControl",
+    "index": 56313,
+    "screenId": "",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000005",
+    "controlToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000006",
+    "cwd": "/home/rakazo/a\\b\nc",
+    "sha256": "c302ee63d9d739a9fd4c04bef3e54bd87b772e076967574db20032b0c6cab723"
+  },
+  {
+    "command": "endControl",
+    "index": 56313,
+    "screenId": "",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000005",
+    "controlToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000006",
+    "cwd": "/home/rakazo/a\\b\nc",
+    "sha256": "818c5ee3a9b1d37acfb8f8099b546995be323e234e8cdcad7de6c58fc93d678c"
+  },
+  {
+    "command": "endControlOf",
+    "index": 56313,
+    "screenId": "",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000005",
+    "controlToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000006",
+    "cwd": "/home/rakazo/a\\b\nc",
+    "sha256": "732075159ed7af925f5fc00a29fcefced136fedfc1d00ce6714d0ea5c7d3c727"
+  },
+  {
+    "command": "terminal",
+    "index": 56313,
+    "screenId": "",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000005",
+    "controlToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000006",
+    "cwd": "/home/rakazo/a\\b\nc",
+    "sha256": "de2c866d6f7672606e4e2f27f2c2c06bdd53ee9320a1f676cee9a6a85b2b6efd"
+  },
+  {
+    "command": "stopScreen",
+    "index": 56313,
+    "screenId": "",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000005",
+    "controlToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000006",
+    "cwd": "/home/rakazo/a\\b\nc",
+    "sha256": "e13458c34bdcd3685f54bfa5933787ff8db4a1fc812d545849c2dff2385d80a5"
+  },
+  {
+    "command": "stopTransports",
+    "index": 56313,
+    "screenId": "",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000005",
+    "controlToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000006",
+    "cwd": "/home/rakazo/a\\b\nc",
+    "sha256": "b951ca3a4d1cf106de96c75f5c63ed4573777df8a6d00f7fcc994dfbb7865d27"
+  },
+  {
+    "command": "stopBrowser",
+    "index": 56313,
+    "screenId": "",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000005",
+    "controlToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000006",
+    "cwd": "/home/rakazo/a\\b\nc",
+    "sha256": "dc8489c177a7423ab2df7ae63029fc74c4b4942b127d62a262799ec76e1b11e6"
+  },
+  {
+    "command": "quiesceBrowsers",
+    "index": 56313,
+    "screenId": "",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000005",
+    "controlToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000006",
+    "cwd": "/home/rakazo/a\\b\nc",
+    "sha256": "8afd79c69134efd8a9dbf95f12fbc5618734f57eaa911cfc7ca3c0255e091a85"
+  },
+  {
+    "command": "resetDesktop",
+    "index": 56313,
+    "screenId": "",
+    "viewToken": "0f0e0d0c-0000-4000-8000-000000000005",
+    "controlToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "terminalToken": "0f0e0d0c-0000-4000-8000-000000000006",
+    "cwd": "/home/rakazo/a\\b\nc",
+    "sha256": "60a68eb44e5f81a59c0b69bf956dc97df767b94bc35d174f3f272d5460678597"
+  }
+]

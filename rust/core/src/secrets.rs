@@ -1,10 +1,16 @@
-//! The screen proxy's credential. Mirrors `packages/core/src/node/secrets-guard.ts`.
+//! The credentials services share with each other. Mirrors
+//! `packages/core/src/node/secrets-guard.ts`.
 
 use std::fmt;
 
+use subtle::ConstantTimeEq;
+
+use crate::js::{length, trim};
+
+const DEV_SUPERVISOR_TOKEN: &str = "dev-supervisor-token-change-me-32chars";
 const DEV_SCREEN_PROXY_SECRET: &str = "dev-screen-proxy-secret-change-me-32chars";
 const PLACEHOLDERS: [&str; 5] = [
-    "dev-supervisor-token-change-me-32chars",
+    DEV_SUPERVISOR_TOKEN,
     DEV_SCREEN_PROXY_SECRET,
     "test-only-meeting-signing-key-change-before-production",
     "replace-with-32-plus-character-supervisor-token",
@@ -39,39 +45,79 @@ fn dev_secret_allowed(env: Env) -> bool {
         || matches!(env("NODE_ENV").as_deref(), Some("development" | "test"))
 }
 
-pub fn screen_proxy_secret(env: Env) -> Result<Secret, String> {
+struct Dedicated {
+    name: &'static str,
+    /// Credentials it must not be a copy of: a leak at one boundary must not open another.
+    conflicts: &'static [&'static str],
+    missing: &'static str,
+    conflict: &'static str,
+    development: Option<&'static str>,
+}
+
+fn dedicated(env: Env, wanted: &Dedicated) -> Result<Secret, String> {
+    let Dedicated { name, .. } = wanted;
     let dev = dev_secret_allowed(env);
-    let value = env("SCREEN_PROXY_SECRET")
-        .map(|value| value.trim().to_owned())
+    let value = env(name)
+        .map(|value| trim(&value).to_owned())
         .unwrap_or_default();
     if value.is_empty() {
-        return if dev {
-            Ok(Secret::new(DEV_SCREEN_PROXY_SECRET))
-        } else {
-            Err("Set SCREEN_PROXY_SECRET to a dedicated random screen proxy credential.".into())
+        return match wanted.development.filter(|_| dev) {
+            Some(fallback) => Ok(Secret::new(fallback)),
+            None => Err(wanted.missing.into()),
         };
     }
     if !dev && PLACEHOLDERS.contains(&value.as_str()) {
-        return Err(
-            "Replace the SCREEN_PROXY_SECRET placeholder with a dedicated random credential."
-                .into(),
-        );
+        return Err(format!(
+            "Replace the {name} placeholder with a dedicated random credential."
+        ));
     }
-    if ["BETTER_AUTH_SECRET", "SANDBOX_SUPERVISOR_TOKEN"]
+    if wanted
+        .conflicts
         .iter()
-        .any(|name| env(name).as_deref() == Some(value.as_str()))
+        .any(|other| env(other).as_deref() == Some(value.as_str()))
     {
-        return Err(
-            "SCREEN_PROXY_SECRET must differ from BETTER_AUTH_SECRET and SANDBOX_SUPERVISOR_TOKEN."
-                .into(),
-        );
+        return Err(wanted.conflict.into());
     }
-    if !dev && value.encode_utf16().count() < 32 {
-        return Err(
-            "SCREEN_PROXY_SECRET must be at least 32 characters outside local tests.".into(),
-        );
+    if !dev && length(&value) < 32 {
+        return Err(format!(
+            "{name} must be at least 32 characters outside local tests."
+        ));
     }
     Ok(Secret::new(value))
+}
+
+pub fn screen_proxy_secret(env: Env) -> Result<Secret, String> {
+    dedicated(
+        env,
+        &Dedicated {
+            name: "SCREEN_PROXY_SECRET",
+            conflicts: &["BETTER_AUTH_SECRET", "SANDBOX_SUPERVISOR_TOKEN"],
+            missing: "Set SCREEN_PROXY_SECRET to a dedicated random screen proxy credential.",
+            conflict: "SCREEN_PROXY_SECRET must differ from BETTER_AUTH_SECRET and SANDBOX_SUPERVISOR_TOKEN.",
+            development: Some(DEV_SCREEN_PROXY_SECRET),
+        },
+    )
+}
+
+pub fn supervisor_token(env: Env) -> Result<Secret, String> {
+    dedicated(
+        env,
+        &Dedicated {
+            name: "SANDBOX_SUPERVISOR_TOKEN",
+            conflicts: &["BETTER_AUTH_SECRET", "SCREEN_PROXY_SECRET"],
+            missing: "Set SANDBOX_SUPERVISOR_TOKEN to a dedicated random supervisor credential.",
+            conflict: "SANDBOX_SUPERVISOR_TOKEN must differ from BETTER_AUTH_SECRET and SCREEN_PROXY_SECRET.",
+            development: Some(DEV_SUPERVISOR_TOKEN),
+        },
+    )
+}
+
+/// Whether an `Authorization` header carries this bearer token, compared in constant time.
+pub fn bearer_matches(authorization: Option<&[u8]>, token: &Secret) -> bool {
+    let supplied = authorization
+        .and_then(|header| header.split_at_checked(7))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case(b"bearer "));
+    supplied.is_some_and(|(_, supplied)| supplied.ct_eq(token.reveal().as_bytes()).into())
 }
 
 #[cfg(test)]
@@ -109,5 +155,20 @@ mod tests {
             resolve(&[("NODE_ENV", "test")]).as_deref(),
             Ok(DEV_SCREEN_PROXY_SECRET)
         );
+    }
+
+    #[test]
+    fn takes_only_the_whole_token() {
+        let token = Secret::new("fixture-token");
+        assert!(bearer_matches(Some(b"bEaReR fixture-token"), &token));
+        for wrong in [
+            &b"Bearer fixture-toke"[..],
+            b"fixture-token",
+            b"",
+            b"Basic fixture-token",
+        ] {
+            assert!(!bearer_matches(Some(wrong), &token));
+        }
+        assert!(!bearer_matches(None, &token));
     }
 }

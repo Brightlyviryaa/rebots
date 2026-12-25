@@ -1,0 +1,49 @@
+{
+  "maxDisplay": 56314,
+  "browsers": [
+    "brave",
+    "brave-browser",
+    "browser",
+    "chrome",
+    "chromium",
+    "chromium-browser",
+    "firefox",
+    "google-chrome",
+    "google-chrome-stable",
+    "rakazo-browser"
+  ],
+  "cacheEnv": [
+    "XDG_CACHE_HOME=/tmp/rakazo-cache/xdg",
+    "npm_config_cache=/tmp/rakazo-cache/npm",
+    "PIP_CACHE_DIR=/tmp/rakazo-cache/pip",
+    "PLAYWRIGHT_BROWSERS_PATH=/tmp/rakazo-cache/ms-playwright",
+    "UV_CACHE_DIR=/tmp/rakazo-cache/uv",
+    "GOMODCACHE=/tmp/rakazo-cache/go-mod"
+  ],
+  "contextFiles": [
+    "Dockerfile",
+    "apt-security.sh",
+    "start.sh",
+    "user-env.sh",
+    "control.py",
+    "xcapture.c",
+    "rakazo-browser",
+    "rakazo-browser-egress",
+    "rakazo-focus-or-launch",
+    "rakazo-page-browser",
+    "page_secrets.py",
+    "session_hydrate.py",
+    "install-agent-browser.sh",
+    "rakazo-browser.desktop",
+    "mimeapps.list",
+    "browser-policy.json",
+    "chromium-policy.json",
+    "embed.html",
+    "clipboard-bridge.js",
+    "mobile-keyboard.js",
+    "fluxbox.init",
+    "fluxbox.apps",
+    "fluxbox.menu",
+    "rakazo-local-bin.sh"
+  ]
+}

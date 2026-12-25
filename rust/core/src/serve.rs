@@ -39,7 +39,15 @@ impl std::fmt::Display for Aborted {
 
 impl std::error::Error for Aborted {}
 
-async fn connection<A, F>(answer: A, stream: TcpStream, stop: CancellationToken)
+/// What a stopping server does with the connections it still has.
+#[derive(Clone, Copy)]
+pub enum OnStop {
+    Close,
+    /// Closes those that sit idle and lets the others finish the request they are on.
+    Drain,
+}
+
+async fn connection<A, F>(answer: A, stream: TcpStream, stop: CancellationToken, on_stop: OnStop)
 where
     A: Fn(Arc<Peer>, Request<Incoming>) -> F,
     F: Future<Output = Result<Response<Body>, Aborted>>,
@@ -50,7 +58,10 @@ where
     let _ = stream.set_nodelay(true);
     let keepalive = socket2::TcpKeepalive::new().with_time(KEEPALIVE);
     let _ = socket2::SockRef::from(&stream).set_tcp_keepalive(&keepalive);
-    let kill = stop.child_token();
+    let kill = match on_stop {
+        OnStop::Close => stop.child_token(),
+        OnStop::Drain => CancellationToken::new(),
+    };
     let peer = Arc::new(Peer {
         remote: remote.ip(),
         local: local.ip(),
@@ -63,18 +74,23 @@ where
         .max_buf_size(MAX_HEAD_BYTES)
         .serve_connection(TokioIo::new(stream), service)
         .with_upgrades();
+    tokio::pin!(serving);
     tokio::select! {
         // An error here is a client that went away or an answer that was refused on purpose.
-        _ = serving => {}
-        () = kill.cancelled() => {}
+        _ = &mut serving => return,
+        () = kill.cancelled() => return,
+        () = stop.cancelled(), if matches!(on_stop, OnStop::Drain) => {}
     }
+    serving.as_mut().graceful_shutdown();
+    let _ = serving.await;
 }
 
-/// Serves until `stop`, then closes every connection and waits for all of `tasks`.
+/// Serves until `stop`, then ends every connection as `on_stop` says and waits for all of `tasks`.
 pub async fn serve<A, F>(
     listener: TcpListener,
     tasks: &TaskTracker,
     stop: CancellationToken,
+    on_stop: OnStop,
     answer: A,
 ) where
     A: Fn(Arc<Peer>, Request<Incoming>) -> F + Clone + Send + 'static,
@@ -87,7 +103,7 @@ pub async fn serve<A, F>(
         };
         match accepted {
             Ok((stream, _)) => {
-                tasks.spawn(connection(answer.clone(), stream, stop.clone()));
+                tasks.spawn(connection(answer.clone(), stream, stop.clone(), on_stop));
             }
             // Out of file descriptors, most likely; wait for some to close instead of spinning.
             Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
@@ -96,4 +112,18 @@ pub async fn serve<A, F>(
     drop(listener);
     tasks.close();
     tasks.wait().await;
+}
+
+/// Lets the process open as many files as its hard limit allows, as Node does when it starts.
+pub fn raise_file_limit() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let limit = getrlimit(Resource::Nofile);
+    // Without it the service still works, with room for fewer connections.
+    let _ = setrlimit(
+        Resource::Nofile,
+        Rlimit {
+            current: limit.maximum,
+            maximum: limit.maximum,
+        },
+    );
 }

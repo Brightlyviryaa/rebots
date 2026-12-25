@@ -22,6 +22,7 @@ use crate::theme::ThemeFiles;
 use crate::{proxy, stack_probe};
 use rakazo_core::body::{Body, BoxError, empty, full};
 use rakazo_core::logging::error_code;
+use rakazo_core::serve::OnStop;
 pub use rakazo_core::serve::{Aborted, Peer};
 use rakazo_core::upstream::{self, Connector, HttpClient};
 
@@ -226,5 +227,5 @@ pub async fn serve(listener: TcpListener, app: Arc<App>, stop: CancellationToken
         let app = app.clone();
         async move { handle(&app, &peer, request).await }
     };
-    rakazo_core::serve::serve(listener, &tasks, stop, answer).await;
+    rakazo_core::serve::serve(listener, &tasks, stop, OnStop::Close, answer).await;
 }

@@ -135,6 +135,8 @@ const EMAILED: [&str; 3] = [
     "organizations/invitations/createMany",
     "spaces/invites/create",
 ];
+/// Sends email as a bot where bots can, which the TypeScript API still does.
+const SENT_BY_BOT: &str = "mail/send";
 /// Procedures that also reach Apple's notification service, which the TypeScript API still does.
 const PUSHED: [&str; 4] = [
     "notifications/followWorkActivity",
@@ -296,6 +298,7 @@ impl Rpc {
             || sells && sold()
             || site.analytics && TRACKED.iter().any(|part| path.starts_with(part))
             || site.sends_email && EMAILED.contains(&path)
+            || site.bots_send_email && path == SENT_BY_BOT
             || site.apns && PUSHED.contains(&path)
             || site.meetings && MEETING.contains(&path)
             || site.login_providers && path == PROVIDED

@@ -47,6 +47,8 @@ pub struct Site {
     pub mail_domain: Option<String>,
     /// Whether the server sends account email, so that people can prove their address.
     pub sends_email: bool,
+    /// Whether bots can send email.
+    pub bots_send_email: bool,
     /// Whether organizations pay for seats here.
     pub billing: bool,
     /// Whether the server reaches Apple's notification service itself.
@@ -457,6 +459,7 @@ impl Settings {
             mail_domain: mail_domain(env)?,
             web_origin: web,
             sends_email: sends_email(env)?,
+            bots_send_email: is_given(env, "BOT_EMAIL_SMTP_URL") || emulated(env, "EMAIL_EMULATOR"),
             billing: billing(env),
             analytics: !matches!(
                 env("ANALYTICS_PROVIDER").as_deref(),

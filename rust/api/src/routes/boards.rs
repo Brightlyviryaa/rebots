@@ -1,6 +1,5 @@
 //! The Space's ticket board. Mirrors `apps/api/src/routes/boards.ts` and
-//! `packages/db/src/artifacts/board.ts`. Creating and changing tickets can wake a bot, so those stay
-//! with the TypeScript API until runs are ported.
+//! `packages/db/src/artifacts/board.ts`.
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
@@ -9,11 +8,13 @@ use rakazo_db::query::{Options, Queries};
 use rakazo_db::value::{Name, Param, Timestamp};
 use rakazo_db::{Row, row_id};
 
-use super::{holding, moment, text};
+use super::{given, holding, moment, text};
+use crate::bots;
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
+use crate::tickets::{self, COLUMNS, STATUSES};
 
-pub const PROCEDURES: [(&str, Handler); 7] = procedures![
+pub const PROCEDURES: [(&str, Handler); 10] = procedures![
     "boards/list" => list,
     "boards/get" => get,
     "boards/rename" => rename,
@@ -21,17 +22,15 @@ pub const PROCEDURES: [(&str, Handler); 7] = procedures![
     "tickets/get" => ticket,
     "tickets/comment" => comment,
     "tickets/comments" => comments,
+    "tickets/create" => create,
+    "tickets/move" => change,
+    "tickets/update" => change,
 ];
 
-const STATUSES: [&str; 6] = ["todo", "doing", "review", "blocked", "done", "closed"];
 const PRIORITIES: [&str; 4] = ["low", "normal", "high", "urgent"];
 
 const BOARD: &str =
     r#""id", "spaceId", "name", "ticketPrefix", "createdAt", "updatedAt", "nextNumber""#;
-const TICKET: &str = r#"SELECT "id", "boardId", "spaceId", "number", "title", "description", "status",
-        "priority", "assigneeBotId", "createdByBotId", "createdByUserId", "createdAt", "updatedAt",
-        "completedAt", "archivedAt"
-    FROM "tickets" WHERE "spaceId" = $1 AND "boardId" = $2"#;
 
 fn refused(message: &str) -> Error {
     ClientError::new(Kind::BadRequest, message).into()
@@ -159,14 +158,52 @@ fn shown(row: &Row, prefix: &str) -> Result<Value, Error> {
     Ok(shown.into())
 }
 
+/// The board the input names, where that is not the Space's own.
+async fn named(call: &Call, own: &Board, input: &Value) -> Result<Option<Board>, Error> {
+    let Some(id) = input.at("boardId").as_str().filter(|id| *id != own.id) else {
+        return Ok(None);
+    };
+    let sql = format!(r#"SELECT {BOARD} FROM "boards" WHERE "id" = $1 AND "spaceId" = $2"#);
+    let row = call.db.first(&sql, &[&id, &call.actor.space_id]).await?;
+    board(&row.ok_or_else(|| refused("Unknown board."))?).map(Some)
+}
+
+/// Refuses a bot the person cannot see, or one that is not their own.
+async fn assignee(call: &Call, bot: &str) -> Result<(), Error> {
+    bots::get(call, bot).await?;
+    if tickets::is_own(call, bot).await? {
+        return Ok(());
+    }
+    Err(refused("Unknown bot."))
+}
+
+async fn create(call: Call, input: Value) -> Result<Value, Error> {
+    let board = own(&call).await?;
+    named(&call, &board, &input).await?;
+    let bot = given(&input, "assigneeBotId");
+    assignee(&call, bot).await?;
+    let row = tickets::create(&call, &board.id, bot, &input).await?;
+    shown(&row, &board.prefix)
+}
+
+async fn change(call: Call, input: Value) -> Result<Value, Error> {
+    if let Some(bot) = input.at("assigneeBotId").as_str() {
+        assignee(&call, bot).await?;
+    }
+    let board = own(&call).await?;
+    let row = tickets::update(&call, &board.id, &input).await?;
+    shown(
+        &row.ok_or_else(|| refused("Ticket not found."))?,
+        &board.prefix,
+    )
+}
+
 async fn tickets(call: Call, input: Value) -> Result<Value, Error> {
     let mut on = own(&call).await?;
     let space = &call.actor.space_id;
     let given = |key| input.at(key).as_str().filter(|text| !text.is_empty());
-    if let Some(id) = input.at("boardId").as_str().filter(|id| *id != on.id) {
-        let sql = format!(r#"SELECT {BOARD} FROM "boards" WHERE "id" = $1 AND "spaceId" = $2"#);
-        let row = call.db.first(&sql, &[&id, space]).await?;
-        on = board(&row.ok_or_else(|| refused("Unknown board."))?)?;
+    if let Some(named) = named(&call, &on, &input).await? {
+        on = named;
     }
     let scope = match input.at("scope").as_str() {
         Some("archived") => r#""archivedAt" IS NOT NULL"#,
@@ -176,7 +213,7 @@ async fn tickets(call: Call, input: Value) -> Result<Value, Error> {
     let words = input.at("q").as_str().map(trim);
     let words = words.filter(|words| !words.is_empty()).map(holding);
     let sql = format!(
-        r#"{TICKET} AND {scope} AND ($3::text IS NULL OR "status" = $3)
+        r#"SELECT {COLUMNS} FROM "tickets" WHERE "spaceId" = $1 AND "boardId" = $2 AND {scope} AND ($3::text IS NULL OR "status" = $3)
             AND ($4::text IS NULL OR "assigneeBotId" = $4)
             AND ($5::text IS NULL OR "title" ILIKE $5 OR "description" ILIKE $5)
         ORDER BY "updatedAt" DESC, "id" DESC"#
@@ -201,7 +238,9 @@ fn numbered(name: &str, prefix: &str) -> Option<i32> {
 }
 
 async fn by_id(call: &Call, board: &Board, id: &str) -> Result<Option<Row>, Error> {
-    let sql = format!(r#"{TICKET} AND "id" = $3"#);
+    let sql = format!(
+        r#"SELECT {COLUMNS} FROM "tickets" WHERE "spaceId" = $1 AND "boardId" = $2 AND "id" = $3"#
+    );
     let params: [&dyn Param; 3] = [&call.actor.space_id, &board.id, &id];
     Ok(call.db.first(&sql, &params).await?)
 }
@@ -219,7 +258,9 @@ async fn ticket(call: Call, input: Value) -> Result<Value, Error> {
                     None => Error::Missing,
                 });
             };
-            let sql = format!(r#"{TICKET} AND "number" = $3"#);
+            let sql = format!(
+                r#"SELECT {COLUMNS} FROM "tickets" WHERE "spaceId" = $1 AND "boardId" = $2 AND "number" = $3"#
+            );
             let params: [&dyn Param; 3] = [&call.actor.space_id, &board.id, &number];
             call.db.first(&sql, &params).await?
         }

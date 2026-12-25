@@ -1,5 +1,6 @@
 //! What a bot's page shows apart from the bot. Mirrors `apps/api/src/routes/bot-details.ts`.
 
+mod email;
 mod settings;
 mod templates;
 mod webhook_keys;
@@ -19,7 +20,8 @@ use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 
 pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
-    let own = PROCEDURES.into_iter().chain(settings::PROCEDURES);
+    let own = PROCEDURES.into_iter().chain(email::PROCEDURES);
+    let own = own.chain(settings::PROCEDURES);
     let own = own.chain(templates::PROCEDURES);
     own.chain(webhook_keys::PROCEDURES)
 }

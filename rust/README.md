@@ -216,7 +216,7 @@ All deliberate:
 - A schedule that is a date, as `Date` would read it, is refused as no schedule.
 - The computer of a private bot's chat that ended is deleted by a worker, which is told at once, not
   by the API itself.
-- A name or a sign-up reason that is cut in the middle of an emoji ends before it. TypeScript
+- A name, a sign-up reason or a mail preview that is cut in the middle of an emoji ends before it. TypeScript
   leaves half of the emoji there.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.

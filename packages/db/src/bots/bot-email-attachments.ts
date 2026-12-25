@@ -1,19 +1,6 @@
-import { z } from "zod";
+import { StoredEmailAttachmentsSchema } from "@rakazo/contracts";
 import { readJsonColumn } from "../database/json-column.js";
 
-const EmailAttachments = z.array(
-  z.union([
-    z.object({
-      name: z.string(),
-      artifactId: z.string(),
-      mimeType: z.string(),
-      size: z.number(),
-    }),
-    // Named only. A kept file in another shape must not read as this one: the inbox would store
-    // the files again and write them over the row.
-    z.object({ name: z.string(), artifactId: z.undefined().optional() }),
-  ]),
-);
 /** A file an email carried: its name, and the kept artifact when the sender earned one. */
 export type EmailAttachment = { name: string } & (
   | { artifactId: string; mimeType: string; size: number }
@@ -26,7 +13,7 @@ export function storedEmailAttachments(email: {
   attachments: unknown;
 }): EmailAttachment[] {
   return readJsonColumn(
-    EmailAttachments,
+    StoredEmailAttachmentsSchema,
     email.attachments,
     { table: "bot_email_messages", column: "attachments", id: email.id },
     { fallback: [] },

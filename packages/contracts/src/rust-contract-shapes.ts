@@ -5,6 +5,7 @@ import { PageCollectionBindingSchema } from "./artifacts/page-collections.js";
 import { PageLiveBindingSchema } from "./artifacts/page-live.js";
 import { PageStateSchema } from "./artifacts/page-reader-state.js";
 import { WidgetLayoutSchema } from "./artifacts/pages.js";
+import { StoredEmailAttachmentsSchema } from "./bots/bot-email.js";
 import {
   BotSecretAuth,
   botSecretDestinationSchema,
@@ -41,6 +42,7 @@ export const rustShapes: Record<string, ZodType> = {
   "bot/template": BotTemplateContentSchema,
   "computer/inventory": ComputerHomeInventorySchema.nullable(),
   "computer/save-limit": ComputerSaveLimitSchema.nullable(),
+  "email/attachments": StoredEmailAttachmentsSchema,
   "meeting/turns": MeetingTurnSchema.array(),
   "model/cache": ModelContextLimitsSchema.shape.cacheCapabilities,
   "model/display": ModelDisplaySchema.nullable(),

@@ -2,14 +2,9 @@
 //! `apps/api/src/bots/bot-intro.ts`.
 
 use rakazo_contract::value::Value;
-use rakazo_core::failure::Failure;
 use rakazo_core::js::trim;
 use rakazo_core::names::is_readable;
-use rakazo_db::content::models::TASK;
-use rakazo_db::content::{Content, RowRef, Write};
 use rakazo_db::query::Queries;
-use rakazo_db::row_id;
-use rakazo_db::value::{Param, Timestamp};
 
 use super::intro_prompt::{Survey, prompt};
 use crate::models::secret::texts;
@@ -17,7 +12,7 @@ use crate::models::setup::Setup;
 use crate::routes::given;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
-use crate::runs;
+use crate::runs::{self, Queued};
 use crate::threads::locking;
 
 /// The key of the bot that someone's first Space starts with.
@@ -64,28 +59,14 @@ pub async fn begin(call: &Call, bot: &Value) -> Result<(), Error> {
     if tx.first(sql, &[&bot_id]).await?.is_some() {
         return Ok(());
     }
-    let (task, run) = (row_id::create()?, row_id::create()?);
-    let at = RowRef {
-        id: &task,
-        owner: thread,
-        space_id: Some(space),
+    let run = Queued {
+        bot: bot_id,
+        thread,
+        user,
+        trigger: "created",
+        prompt,
     };
-    let content = [("prompt", Content::Text(prompt))];
-    let vault = call.services.db.vault();
-    let sealed = vault.seal(&TASK, &at, Write::Create, &content).await?;
-    let missing = || Failure::new("The prompt was not sealed");
-    let prompt = sealed.values.into_iter().next().ok_or_else(missing)?;
-    let now = Timestamp::now();
-    let sql = r#"INSERT INTO "tasks"
-            ("id", "spaceId", "botId", "threadId", "userId", "prompt", "status", "createdAt", "updatedAt")
-        VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $7)"#;
-    let params: [&dyn Param; 7] = [&task, space, &bot_id, &thread, user, &prompt, &now];
-    tx.execute(sql, &params).await?;
-    let sql = r#"INSERT INTO "runs"
-            ("id", "spaceId", "botId", "threadId", "taskId", "userId", "status", "trigger", "createdAt", "updatedAt")
-        VALUES ($1, $2, $3, $4, $5, $6, 'queued', 'created', $7, $7)"#;
-    let params: [&dyn Param; 7] = [&run, space, &bot_id, &thread, &task, user, &now];
-    tx.execute(sql, &params).await?;
+    let run = run.record(call, &tx).await?;
     tx.commit().await?;
     runs::wake(call, &run).await;
     Ok(())

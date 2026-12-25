@@ -128,6 +128,11 @@ async fn organization_allows(
     Ok(row.try_get(0)?)
 }
 
+/// Whether the Space's organization lets members allow an action for good.
+pub async fn allows_for_good(db: &impl Queries, space_id: &str) -> Result<bool, Error> {
+    organization_allows(db, space_id, FOR_GOOD).await
+}
+
 const FOR_GOOD: &str = "allowPermanentApprovals";
 const NEVER_ASK: &str = "allowNeverAsk";
 
@@ -180,7 +185,7 @@ pub async fn rules(
     let rows = db.rows(&sql, &[&actor.space_id, &actor.user_id]).await?;
     let mut rules: Vec<Rule> = rows.iter().map(Rule::read).collect::<Result<_, _>>()?;
     if rules.iter().any(|rule| rule.effect == ALWAYS_ALLOW)
-        && !organization_allows(db, &actor.space_id, FOR_GOOD).await?
+        && !allows_for_good(db, &actor.space_id).await?
     {
         rules.retain(|rule| rule.effect != ALWAYS_ALLOW);
     }
@@ -279,7 +284,7 @@ pub async fn save(
             let message = "This tool requires approval each time and cannot be always allowed.";
             return Err(ClientError::new(Kind::BadRequest, message).into());
         }
-        if !organization_allows(&tx, space, FOR_GOOD).await? {
+        if !allows_for_good(&tx, space).await? {
             return Err(not_allowed("permanent approvals").into());
         }
     }

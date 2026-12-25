@@ -9,7 +9,7 @@ struct Lab {
     refusal: (Kind, &'static str),
 }
 
-const LABS: [Lab; 3] = [
+const LABS: [Lab; 4] = [
     Lab {
         name: "board",
         paths: &["boards/", "tickets/"],
@@ -27,6 +27,11 @@ const LABS: [Lab; 3] = [
             Kind::Forbidden,
             "Collections is not enabled for this account",
         ),
+    },
+    Lab {
+        name: "mail",
+        paths: &["mail/"],
+        refusal: (Kind::Forbidden, "Mail is not enabled for this account"),
     },
 ];
 

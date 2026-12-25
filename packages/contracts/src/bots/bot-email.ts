@@ -125,3 +125,18 @@ export function suggestedEmailName(botName: string): string {
   // The schema owns every rule (length, reserved names), so a suggestion is always claimable.
   return BotEmailNameSchema.safeParse(name).success ? name : "";
 }
+
+/** The files of a saved email. */
+export const StoredEmailAttachmentsSchema = z.array(
+  z.union([
+    z.object({
+      name: z.string(),
+      artifactId: z.string(),
+      mimeType: z.string(),
+      size: z.number(),
+    }),
+    // Named only. A kept file in another shape must not read as this one: the inbox would store
+    // the files again and write them over the row.
+    z.object({ name: z.string(), artifactId: z.never().optional() }),
+  ]),
+);

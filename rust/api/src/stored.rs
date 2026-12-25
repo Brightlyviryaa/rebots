@@ -10,6 +10,7 @@ use rakazo_core::logging::Level;
 
 use crate::rpc::Services;
 
+pub const MISMATCH: &str = "Stored JSON column does not match its schema; using the fallback";
 const WARNED_MAX: usize = 1000;
 
 /// A column whose shape a procedure's answer names.
@@ -29,6 +30,20 @@ pub struct StoredShape<'a> {
 }
 
 impl StoredShape<'_> {
+    /// Warns, once a row, that part of a value was left out where it is shown.
+    pub fn warn(&self, services: &Services, id: &str, message: &str, dropped: Option<usize>) {
+        let Services { warned, log, .. } = services;
+        if warned.first(format!("{}.{}:{id}", self.table, self.name)) {
+            let mut fields = vec![
+                ("table", self.table.into()),
+                ("column", self.name.into()),
+                ("id", id.into()),
+            ];
+            fields.extend(dropped.map(|dropped| ("dropped", dropped.into())));
+            log.warn(message, &fields);
+        }
+    }
+
     pub fn read(&self, services: &Services, value: &Value) -> Option<Value> {
         services.contract.shape(self.shape, value).ok()
     }
@@ -86,10 +101,7 @@ impl Column {
                 ("column", self.name.into()),
                 ("id", id.into()),
             ];
-            log.warn(
-                "Stored JSON column does not match its schema; using the fallback",
-                &fields,
-            );
+            log.warn(MISMATCH, &fields);
         }
         read
     }

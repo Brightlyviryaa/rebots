@@ -182,7 +182,7 @@ export class World {
         named(id, "id"),
       )
       .replace(/(?<=\/invite\/)[\w-]{43}/g, "<token>")
-      .replace(/(?<="tokenHash":")[0-9a-f]{64}/g, "<hash>")
+      .replace(/\b[0-9a-f]{64}\b/g, (hash) => named(hash, "hash"))
       .replace(/\b20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z?/g, (at) => {
         const moment = Date.parse(at.endsWith("Z") ? at : `${at}Z`);
         if (Math.abs(Date.now() - moment) < 120_000) return "<now>";

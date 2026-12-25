@@ -15,6 +15,7 @@ use rakazo_contract::value::Value;
 use rakazo_contract::{Contract, Procedure};
 use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::logging::Logger;
+use rakazo_core::sealed::Sealer;
 use rakazo_db::Database;
 use rakazo_db::outage::Outage;
 use rakazo_db::query::Scoped;
@@ -47,6 +48,8 @@ pub struct Services {
     pub log: Logger,
     pub signals: Signals,
     pub site: Site,
+    /// Encrypts the credentials members store.
+    pub sealer: Arc<Sealer>,
 }
 
 /// One procedure call of a signed-in member.
@@ -87,6 +90,13 @@ const EMAILED: [&str; 3] = [
     "organizations/invitations/create",
     "organizations/invitations/createMany",
     "spaces/invites/create",
+];
+/// Procedures that also reach Apple's notification service, which the TypeScript API still does.
+const PUSHED: [&str; 4] = [
+    "notifications/followWorkActivity",
+    "notifications/registerDesktopPush",
+    "notifications/registerWorkActivityStarts",
+    "notifications/unregisterPush",
 ];
 
 pub struct Rpc {
@@ -142,8 +152,9 @@ impl Rpc {
 
     pub fn is_ported(&self, path: &str) -> bool {
         let site = &self.services.site;
-        let elsewhere =
-            site.billing && BILLED.contains(&path) || site.sends_email && EMAILED.contains(&path);
+        let elsewhere = site.billing && BILLED.contains(&path)
+            || site.sends_email && EMAILED.contains(&path)
+            || site.apns && PUSHED.contains(&path);
         self.handlers.contains_key(path) && !elsewhere
     }
 

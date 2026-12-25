@@ -1,5 +1,7 @@
 //! The procedures ported so far, one module for each part of the contract.
 
+mod account;
+mod approvals;
 mod availability;
 mod boards;
 mod bots;
@@ -31,8 +33,10 @@ const ICON_COLORS: [&str; 10] = [
 ];
 
 pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
-    availability::PROCEDURES
+    account::PROCEDURES
         .into_iter()
+        .chain(approvals::PROCEDURES)
+        .chain(availability::PROCEDURES)
         .chain(boards::PROCEDURES)
         .chain(bots::PROCEDURES)
         .chain(calendar::PROCEDURES)

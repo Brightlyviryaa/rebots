@@ -31,6 +31,7 @@ rustix = { version = "1.1.7", features = ["fs", "process"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
 serde = "1"
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+scrypt = { version = "0.12.0", default-features = false }
 sha2 = "0.11.3"
 hex = "0.4.3"
 hmac = "0.13.0"
@@ -40,6 +41,7 @@ tokio = { version = "1.55.0", features = ["net", "rt-multi-thread", "macros", "t
 tokio-util = { version = "0.7.20", features = ["io", "rt"] }
 url = "2.5.9"
 webpki-roots = "1.0.12"
+zeroize = "1"
 uuid = { version = "1.30.0", features = ["v4"] }
 
 [workspace.lints.rust]
@@ -56,3 +58,10 @@ indexing_slicing = "deny"
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
+
+# Too slow to derive a key with otherwise.
+[profile.dev.package.salsa20]
+opt-level = 3
+
+[profile.dev.package.scrypt]
+opt-level = 3

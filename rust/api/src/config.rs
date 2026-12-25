@@ -37,7 +37,15 @@ pub struct Site {
     pub sends_email: bool,
     /// Whether organizations pay for seats here.
     pub billing: bool,
+    /// Whether the server reaches Apple's notification service itself.
+    pub apns: bool,
 }
+
+const APNS: [&str; 3] = [
+    "APNS_VOIP_KEY_ID",
+    "APNS_VOIP_TEAM_ID",
+    "APNS_VOIP_PRIVATE_KEY",
+];
 
 impl Site {
     /// The address of a page of the web app.
@@ -205,6 +213,9 @@ impl Settings {
             web_origin: web,
             sends_email: sends_email(env)?,
             billing: billing(env),
+            apns: APNS
+                .iter()
+                .any(|name| env(name).is_some_and(|value| !value.is_empty())),
         };
         Ok(Self {
             site,

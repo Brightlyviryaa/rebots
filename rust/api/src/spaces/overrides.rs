@@ -39,6 +39,44 @@ impl Setting {
     }
 }
 
+/// Whose copy of a setting a call is about: one it names, or else the Space's own where it has one
+/// and the account's where not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holder {
+    Account,
+    Space,
+}
+
+impl Holder {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Account => "account",
+            Self::Space => "space",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::Account, Self::Space]
+            .into_iter()
+            .find(|holder| holder.name() == name)
+    }
+
+    pub async fn in_use(
+        db: &impl Queries,
+        actor: &Actor,
+        setting: Setting,
+        asked: Option<Self>,
+    ) -> Result<Self, Error> {
+        if let Some(asked) = asked {
+            return Ok(asked);
+        }
+        let sql = r#"SELECT 1 FROM "space_setting_overrides" WHERE "spaceId" = $1 AND "userId" = $2 AND "setting" = $3"#;
+        let params: [&dyn Param; 3] = [&actor.space_id, &actor.user_id, &setting.name()];
+        let own = db.first(sql, &params).await?.is_some();
+        Ok(if own { Self::Space } else { Self::Account })
+    }
+}
+
 /// The settings the Space has its own copy of, always in the same order.
 pub async fn saved(db: &impl Queries, actor: &Actor) -> Result<Vec<String>, Error> {
     let sql =

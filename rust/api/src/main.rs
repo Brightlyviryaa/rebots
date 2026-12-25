@@ -11,6 +11,8 @@ use rakazo_contract::Contract;
 use rakazo_core::environment::Environment;
 use rakazo_core::js::{parse_number, safe_integer};
 use rakazo_core::logging::Logger;
+use rakazo_core::sealed::Sealer;
+use rakazo_core::secrets::encryption_key;
 use rakazo_core::serve::{OnStop, raise_file_limit, serve};
 use rakazo_core::upstream;
 use rakazo_db::outage::Outage;
@@ -82,6 +84,7 @@ async fn run() -> Result<(), StartError> {
         log: log.clone(),
         signals,
         site: settings.site.clone(),
+        sealer: Arc::new(Sealer::new(encryption_key(&env)?)),
     };
     let app = App::new(settings, client, Arc::new(services), tasks.clone())?;
     let app = Arc::new(app);

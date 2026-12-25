@@ -229,7 +229,7 @@ async function table(world, name) {
     .map(({ row }) => {
       // Each Space has its own key, so only how much was indexed can be compared.
       if (row.searchTokens) row.searchTokens = row.searchTokens.length;
-      return world.plain(JSON.stringify(row), false).replace(/rkz1:[^"]*/g, "<sealed>");
+      return world.plain(JSON.stringify(row), false).replace(/(rkz1|v2):[^"]*/g, "<sealed>");
     })
     .sort();
 }

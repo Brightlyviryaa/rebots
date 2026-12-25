@@ -11,7 +11,7 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 | Logging, redaction, serving, outgoing HTTP    | `packages/logging`, `packages/core` | `core`       |
 | Web server: files, API proxy, screen proxy    | `apps/web/server`                   | `web`        |
 | Computer supervisor                           | `infra/sandboxes/supervisor`        | `supervisor` |
-| Updater                                       | `infra/updater`                     | not started  |
+| Updater                                       | `infra/updater`                     | `updater`    |
 | Database access, sessions, encryption         | `packages/db`, `packages/auth`      | not started  |
 | API procedures, webhooks, bot API, MCP server | `apps/api`                          | not started  |
 | Jobs and sweeps                               | `apps/worker`                       | not started  |
@@ -59,6 +59,22 @@ the homes it makes belong to the computers' user.
 `infra/sandboxes/supervisor/src/rust-supervisor-fixtures.test.ts` keeps them up to date the same
 way.
 
+## Updater
+
+`rakazo-updater` reads the environment the TypeScript updater reads. It runs the host's `git` and
+`docker` with the Compose and Buildx plugins, and on Linux only.
+
+```bash
+cd rust && cargo build --release -p rakazo-updater --bins --examples && node updater/parity/compare.mjs target/release
+```
+
+This plays the same updates, failures, rollbacks and scheduled updates to both updaters, with
+stand-ins for `git` and `docker`. It prints every difference in what callers get, which commands
+run with which environment, the `.env` after each step, and the log.
+
+Set `MALLOC_MMAP_THRESHOLD_=131072` where it is deployed: the C library otherwise holds on to the
+memory of a command's large output.
+
 ## Logging
 
 `core/src/logging` writes the lines `packages/logging` writes and redacts them with the same
@@ -81,6 +97,8 @@ All deliberate:
 - The supervisor keeps at most 256 MiB of a command's output, and reads JSON at most 128 levels
   deep. Streamed output has no limit.
 - A request body the supervisor waits for longer than five minutes is refused.
+- The updater refuses a request over 64 KiB, and before it stops it finishes every update, also one
+  whose caller waited for the answer and left.
 - A screen authority answer over 256 KiB and a request or response head over 64 KiB are refused.
 
 ## Rules
@@ -90,4 +108,4 @@ All deliberate:
 - A spawned task has an owner: hold it in `OwnedTask`, or spawn it on the web server's `App::tasks`
   with the connection's `kill` token. `web/tests/lifecycle.rs` checks that nothing outlives its
   client. The supervisor's `App::spawn` and `App::job` are for work that must go on without its
-  client, and that ends by itself.
+  client, and that ends by itself. The updater tracks its updates, and stops only after them.

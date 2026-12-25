@@ -79,11 +79,31 @@ pub fn prefix(text: &str, limit: usize) -> &str {
     text
 }
 
-/// `String.prototype.trim`, which also removes a byte order mark.
+/// The last `limit` UTF-16 units, without splitting a character.
+pub fn suffix(text: &str, limit: usize) -> &str {
+    let mut units = 0;
+    for (at, character) in text.char_indices().rev() {
+        units += character.len_utf16();
+        if units > limit {
+            return text.get(at + character.len_utf8()..).unwrap_or_default();
+        }
+    }
+    text
+}
+
+/// What `\s` matches, which includes a byte order mark.
+pub fn is_space(character: char) -> bool {
+    (character.is_whitespace() && character != '\u{85}') || character == '\u{feff}'
+}
+
+/// `String.prototype.trim`.
 pub fn trim(text: &str) -> &str {
-    text.trim_matches(|character: char| {
-        (character.is_whitespace() && character != '\u{85}') || character == '\u{feff}'
-    })
+    text.trim_matches(is_space)
+}
+
+/// `String.prototype.trimEnd`.
+pub fn trim_end(text: &str) -> &str {
+    text.trim_end_matches(is_space)
 }
 
 /// `JSON.parse`. Text cut inside an emoji leaves half of it as an escape, which JavaScript accepts

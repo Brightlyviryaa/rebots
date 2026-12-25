@@ -823,6 +823,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "rakazo-updater"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "getrandom 0.4.4",
+ "hex",
+ "http",
+ "hyper",
+ "rakazo-core",
+ "regress",
+ "rustix",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "rakazo-web"
 version = "0.1.0"
 dependencies = [

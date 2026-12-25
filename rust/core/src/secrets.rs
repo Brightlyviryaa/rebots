@@ -112,6 +112,23 @@ pub fn supervisor_token(env: Env) -> Result<Secret, String> {
     )
 }
 
+pub fn updater_token(env: Env) -> Result<Secret, String> {
+    dedicated(
+        env,
+        &Dedicated {
+            name: "RAKAZO_UPDATER_TOKEN",
+            conflicts: &[
+                "BETTER_AUTH_SECRET",
+                "SANDBOX_SUPERVISOR_TOKEN",
+                "SCREEN_PROXY_SECRET",
+            ],
+            missing: "Set RAKAZO_UPDATER_TOKEN to a dedicated random updater credential.",
+            conflict: "RAKAZO_UPDATER_TOKEN must differ from BETTER_AUTH_SECRET, SANDBOX_SUPERVISOR_TOKEN, and SCREEN_PROXY_SECRET.",
+            development: None,
+        },
+    )
+}
+
 /// Whether an `Authorization` header carries this bearer token, compared in constant time.
 pub fn bearer_matches(authorization: Option<&[u8]>, token: &Secret) -> bool {
     let supplied = authorization

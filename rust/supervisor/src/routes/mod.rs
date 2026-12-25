@@ -5,16 +5,13 @@ mod files;
 mod screens;
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use bytes::Bytes;
-use http::header::{CONNECTION, CONTENT_LENGTH, CONTENT_TYPE};
 use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode};
-use http_body_util::LengthLimitError;
 use hyper::body::Incoming;
 use percent_encoding::percent_decode_str;
-use rakazo_core::body::{Body, Deadline, empty, full, read_limited};
+use rakazo_core::answer::{json, read_body, refuse, text};
+use rakazo_core::body::{Body, empty};
 use rakazo_core::failure::Failure;
 use rakazo_core::js::{length, parse_json, prefix};
 use rakazo_core::logging::mark_request_failure;
@@ -32,8 +29,6 @@ use crate::screens::Identity;
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 /// Room for the JSON around a file's content.
 const FILE_ENVELOPE_BYTES: usize = 64 * 1024;
-/// How long a body may take to arrive.
-const BODY_LIMIT: Duration = Duration::from_secs(300);
 /// A command's output can fill an error message; a log line keeps this much of it.
 const MAX_LOGGED_CHARS: usize = 500;
 
@@ -149,30 +144,8 @@ impl Route {
     }
 }
 
-fn respond(status: StatusCode, kind: &'static str, body: impl Into<Bytes>) -> Response<Body> {
-    let mut response = Response::new(full(body));
-    *response.status_mut() = status;
-    response
-        .headers_mut()
-        .insert(CONTENT_TYPE, HeaderValue::from_static(kind));
-    response
-}
-
-fn text(status: StatusCode, body: impl Into<Bytes>) -> Response<Body> {
-    respond(status, "text/plain; charset=UTF-8", body)
-}
-
-fn json(status: StatusCode, body: &Value) -> Response<Body> {
-    respond(status, "application/json", body.to_string())
-}
-
 fn ok(body: &Value) -> Response<Body> {
     json(StatusCode::OK, body)
-}
-
-/// Answers with an error the caller is told.
-fn refuse(status: StatusCode, error: &str) -> Response<Body> {
-    json(status, &json!({ "error": error }))
 }
 
 /// Puts a failure the handler answers itself on the request's log line.
@@ -187,10 +160,6 @@ fn note(error: &Failure) {
 fn failed(status: StatusCode, error: &Failure) -> Response<Body> {
     note(error);
     refuse(status, &error.message)
-}
-
-fn too_large() -> Response<Body> {
-    refuse(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large.")
 }
 
 impl Call {
@@ -286,34 +255,6 @@ impl App {
             _ => MAX_REQUEST_BYTES,
         }
     }
-}
-
-/// The whole body, before anything is done for it.
-async fn read_body(
-    headers: &HeaderMap,
-    body: Incoming,
-    limit: usize,
-) -> Result<Bytes, Response<Body>> {
-    let declared = headers.get(CONTENT_LENGTH);
-    let declared = declared.and_then(|length| length.to_str().ok()?.parse::<u64>().ok());
-    if declared.is_some_and(|declared| declared > limit as u64) {
-        return Err(too_large());
-    }
-    let (body, expired) = Deadline::new(body, BODY_LIMIT);
-    read_limited(body, limit).await.map_err(|error| {
-        if error.is::<LengthLimitError>() {
-            return too_large();
-        }
-        let status = if expired.load(Ordering::Acquire) {
-            StatusCode::REQUEST_TIMEOUT
-        } else {
-            StatusCode::BAD_REQUEST
-        };
-        let mut response = refuse(status, "The request body did not arrive.");
-        let close = HeaderValue::from_static("close");
-        response.headers_mut().insert(CONNECTION, close);
-        response
-    })
 }
 
 async fn routed(app: Arc<App>, request: Request<Incoming>, gone: CancellationToken) -> Answer {

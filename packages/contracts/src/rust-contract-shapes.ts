@@ -14,9 +14,11 @@ import {
   OneTimeCodeTarget,
 } from "./bots/bot-secrets.js";
 import { BotTemplateContentSchema } from "./bots/bot-template.js";
+import { BuiltinToolNameSchema } from "./bots/builtin-tools.js";
 import { NavLinkSchema } from "./clients/nav-links.js";
 import { ServerUpdateRunSchema } from "./clients/server-updates.js";
 import { DeviceActionId, DeviceActions } from "./devices/device-actions.js";
+import { RunStatus } from "./ids.js";
 import { ScopedBatchAction } from "./integrations/approvals.js";
 import {
   ModelApiProtocolSchema,
@@ -46,7 +48,9 @@ export const rustShapes: Record<string, ZodType> = {
   "page/live": PageLiveBindingSchema,
   "page/state": PageStateSchema,
   "page/widget": WidgetLayoutSchema,
+  "run/status": RunStatus,
   "site/links": z.array(NavLinkSchema.strict()).max(10),
+  "tool/name": BuiltinToolNameSchema,
   "updater/run": ServerUpdateRunSchema,
   "vault/auth": BotSecretAuth,
   "vault/card": CardSecretValue,

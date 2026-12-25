@@ -203,6 +203,9 @@ function linesOf(world, events = []) {
     if (line.error?.code?.startsWith("P20")) line.error = "refused by the database";
     if (/^[0-9A-Z]{5}$/.test(line.error?.code)) line.error = "refused by the database";
     if (line.error) line.error = line.error.message ?? line.error;
+    // Zod's own account of it, or the name of the row.
+    if (/^\[\s*\{|does not match its schema$/.test(line.error))
+      line.error = "refused by its schema";
     if (line["error.stack"]) line["error.stack"] = line["error.stack"].split("\n")[0];
     return JSON.parse(world.plain(JSON.stringify(line)));
   });

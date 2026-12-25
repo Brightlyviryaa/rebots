@@ -27,4 +27,5 @@ pub mod secrets;
 pub mod serve;
 pub mod sites;
 pub mod upstream;
+pub mod visible_text;
 pub mod zones;

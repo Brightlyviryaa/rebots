@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use rakazo_contract::value::Value;
+use rakazo_core::failure::Failure;
 use rakazo_core::locks::hold;
 use rakazo_core::logging::Level;
 
@@ -52,6 +53,14 @@ impl StoredShape<'_> {
 
     pub fn read(&self, services: &Services, value: &Value) -> Option<Value> {
         services.contract.shape(self.shape, value).ok()
+    }
+
+    /// The failure of what cannot go on without the value.
+    pub fn refused(&self, id: &str) -> Failure {
+        let Self { table, name, .. } = self;
+        Failure::new(format!(
+            "Stored {table}.{name} of row {id} does not match its schema"
+        ))
     }
 
     /// Reports, once a row, a value its reader worked around: the row is left out so the work

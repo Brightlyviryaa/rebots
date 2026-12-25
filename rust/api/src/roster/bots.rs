@@ -148,11 +148,8 @@ async fn ringing(call: &Call, threads: &[String]) -> Result<HashMap<String, Valu
     for row in call.db.rows(sql, &[&threads, &since]).await? {
         let (id, thread): (String, String) = (row.try_get(0)?, row.try_get(1)?);
         let blocks = row.try_get(2)?;
-        let blocks: Value = previews::open(&call.services, &id, &thread, space, blocks)
-            .await?
-            .into();
-        let first = blocks.as_array().and_then(|blocks| blocks.first());
-        let request = first.filter(|block| {
+        let blocks = previews::open(&call.services, &id, &thread, space, blocks).await?;
+        let request = blocks.first().filter(|block| {
             let expires = block.at("expiresAt").as_str().and_then(instant);
             block.at("kind").as_str() == Some("call_request")
                 && block.at("status").as_str() == Some("ringing")

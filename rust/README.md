@@ -203,6 +203,11 @@ All deliberate:
   process keeps. That one lasts until it is due again.
 - Asking which models a server has opens no saved connection when its address is none.
 - Where the bots of a Space are placed is listed by Space, not in the order the database has them.
+- The line over a reply reads the message it answers with another Markdown reader. It takes a row
+  that starts with a mark such as `*` and has no leading `|` for a line of text, drops `#` that opens
+  a heading's own text, and ends a footnote sooner. It takes a message of over 5,000 lines, 10,000
+  marks or 100 levels as it is written; TypeScript fails on some of those.
+- A page of a chat before a place no message can have is the newest one. TypeScript fails.
 - A schedule that is a date, as `Date` would read it, is refused as no schedule.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.

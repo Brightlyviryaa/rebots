@@ -28,6 +28,7 @@ mod server;
 mod site;
 mod spaces;
 mod spending_limit;
+mod threads;
 mod usage;
 mod vault;
 mod webhook_keys;
@@ -71,6 +72,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(pages::PROCEDURES)
         .chain(pins::PROCEDURES)
         .chain(routines::PROCEDURES)
+        .chain(threads::PROCEDURES)
         .chain(scratchpad::PROCEDURES)
         .chain(sections::PROCEDURES)
         .chain(server::PROCEDURES)

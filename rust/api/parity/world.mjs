@@ -1,6 +1,8 @@
 // Two copies of the same people, Spaces and content. One is used through the TypeScript API, the
 // other through the Rust one, so each may change its own; the tag in every id is the difference.
+import { spawnSync } from "node:child_process";
 import { createHmac } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 export const AUTH_SECRET = "parity-auth-secret-0123456789abcdef";
 export const ENCRYPTION_KEY = "parity-fixture-encryption-key-0123456789";
@@ -112,6 +114,20 @@ export class World {
       userId: this.id("ann"),
       ...extra,
     });
+  }
+
+  /** Seals columns of rows that were inserted: `[["message", "greeting", ["blocks"]]]`. */
+  seal(rows) {
+    const input = JSON.stringify(
+      rows.map(([model, name, ...rest]) => [model, this.id(name), ...rest]),
+    );
+    const script = fileURLToPath(new URL("seal.mjs", import.meta.url));
+    const { status, stderr } = spawnSync("node", ["--import", "tsx", script], {
+      input,
+      encoding: "utf8",
+      env: { ...process.env, ENCRYPTION_KEY },
+    });
+    if (status !== 0) throw new Error(`the rows could not be sealed: ${stderr}`);
   }
 
   /** The person behind a session proved who they are, until a moment. */

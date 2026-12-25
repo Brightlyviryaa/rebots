@@ -3,7 +3,7 @@
 
 use jiff::civil::DateTime;
 
-use crate::js::trim;
+use crate::js::{round, trim};
 use crate::zones::Zone;
 
 struct Wall {
@@ -116,6 +116,21 @@ pub fn instant(text: &str) -> Option<i64> {
     let wall = wall(text)?;
     let offset = wall.offset.filter(|offset| offset.valid)?;
     Some(Zone::or_utc("UTC").instant(wall.shown) + wall.millis - offset.minutes * 60_000)
+}
+
+/// How long something took, in milliseconds, as people read it. Mirrors `formatCompactDuration` in
+/// `packages/core/src/routines/routine-runs.ts`.
+pub fn compact(millis: f64) -> String {
+    let seconds = round(millis / 1000.0);
+    if millis < 1000.0 {
+        format!("{}ms", round(millis))
+    } else if millis < 10_000.0 {
+        format!("{}s", round(millis / 100.0) / 10.0)
+    } else if millis < 60_000.0 {
+        format!("{seconds}s")
+    } else {
+        format!("{}m {:02}s", (seconds / 60.0).floor(), seconds % 60.0)
+    }
 }
 
 #[cfg(test)]

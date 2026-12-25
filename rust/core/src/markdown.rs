@@ -70,7 +70,7 @@ pub fn plain_text(markdown: &str) -> String {
     let text = take_autolinks(&take_links(&text), &mut stash);
     let text = strip_underscores(&strip_tags(&text));
     let text = strip_stars(&flatten_tables(&text));
-    let text = stash.restored(&decode_entities(&text));
+    let text = stash.restored(&decode_entities(&text, MARK_TOKEN));
     let mut line = String::with_capacity(text.len());
     for word in text.split(is_space).filter(|word| !word.is_empty()) {
         if !line.is_empty() {
@@ -675,14 +675,15 @@ fn strip_italic(text: &str) -> String {
     out
 }
 
-fn decode_entities(text: &str) -> String {
+/// A mark is given back as `mark`.
+pub(crate) fn decode_entities(text: &str, mark: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some((before, after)) = rest.split_once('&') {
         out.push_str(before);
         let decoded = entity(after);
         match decoded {
-            Some((MARK, _)) => out.push_str(MARK_TOKEN),
+            Some((MARK, _)) => out.push_str(mark),
             Some((character, _)) => out.push(character),
             None => out.push('&'),
         }

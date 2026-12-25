@@ -15,6 +15,7 @@ use crate::spaces::{is_owner, owner_required};
 
 pub struct Bot {
     pub id: String,
+    pub name: String,
     /// Who made it.
     pub user_id: String,
     /// Whether each member has their own chat with it.
@@ -46,7 +47,7 @@ async fn find(call: &Call, bot_id: &str, archived: bool) -> Result<Bot, Error> {
     let (space, user) = (&call.actor.space_id, &call.actor.user_id);
     let sql = r#"SELECT bot."userId", bot."browserEgress", bot."conversationMode" = 'private',
             bot."access" <> 'selected' OR bot."userId" = $3 OR EXISTS (SELECT 1 FROM "bot_members" AS member
-                WHERE member."botId" = bot."id" AND member."userId" = $3)
+                WHERE member."botId" = bot."id" AND member."userId" = $3), bot."name"
         FROM "bots" AS bot WHERE bot."id" = $1 AND bot."spaceId" = $2 AND ($4 OR bot."archivedAt" IS NULL)"#;
     let params: [&dyn Param; 4] = [&bot_id, space, user, &archived];
     let row = call.db.first(sql, &params).await?;
@@ -62,6 +63,7 @@ async fn find(call: &Call, bot_id: &str, archived: bool) -> Result<Bot, Error> {
     let egress: Option<serde_json::Value> = row.try_get(1)?;
     Ok(Bot {
         id: bot_id.to_owned(),
+        name: row.try_get(4)?,
         user_id: row.try_get(0)?,
         private,
         browser_egress: egress.into(),
@@ -76,7 +78,7 @@ pub async fn member_thread(call: &Call, bot_id: &str) -> Result<String, Error> {
 
 /// A member's own chat with a private bot, made when it is first needed.
 pub async fn thread_of(
-    db: &Scoped,
+    db: &impl Queries,
     space: &str,
     user: &str,
     bot_id: &str,

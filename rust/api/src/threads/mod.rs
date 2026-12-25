@@ -1,6 +1,18 @@
 //! What happens in a chat, in order. Mirrors `appendEventInTransaction` in
 //! `packages/db/src/threads/events.ts`.
 
+pub mod asks;
+pub mod blocks;
+pub mod cart;
+pub mod diagnosis;
+pub mod export;
+pub mod messages;
+pub mod pages;
+pub mod pins;
+pub mod reads;
+pub mod replies;
+pub mod target;
+
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::failure::Failure;
 use rakazo_db::Database;

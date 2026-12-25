@@ -2,30 +2,20 @@
 
 use std::collections::{HashMap, HashSet};
 
+use rakazo_contract::value::{Object, Value};
 use rakazo_core::markdown::plain_text;
 use rakazo_db::Row;
 use rakazo_db::content::RowRef;
-use rakazo_db::content::models::MESSAGE;
 use rakazo_db::query::{Queries, Scoped};
 use rakazo_db::value::Timestamp;
-use serde_json::Value;
 
 use crate::rpc::Services;
 use crate::rpc::error::Error;
-use crate::stored::StoredShape;
+use crate::threads::blocks::{Blocks, INPUT, has, is_delivery, is_peer_receipt, is_true, kind};
 
 /// Messages read at once: enough to pass a short exchange between bots.
 const WINDOW: i32 = 16;
 const PAGES: usize = 5;
-const BLOCKS: StoredShape<'static> = StoredShape {
-    table: "messages",
-    name: "blocks",
-    shape: "",
-};
-
-fn kind(block: &Value) -> Option<&str> {
-    block.get("kind")?.as_str()
-}
 
 /// The stored blocks, opened.
 pub async fn open(
@@ -33,44 +23,22 @@ pub async fn open(
     id: &str,
     thread: &str,
     space: Option<&str>,
-    blocks: Value,
-) -> Result<Value, Error> {
+    blocks: serde_json::Value,
+) -> Result<Vec<Value>, Error> {
     let at = RowRef {
         id,
         owner: thread,
         space_id: space,
     };
-    let vault = services.db.vault();
-    Ok(vault.open_json(&MESSAGE, &at, "blocks", blocks).await?)
-}
-
-/// The entries that name their kind. The rest are dropped, with one warning a row.
-fn entries(services: &Services, id: &str, blocks: Value) -> Vec<Value> {
-    let (kept, dropped) = match blocks {
-        Value::Array(blocks) => {
-            let all = blocks.len();
-            let kept = blocks.into_iter().filter(|block| kind(block).is_some());
-            let kept: Vec<_> = kept.collect();
-            let dropped = all - kept.len();
-            (kept, (dropped > 0).then(|| dropped.into()))
-        }
-        _ => (Vec::new(), Some("all".into())),
-    };
-    if dropped.is_some() {
-        let message = "Stored message blocks hold entries that are not blocks; reading the rest";
-        BLOCKS.warn(services, id, message, dropped);
-    }
-    kept
+    Ok(Blocks::open(services, &at, blocks).await?.all)
 }
 
 /// The first text of a message. What woke a bot is its prompt, never shown as a message.
 pub fn text(blocks: &[Value]) -> String {
-    if blocks.iter().any(|block| kind(block) == Some("delivery")) {
+    if is_delivery(blocks) {
         return String::new();
     }
-    let mut texts = blocks
-        .iter()
-        .filter_map(|block| block.get("text")?.as_str());
+    let mut texts = blocks.iter().filter_map(|block| block.at("text").as_str());
     texts.next().map(plain_text).unwrap_or_default()
 }
 
@@ -85,19 +53,14 @@ struct Message {
 }
 
 impl Message {
-    fn has(&self, kinds: &[&str]) -> bool {
-        let mut found = self.blocks.iter().filter_map(kind);
-        found.any(|kind| kinds.contains(&kind))
-    }
-
     /// Whether another bot hands this bot new work here. The run's reply goes back to that bot;
     /// anything else wakes the bot to speak to its person.
     fn starts_peer_work(&self) -> bool {
         let new = |block: &Value| {
-            let intent = block.get("intent");
+            let intent = block.at("intent");
             kind(block) == Some("bot_message_received")
-                && intent
-                    .is_none_or(|intent| matches!(intent.as_str(), Some("request" | "question")))
+                && (intent.is_undefined()
+                    || matches!(intent.as_str(), Some("request" | "question")))
         };
         !self.replies && self.blocks.iter().any(new)
     }
@@ -131,18 +94,13 @@ async fn outlines(
     let (threads, before): (Vec<_>, Vec<_>) = pages.iter().cloned().unzip();
     for row in db.rows(sql, &[&threads, &before, &WINDOW]).await? {
         let (id, thread): (String, String) = (row.try_get(0)?, row.try_get(1)?);
-        let blocks: Option<Value> = row.try_get(7)?;
+        let blocks: Option<serde_json::Value> = row.try_get(7)?;
         let loaded = blocks.is_some();
         let blocks = match (blocks, row.try_get(6)?) {
-            (Some(blocks), _) => {
-                let blocks = open(services, &id, &thread, space, blocks).await?;
-                entries(services, &id, blocks)
-            }
-            (None, Value::Array(kinds)) => {
-                let named = kinds.into_iter();
-                named
-                    .map(|kind| serde_json::json!({ "kind": kind }))
-                    .collect()
+            (Some(blocks), _) => open(services, &id, &thread, space, blocks).await?,
+            (None, serde_json::Value::Array(kinds)) => {
+                let named = kinds.into_iter().map(|kind| ("kind", Value::from(kind)));
+                named.map(|kind| Object::from_iter([kind]).into()).collect()
             }
             _ => Vec::new(),
         };
@@ -203,41 +161,33 @@ impl Triggers {
         let mut woken: HashMap<&str, bool> = HashMap::new();
         for message in messages {
             if let Some(run) = &message.run
-                && message.has(&["bot_message_received"])
+                && has(&message.blocks, &["bot_message_received"])
             {
                 woken.entry(run).or_insert(!message.starts_peer_work());
             }
         }
         let seen = |message: &Message| {
-            if message.has(&["delivery"]) {
+            if is_delivery(&message.blocks) {
                 return false;
             }
             let run = message.run.as_deref();
             if run.is_some_and(|run| self.background.contains(run)) {
-                return message.has(&[
-                    "ask",
-                    "computer",
-                    "mcp_approval",
-                    "app_connect",
-                    "tool_question",
-                ]);
+                return has(&message.blocks, &INPUT);
             }
-            if message.has(&["bot_message_sent", "bot_message_received"]) {
+            if is_peer_receipt(&message.blocks) {
                 return false;
             }
             let woken = run.and_then(|run| woken.get(run));
             if woken.is_none() && !run.is_some_and(|run| self.peer.contains(run)) {
                 return true;
             }
-            let inline = |block: &Value| {
-                kind(block) == Some("text")
-                    && block.get("peerInline").and_then(Value::as_bool) == Some(true)
-            };
+            let inline =
+                |block: &Value| kind(block) == Some("text") && is_true(block.at("peerInline"));
             // What a bot says about work it gave away is its own reply to its person.
             let reply = ["text", "file", "image", "chart", "products", "page", "app"];
-            message.has(&["ask"])
+            has(&message.blocks, &["ask"])
                 || message.blocks.iter().any(inline)
-                || woken == Some(&true) && message.has(&reply)
+                || woken == Some(&true) && has(&message.blocks, &reply)
         };
         let seen = messages.iter().enumerate().filter(|(_, one)| seen(one));
         seen.map(|(index, _)| index).collect()
@@ -346,7 +296,6 @@ async fn load(
     for row in db.rows(sql, &[&ids]).await? {
         let (id, thread): (String, String) = (row.try_get(0)?, row.try_get(1)?);
         let blocks = open(services, &id, &thread, space, row.try_get(2)?).await?;
-        let blocks = entries(services, &id, blocks);
         opened.insert(id, blocks);
     }
     for (chat, at) in closed {
@@ -372,10 +321,7 @@ pub async fn of_row(
     };
     let blocks = row.try_get(at + 1)?;
     let blocks = open(services, &id, thread, Some(space), blocks).await?;
-    Ok(blocks
-        .as_array()
-        .map(|blocks| text(blocks))
-        .unwrap_or_default())
+    Ok(text(&blocks))
 }
 
 /// The text of each chat's newest message, past the empty one that ends a call, and when the chat

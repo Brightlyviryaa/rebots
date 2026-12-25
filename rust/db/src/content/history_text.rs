@@ -31,7 +31,7 @@ fn escaped(text: &str) -> String {
 }
 
 /// The speech in a message that is a framed transcript.
-fn recorded_speech(text: &str) -> Option<String> {
+pub fn recorded_speech(text: &str) -> Option<String> {
     let inner = text
         .strip_prefix(TRANSCRIPT_START)?
         .strip_suffix(TRANSCRIPT_END)?;
@@ -119,8 +119,9 @@ fn is_product(item: &Block) -> bool {
     known && item.contains_key("title") && item.contains_key("images")
 }
 
-/// A products block as plain lines without links: title, variant, price, stock and store.
-fn product_lines(block: &Block, out: &mut Vec<Cow<'_, str>>) {
+/// A products block as plain lines: title, variant, price, stock and store, and its links when they
+/// are asked for.
+fn product_lines(block: &Block, links: bool, out: &mut Vec<Cow<'_, str>>) {
     let items = block.get("items").and_then(Value::as_array);
     let Some(items) = items.filter(|items| {
         text(block, "kind") == Some("products")
@@ -151,8 +152,34 @@ fn product_lines(block: &Block, out: &mut Vec<Cow<'_, str>>) {
         if let Some(store) = flat(text(item, "store")) {
             line.push_str(&format!(" ({store})"));
         }
+        if links {
+            if let Some(href) = flat(text(item, "href")) {
+                line.push_str(&format!(" ({href})"));
+            }
+            if let Some(order) = flat(text(item, "orderHref")) {
+                line.push_str(&format!(" (order: {order})"));
+            }
+        }
         out.push(line.into());
     }
+}
+
+/// What the blocks of a message say in the conversation.
+pub fn message_text(value: &Value) -> String {
+    let mut parts = Vec::new();
+    for block in blocks(value) {
+        conversation(block, &mut parts);
+    }
+    parts.join("\n")
+}
+
+/// A products block as plain lines with its links.
+pub fn product_text(block: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(block) = block.as_object() {
+        product_lines(block, true, &mut lines);
+    }
+    lines.into_iter().map(Cow::into_owned).collect()
 }
 
 /// The message text, its tool steps' labels and notes, the names of its attachments, and its
@@ -180,7 +207,7 @@ pub fn search_text(value: &Value) -> String {
             .map(Cow::from),
     );
     for block in blocks(value) {
-        product_lines(block, &mut parts);
+        product_lines(block, false, &mut parts);
     }
     parts.retain(|part| !part.is_empty());
     parts.join("\n")

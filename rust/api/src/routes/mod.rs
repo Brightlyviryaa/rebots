@@ -3,6 +3,7 @@
 mod account;
 mod approvals;
 mod availability;
+mod billing;
 mod boards;
 mod bots;
 mod calendar;
@@ -14,6 +15,7 @@ mod page_reviews;
 mod pages;
 mod pins;
 mod scratchpad;
+mod server;
 mod site;
 mod spaces;
 mod spending_limit;
@@ -39,6 +41,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .into_iter()
         .chain(approvals::PROCEDURES)
         .chain(availability::PROCEDURES)
+        .chain(billing::PROCEDURES)
         .chain(boards::PROCEDURES)
         .chain(bots::PROCEDURES)
         .chain(calendar::PROCEDURES)
@@ -50,6 +53,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(pages::PROCEDURES)
         .chain(pins::PROCEDURES)
         .chain(scratchpad::PROCEDURES)
+        .chain(server::PROCEDURES)
         .chain(site::PROCEDURES)
         .chain(spaces::PROCEDURES)
         .chain(spending_limit::PROCEDURES)

@@ -44,6 +44,8 @@ pub enum Error {
     Missing,
     /// The caller can act on it.
     Client(ClientError),
+    /// The same, about a service this one asked, and what went wrong there.
+    Upstream(Box<(ClientError, Failure)>),
     /// Already in the words the caller reads.
     Refused(Box<Refused>),
     Database(DatabaseError),
@@ -106,6 +108,31 @@ pub fn hit_outage() -> bool {
 }
 
 impl Error {
+    pub fn upstream(error: ClientError, cause: Failure) -> Self {
+        Self::Upstream(Box::new((error, cause)))
+    }
+
+    /// What the caller can act on. An outage they are told to wait out is still reported.
+    fn told(
+        services: &Services,
+        failed: &str,
+        error: ClientError,
+        cause: Option<Failure>,
+    ) -> Refused {
+        let status = error.kind.status();
+        if status >= 500 && !current().bindings.contains_key("error.expected") {
+            let failure = Failure::new(&error.message).with_code(error.code);
+            let failure = match cause {
+                Some(cause) => failure.caused_by(cause),
+                None => failure,
+            };
+            services
+                .log
+                .error(failed, &failure.with_status(status), &[]);
+        }
+        Refused::new(error.code, status, error.message)
+    }
+
     pub(super) fn answer(self, services: &Services, path: &str) -> Refused {
         let log = &services.log;
         let failed = format!("rpc {path} failed");
@@ -118,15 +145,8 @@ impl Error {
                 log.warn(&format!("rpc {path} not found"), &stack);
                 Refused::new("NOT_FOUND", 404, message)
             }
-            Self::Client(error) => {
-                let status = error.kind.status();
-                // An outage the caller is told to wait out is still reported.
-                if status >= 500 && !current().bindings.contains_key("error.expected") {
-                    let failure = Failure::new(&error.message).with_code(error.code);
-                    log.error(&failed, &failure.with_status(status), &[]);
-                }
-                Refused::new(error.code, status, error.message)
-            }
+            Self::Client(error) => Self::told(services, &failed, error, None),
+            Self::Upstream(both) => Self::told(services, &failed, both.0, Some(both.1)),
             Self::Database(error) if is_outage(services, &error) => {
                 Refused::new("SERVICE_UNAVAILABLE", 503, "Service Unavailable")
             }

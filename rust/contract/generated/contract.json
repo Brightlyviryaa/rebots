@@ -558,7 +558,7 @@
 "autoReview/get":{"input":6521,"output":6522},
 "autoReview/set":{"input":6526,"output":6522},
 "runs/list":{"input":6532,"output":6539}
-},"shapes":{"approval/action":6502,"audit/value":1386,"page/collection":6562,"page/live":6569,"page/state":4991,"page/widget":6586,"device/app_usage.today/input":6594,"device/app_usage.today/result":6598},"nodes":[
+},"shapes":{"approval/action":6502,"audit/value":1386,"page/collection":6562,"page/live":6569,"page/state":4991,"page/widget":6586,"updater/run":2236,"device/app_usage.today/input":6594,"device/app_usage.today/result":6598},"nodes":[
 {"type":"nullable","inner":1},
 {"type":"object","shape":[["latestRelease",2],["daysBehind",3]]},
 {"type":"string"},

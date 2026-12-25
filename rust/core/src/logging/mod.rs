@@ -264,6 +264,9 @@ fn error_summary(message: &str, code: Option<&str>) -> String {
     }
 }
 
+/// The name of a failure that has no errno.
+pub const UNKNOWN: &str = "UNKNOWN";
+
 /// A socket or file failure's errno name, as Node reports it.
 pub fn error_code(error: &(dyn std::error::Error + 'static)) -> &'static str {
     let mut next = Some(error);
@@ -289,7 +292,7 @@ pub fn error_code(error: &(dyn std::error::Error + 'static)) -> &'static str {
         }
         next = current.source();
     }
-    "UNKNOWN"
+    UNKNOWN
 }
 
 #[cfg(test)]

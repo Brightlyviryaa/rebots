@@ -16,6 +16,7 @@ use rakazo_contract::{Contract, Procedure};
 use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::logging::Logger;
 use rakazo_core::sealed::Sealer;
+use rakazo_core::upstream::HttpClient;
 use rakazo_db::Database;
 use rakazo_db::outage::Outage;
 use rakazo_db::query::Scoped;
@@ -25,6 +26,7 @@ use crate::auth::session::{Actor, Member};
 use crate::config::Site;
 use crate::pages::lists::PageLists;
 use crate::realtime::Signals;
+use crate::releases::Releases;
 use crate::routes;
 use crate::stored::Warned;
 use error::{Error, Refused};
@@ -52,6 +54,9 @@ pub struct Services {
     /// Encrypts the credentials members store.
     pub sealer: Arc<Sealer>,
     pub page_lists: PageLists,
+    /// Asks other services.
+    pub client: HttpClient,
+    pub releases: Releases,
 }
 
 /// One procedure call of a signed-in member.
@@ -86,7 +91,11 @@ macro_rules! procedures {
 pub(crate) use procedures;
 
 /// Procedures that also change what an organization pays, which the TypeScript API still does.
-const BILLED: [&str; 1] = ["organizations/invitations/accept"];
+const BILLED: [&str; 2] = ["organizations/invitations/accept", "feedback/submit"];
+/// Parts of the contract the TypeScript API still answers wherever organizations pay.
+const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
+/// Events for a product analytics provider, which the TypeScript API still sends.
+const TRACKED: &str = "analytics/";
 /// Procedures that send email where a provider is configured, which the TypeScript API still does.
 const EMAILED: [&str; 3] = [
     "organizations/invitations/create",
@@ -158,7 +167,12 @@ impl Rpc {
 
     pub fn is_ported(&self, path: &str) -> bool {
         let site = &self.services.site;
-        let elsewhere = site.billing && BILLED.contains(&path)
+        let billed = || {
+            let part = BILLED_PARTS.iter().any(|part| path.starts_with(part));
+            part || BILLED.contains(&path)
+        };
+        let elsewhere = site.billing && billed()
+            || site.analytics && path.starts_with(TRACKED)
             || site.sends_email && EMAILED.contains(&path)
             || site.apns && PUSHED.contains(&path)
             || site.secrets_elsewhere && SEALED.contains(&path);

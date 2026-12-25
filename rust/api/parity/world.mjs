@@ -3,6 +3,12 @@
 import { createHmac } from "node:crypto";
 
 export const AUTH_SECRET = "parity-auth-secret-0123456789abcdef";
+/** Where the `server` domain stands in for the updater. */
+export const UPDATER = {
+  port: 3953,
+  url: "http://127.0.0.1:3953",
+  token: "parity-updater-token-0123456789abcdef",
+};
 export const DAY = 86_400_000;
 /** The run's one present, so both worlds are as old. */
 export const NOW = Date.now();

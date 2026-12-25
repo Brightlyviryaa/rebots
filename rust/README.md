@@ -184,6 +184,7 @@ All deliberate:
 - An address a page is shared with has to be the account's, apart from capitals. TypeScript takes its
   `_` and `%` for any characters, so the page could open for someone else.
 - A page list cursor nobody was given, with a date or a position that is none, is refused as invalid.
+- An updater or GitHub that sends the API elsewhere is not followed there.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

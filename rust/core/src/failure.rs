@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::logging::{UNKNOWN, error_code};
+
 /// A failure callers tell apart by more than its message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -38,6 +40,18 @@ impl Failure {
         Self {
             kind: Kind::Named(name),
             ..Self::new(message)
+        }
+    }
+
+    /// A library's error, with the errors it says caused it.
+    pub fn of(error: &(dyn std::error::Error + 'static)) -> Self {
+        let failure = Self::new(error.to_string());
+        match error.source() {
+            Some(cause) => failure.caused_by(Self::of(cause)),
+            None => match error_code(error) {
+                UNKNOWN => failure,
+                code => failure.with_code(code),
+            },
         }
     }
 

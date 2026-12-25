@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AUTH_SECRET, World } from "./world.mjs";
+import { AUTH_SECRET, UPDATER, World } from "./world.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const { Client } = createRequire(`${root}packages/db/src/index.ts`)("pg");
@@ -22,6 +22,14 @@ const [built, ...asked] = process.argv.slice(2);
 if (!url || !ownerUrl || !built)
   throw new Error("set DATABASE_URL and DATABASE_MIGRATION_URL, and name cargo's target folder");
 
+const run = randomBytes(3).toString("hex");
+const sides = ["typescript", "rust"];
+/** What the ids of one side's part of the contract start with. */
+const tagOf = (side, index) => `${side[0]}${run}${index}x`;
+// An outage takes most of a minute and everyone else's connections, so it is run by name.
+const files = readdirSync(new URL("domains/", import.meta.url))
+  .map((file) => file.slice(0, -4))
+  .filter((domain) => domain !== "outage");
 const ports = { typescript: 3951, rust: 3952 };
 const data = mkdtempSync(join(tmpdir(), "rakazo-api-parity-"));
 const env = {
@@ -39,6 +47,12 @@ const env = {
   LOG_FORMAT: "json",
   NODE_ENV: "test",
   DATA_DIR: data,
+  GIT_SHA: " parity-build ",
+  RAKAZO_ADMIN_EMAILS: files
+    .flatMap((_, index) => sides.map((side) => `${tagOf(side, index)}-CHIEF@example.com`))
+    .join(", "),
+  RAKAZO_UPDATER_URL: `${UPDATER.url}//`,
+  RAKAZO_UPDATER_TOKEN: UPDATER.token,
 };
 const logs = { typescript: new Map(), rust: new Map() };
 const children = [];
@@ -90,10 +104,8 @@ await Promise.all([
   start("typescript", "node", ["--import", "tsx", "apps/api/src/index.ts"]),
   start("rust", join(built, "rakazo-api"), [], { API_UPSTREAM: "http://127.0.0.1:3951" }),
 ]);
-const run = randomBytes(3).toString("hex");
 /** Each part of the contract gets its own two, so none trips over what another left. */
 const worlds = {};
-const sides = ["typescript", "rust"];
 const signals = { typescript: [], rust: [] };
 listener.on("notification", ({ payload }) => {
   for (const side of sides) if (payload.includes(worlds[side]?.tag)) signals[side].push(payload);
@@ -280,13 +292,9 @@ async function runStep(domain, step) {
   for (const side of sides) signals[side].length = 0;
 }
 
-// An outage takes most of a minute and everyone else's connections, so it is run by name.
-const files = readdirSync(new URL("domains/", import.meta.url))
-  .map((file) => file.slice(0, -4))
-  .filter((domain) => domain !== "outage");
 for (const [index, domain] of (asked.length ? asked : files.sort()).entries()) {
   for (const side of sides) {
-    worlds[side] = new World(`${side[0]}${run}${index}x`, owner);
+    worlds[side] = new World(tagOf(side, index), owner);
     await worlds[side].seed();
   }
   const { seed, steps, tables, queries } = await import(`./domains/${domain}.mjs`);

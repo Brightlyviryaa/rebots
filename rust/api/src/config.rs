@@ -39,8 +39,25 @@ pub struct Site {
     pub billing: bool,
     /// Whether the server reaches Apple's notification service itself.
     pub apns: bool,
+    /// Whether a provider of product analytics is chosen.
+    pub analytics: bool,
+    /// Addresses whose accounts administer this server.
+    pub admins: Vec<String>,
+    /// The commit this server was built from.
+    pub revision: Option<String>,
+    /// Whether to ask GitHub how far behind that commit is.
+    pub checks_releases: bool,
+    /// The service that updates this server.
+    pub updater: Option<Updater>,
     /// Whether another store than the database keeps members' secrets.
     pub secrets_elsewhere: bool,
+}
+
+/// Where the updater listens, and what it knows this server by.
+#[derive(Clone)]
+pub struct Updater {
+    pub url: String,
+    pub token: Secret,
 }
 
 const APNS: [&str; 3] = [
@@ -136,6 +153,25 @@ fn flag(env: Env, name: &str, fallback: bool) -> Result<bool, String> {
     }
 }
 
+/// A setting without the space around it, unless it is empty.
+fn optional(env: Env, name: &str) -> Option<String> {
+    let value = env(name)?;
+    Some(trim(&value).to_owned()).filter(|value| !value.is_empty())
+}
+
+fn updater(env: Env) -> Result<Option<Updater>, String> {
+    let Some(url) = optional(env, "RAKAZO_UPDATER_URL") else {
+        return Ok(None);
+    };
+    let known = Url::parse(&url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+    if !known {
+        return Err("RAKAZO_UPDATER_URL must be an http:// or https:// URL.".into());
+    }
+    let url = url.trim_end_matches('/').to_owned();
+    let token = optional(env, "RAKAZO_UPDATER_TOKEN").map(Secret::new);
+    Ok(token.map(|token| Updater { url, token }))
+}
+
 fn is_given(env: Env, name: &str) -> bool {
     env(name).is_some_and(|value| !trim(&value).is_empty())
 }
@@ -214,6 +250,17 @@ impl Settings {
             web_origin: web,
             sends_email: sends_email(env)?,
             billing: billing(env),
+            analytics: !matches!(
+                env("ANALYTICS_PROVIDER").as_deref(),
+                None | Some("" | "none")
+            ),
+            admins: listed(env("RAKAZO_ADMIN_EMAILS"))
+                .iter()
+                .map(|email| email.to_lowercase())
+                .collect(),
+            revision: optional(env, "GIT_SHA").or_else(|| optional(env, "RAKAZO_GIT_SHA")),
+            checks_releases: flag(env, "RELEASE_CHECK_ENABLED", true)?,
+            updater: updater(env)?,
             secrets_elsewhere: !matches!(
                 trim(&env("SECRET_STORE").unwrap_or_default()),
                 "" | "encrypted"
@@ -275,6 +322,7 @@ mod tests {
             ("TRUSTED_PROXIES", "10.0.0.0/8, 10.0.0.0/40"),
             ("USER_DEVICES_ENABLED", "maybe"),
             ("EMAIL_PROVIDER", "pigeon"),
+            ("RAKAZO_UPDATER_URL", "updater:3400"),
             ("RAKAZO_MIN_CLIENT_BUILD", "web"),
         ] {
             assert!(load(name, value).is_err(), "{name}={value}");

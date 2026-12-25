@@ -4,6 +4,7 @@ import { PageCollectionBindingSchema } from "./artifacts/page-collections.js";
 import { PageLiveBindingSchema } from "./artifacts/page-live.js";
 import { PageStateSchema } from "./artifacts/page-reader-state.js";
 import { WidgetLayoutSchema } from "./artifacts/pages.js";
+import { ServerUpdateRunSchema } from "./clients/server-updates.js";
 import { DeviceActionId, DeviceActions } from "./devices/device-actions.js";
 import { ScopedBatchAction } from "./integrations/approvals.js";
 
@@ -18,6 +19,7 @@ export const rustShapes: Record<string, ZodType> = {
   "page/live": PageLiveBindingSchema,
   "page/state": PageStateSchema,
   "page/widget": WidgetLayoutSchema,
+  "updater/run": ServerUpdateRunSchema,
   ...Object.fromEntries(
     DeviceActionId.options.flatMap((action) => [
       [`device/${action}/input`, DeviceActions[action].input],

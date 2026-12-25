@@ -110,12 +110,26 @@ pub fn finite_number(text: &str) -> Option<f64> {
         _ => return parse_number(text).filter(|number| number.is_finite()),
     };
     let digits = text.get(2..).filter(|digits| !digits.is_empty())?;
-    // Exact up to 2^53; past that the last digits round one after another.
-    let read = |number: f64, digit: char| {
-        Some(number * f64::from(radix) + f64::from(digit.to_digit(radix)?))
-    };
-    let number = digits.chars().try_fold(0.0, read)?;
-    number.is_finite().then_some(number)
+    parse_digits(digits, radix).filter(|number| number.is_finite())
+}
+
+/// The number these digits write when the radix is a power of two, rounded once.
+pub fn parse_digits(digits: &str, radix: u32) -> Option<f64> {
+    let mut number = 0_u64;
+    let mut power = 0;
+    for digit in digits.chars() {
+        let digit = u64::from(digit.to_digit(radix)?);
+        if number < 1 << 58 {
+            number = number * u64::from(radix) + digit;
+        } else {
+            // More than a float holds. What is left out only decides which way it rounds.
+            number |= u64::from(digit != 0);
+            power += radix.ilog2();
+        }
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let number = number as f64;
+    Some(number * f64::from(power).exp2())
 }
 
 /// `Number.isSafeInteger`, giving the integer.

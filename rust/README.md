@@ -137,9 +137,13 @@ caller's address arrives in `CLIENT_IP_HEADER`.
 Files are kept in `DATA_DIR`, so both have to see the same folder there. A deployment that keeps
 them in object storage passes everything about files on.
 
-`api/generated` holds the model catalog, what each provider of models and computers needs, and
-connector names; `packages/adapters/src/rust-adapter-fixtures.test.ts` writes the first two, so run it
-with `vitest -u` after changing those lists.
+`api/generated` holds the model catalog, what each provider of models and computers needs, the
+built-in skills and connector names; `packages/adapters/src/rust-adapter-fixtures.test.ts` writes all
+but the last, so run it with `vitest -u` after changing those lists.
+
+`core/src/yaml` is a port of the JavaScript package that reads `SKILL.md`, because people see its
+errors and older skills depend on how it reads what is not quite YAML. `core/parity/yaml.mjs` and
+`core/parity/skills.mjs` compare the two.
 
 A new part of the contract is a module in `api/src/routes` that names its procedures, and a file in
 `api/parity/domains` that calls them:
@@ -218,6 +222,9 @@ All deliberate:
   by the API itself.
 - A name, a sign-up reason or a mail preview that is cut in the middle of an emoji ends before it. TypeScript
   leaves half of the emoji there.
+- A `SKILL.md` that asks for YAML 1.1, or for values such as `!!binary` that JSON does not have, is
+  refused, and so is one with over 100 levels. Half an emoji written as an escape is read as `\ufffd`.
+- A skill's name with a NUL is stored without it. TypeScript fails.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

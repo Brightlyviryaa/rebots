@@ -32,6 +32,7 @@ mod search;
 pub mod sections;
 mod server;
 mod site;
+mod skills;
 mod spaces;
 mod spending_limit;
 mod threads;
@@ -88,6 +89,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(sections::PROCEDURES)
         .chain(server::PROCEDURES)
         .chain(site::PROCEDURES)
+        .chain(skills::PROCEDURES)
         .chain(spaces::PROCEDURES)
         .chain(spending_limit::PROCEDURES)
         .chain(usage::PROCEDURES)

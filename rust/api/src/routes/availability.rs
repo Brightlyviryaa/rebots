@@ -1,4 +1,4 @@
-//! In which Spaces a member's skills, connectors and plugins are available. Mirrors
+//! Changes in which Spaces a member's skills, connectors and plugins are available. Mirrors
 //! `apps/api/src/routes/availability.ts`, `spaces/name-claims.ts` and the changing half of
 //! `integrations/organization-server-spaces.ts`.
 
@@ -12,7 +12,8 @@ use rakazo_db::value::{Param, Timestamp};
 
 use super::ok;
 use crate::auth::session::Actor;
-use crate::organizations::{self, GUEST, lock};
+use crate::availability::{Availability, Kind, require_free_name};
+use crate::organizations::{self, lock};
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 
@@ -22,47 +23,7 @@ pub const PROCEDURES: [(&str, Handler); 3] = procedures![
     "availability/chooseForSpace" => choose_for_space,
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Install,
-    Server,
-    Skill,
-}
-
 impl Kind {
-    fn parse(name: &str) -> Self {
-        match name {
-            "mcpServer" => Self::Server,
-            "skill" => Self::Skill,
-            _ => Self::Install,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Install => "install",
-            Self::Server => "mcpServer",
-            Self::Skill => "skill",
-        }
-    }
-
-    fn table(self) -> &'static str {
-        match self {
-            Self::Install => r#""capability_installs""#,
-            Self::Server => r#""mcp_servers""#,
-            Self::Skill => r#""agent_skills""#,
-        }
-    }
-
-    /// The further Spaces of an item: the table, and its column for the item.
-    fn placed(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Install => (r#""capability_install_spaces""#, r#""installId""#),
-            Self::Server => (r#""mcp_server_spaces""#, r#""serverId""#),
-            Self::Skill => (r#""agent_skill_spaces""#, r#""skillId""#),
-        }
-    }
-
     /// The columns of an item, with nothing for one this kind does not have.
     fn columns(self) -> String {
         let (placed, id) = self.placed();
@@ -82,31 +43,6 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-struct Availability {
-    all_spaces: bool,
-    /// Starting with the Space the item was added in.
-    spaces: Vec<String>,
-}
-
-impl Availability {
-    fn overlaps(&self, other: &Self) -> bool {
-        self.all_spaces
-            || other.all_spaces
-            || self.spaces.iter().any(|space| other.spaces.contains(space))
-    }
-
-    fn shown(self) -> Value {
-        let shown: Object = [
-            ("allSpaces", Value::from(self.all_spaces)),
-            ("spaceIds", self.spaces.into()),
-        ]
-        .into_iter()
-        .collect();
-        shown.into()
-    }
-}
-
 /// A member's own item.
 struct Item {
     kind: Kind,
@@ -121,15 +57,6 @@ struct Item {
     availability: Availability,
 }
 
-fn availability(home: Option<&str>, all_spaces: bool, further: Vec<String>) -> Availability {
-    let further = further.into_iter();
-    let further = further.filter(|space| Some(space.as_str()) != home);
-    Availability {
-        all_spaces,
-        spaces: home.map(str::to_owned).into_iter().chain(further).collect(),
-    }
-}
-
 /// Nothing for an organization's item, which is never placed in Spaces.
 fn item(kind: Kind, row: &Row) -> Result<Option<Item>, Error> {
     let home: Option<String> = row.try_get(2)?;
@@ -141,7 +68,7 @@ fn item(kind: Kind, row: &Row) -> Result<Option<Item>, Error> {
         kind,
         id: row.try_get(0)?,
         name: row.try_get(1)?,
-        availability: availability(Some(&home), row.try_get(4)?, row.try_get(8)?),
+        availability: Availability::new(Some(&home), row.try_get(4)?, row.try_get(8)?),
         home,
         secret: row.try_get(5)?,
         claimed: row.try_get(6)?,
@@ -177,65 +104,6 @@ async fn own_spaces(db: &impl Queries, actor: &Actor) -> Result<Vec<String>, Err
     let rows = db.rows(sql, &[&actor.user_id]).await?;
     let spaces = rows.iter().map(|row| Ok(row.try_get(0)?));
     spaces.collect()
-}
-
-/// A skill's name or a server's short name must stay unique wherever its owner can see it. The
-/// owner's rows in their other Spaces are only reachable across tenants.
-async fn require_free_name(
-    tx: &Transaction,
-    actor: &Actor,
-    item: &Item,
-    wanted: &Availability,
-) -> Result<(), Error> {
-    // Held until the change commits, so two Spaces cannot both claim a name at once.
-    lock(tx, &format!("names:{}:{}", item.kind.name(), actor.user_id)).await?;
-    let elevated = tx.elevate("owner's names across their spaces").await?;
-    let (rows, message) = if item.kind == Kind::Skill {
-        let sql = r#"SELECT item."spaceId", item."allSpaces", false,
-                ARRAY(SELECT placed."spaceId" FROM "agent_skill_spaces" AS placed WHERE placed."skillId" = item."id" ORDER BY placed."spaceId")
-            FROM "agent_skills" AS item
-            WHERE item."userId" = $1 AND lower(item."name") = lower($2) AND item."id" <> $3"#;
-        let params: [&dyn Param; 3] = [&actor.user_id, &item.claimed, &item.id];
-        (
-            elevated.rows(sql, &params).await?,
-            "A skill with that name already exists in one of these spaces.",
-        )
-    } else {
-        // An organization's servers reach every Space its members work in.
-        let sql = r#"SELECT item."spaceId", item."allSpaces", item."organizationId" IS NOT NULL,
-                ARRAY(SELECT placed."spaceId" FROM "mcp_server_spaces" AS placed WHERE placed."serverId" = item."id" ORDER BY placed."spaceId")
-            FROM "mcp_servers" AS item
-            WHERE item."slug" = $2 AND item."id" <> $3 AND (item."userId" = $1
-                OR EXISTS (SELECT 1 FROM "member" WHERE "organizationId" = item."organizationId"
-                    AND "userId" = $1 AND "role" <> $4)
-                AND ($5 OR EXISTS (SELECT 1 FROM "spaces" WHERE "organizationId" = item."organizationId"
-                    AND "id" = ANY($6))))"#;
-        (
-            elevated
-                .rows(
-                    sql,
-                    &[
-                        &actor.user_id,
-                        &item.claimed,
-                        &item.id,
-                        &GUEST,
-                        &wanted.all_spaces,
-                        &wanted.spaces,
-                    ],
-                )
-                .await?,
-            "An MCP server with that name already exists in one of these spaces.",
-        )
-    };
-    elevated.restore().await?;
-    for row in &rows {
-        let home: Option<String> = row.try_get(0)?;
-        let taken = availability(home.as_deref(), row.try_get(1)?, row.try_get(3)?);
-        if row.try_get(2)? || taken.overlaps(wanted) {
-            return Err(ClientError::new(Refusal::Conflict, message).into());
-        }
-    }
-    Ok(())
 }
 
 /// Writes where one item is available. Its secret is the account's once more than one Space reads
@@ -300,13 +168,15 @@ async fn place(
     } else {
         spaces.first().unwrap_or(&item.home).clone()
     };
-    let wanted = availability(Some(&home), wanted.all_spaces, spaces);
+    let wanted = Availability::new(Some(&home), wanted.all_spaces, spaces);
     let owned = |condition: &str| format!(r#"{condition} AND item."userId" = $2"#);
     let params: [&dyn Param; 2] = [&item.id, &actor.user_id];
     // What goes wherever the item does, after the item itself.
     let mut following = Vec::new();
     match item.kind {
-        Kind::Skill => require_free_name(tx, actor, item, &wanted).await?,
+        Kind::Skill => {
+            require_free_name(tx, actor, item.kind, &item.claimed, &item.id, &wanted).await?
+        }
         Kind::Server => {
             // Adding an account holds this lock, so the list below has every account.
             lock(tx, &format!("names:mcpServer:{}", actor.user_id)).await?;
@@ -328,10 +198,10 @@ async fn place(
         }
     }
     if item.kind == Kind::Server {
-        require_free_name(tx, actor, item, &wanted).await?;
+        require_free_name(tx, actor, item.kind, &item.claimed, &item.id, &wanted).await?;
     }
     for part in &following {
-        require_free_name(tx, actor, part, &wanted).await?;
+        require_free_name(tx, actor, part.kind, &part.claimed, &part.id, &wanted).await?;
     }
     apply(tx, actor, item, &wanted).await?;
     for part in &following {
@@ -443,12 +313,8 @@ async fn set(call: Call, input: Value) -> Result<Value, Error> {
         Kind::Server => r#"AND item."installId" IS NULL"#,
         Kind::Install => "",
     };
-    let (placed, column) = kind.placed();
-    let visible = format!(
-        r#"item."id" = $1 AND item."userId" = $2 AND (item."spaceId" = $3 OR item."allSpaces"
-            OR EXISTS (SELECT 1 FROM {placed} AS placed WHERE placed.{column} = item."id" AND placed."spaceId" = $3))
-            {placeable}"#
-    );
+    let here = kind.is_in("item", "$2", "$3");
+    let visible = format!(r#"item."id" = $1 AND {here} {placeable}"#);
     let params: [&dyn Param; 3] = [&id, &actor.user_id, &actor.space_id];
     let found = items_where(&tx, kind, &visible, &params).await?;
     let item = found.into_iter().next().ok_or_else(not_found)?;

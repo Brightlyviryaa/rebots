@@ -30,6 +30,8 @@ pub mod search;
 pub mod secrets;
 pub mod serve;
 pub mod sites;
+pub mod skills;
 pub mod upstream;
 pub mod visible_text;
+pub mod yaml;
 pub mod zones;

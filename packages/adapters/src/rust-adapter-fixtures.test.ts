@@ -18,6 +18,7 @@ import {
   hiddenCatalogModel,
   listPiCatalog,
 } from "./runtime/pi/models/pi-models.js";
+import { BUILTIN_AGENT_SKILLS } from "./tools/builtin-skills.prompt.js";
 
 const FOLDER = "../../../rust/api/generated";
 // What the environment adds to the catalog, which the Rust backend works out itself.
@@ -127,6 +128,12 @@ async function mediaOf(id: string, { media }: ModelProviderDefinition) {
     mainModels: ids.map((entry) => entry.id).filter((model) => media.supportsMainModel?.(model)),
   };
 }
+
+it("gives the Rust backend the built-in skills", async () => {
+  await expect(`${JSON.stringify(BUILTIN_AGENT_SKILLS, null, 2)}\n`).toMatchFileSnapshot(
+    `${FOLDER}/skills.json`,
+  );
+});
 
 it("gives the Rust backend what it needs to know about each provider", async () => {
   const catalogued = [...new Set(listPiCatalog().map((entry) => entry.provider))];

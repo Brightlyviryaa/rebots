@@ -117,6 +117,38 @@ pub async fn owned_by(db: &impl Queries, user_id: &str) -> Result<Option<String>
     Ok(None)
 }
 
+/// What members of a Space use besides their own things.
+pub struct Sharing {
+    /// The organization whose things the member can use here. Guests use none.
+    pub organization: Option<String>,
+    /// Whether the plugins that members add themselves can be used. This binds guests as well.
+    pub personal_plugins: bool,
+}
+
+pub async fn sharing(db: &impl Queries, actor: &Actor) -> Result<Sharing, Error> {
+    let sql = format!(
+        r#"SELECT space."organizationId", organization."allowPersonalPlugins",
+            EXISTS (SELECT 1 FROM "member" WHERE "organizationId" = space."organizationId"
+                AND "userId" = $2 AND "role" <> $3)
+        FROM "spaces" AS space
+        JOIN "organization" AS organization ON organization."id" = space."organizationId"
+        WHERE space."id" = $1 AND {}"#,
+        live(r#"space."organizationId""#)
+    );
+    let params: [&dyn Param; 3] = [&actor.space_id, &actor.user_id, &GUEST];
+    let Some(row) = db.first(&sql, &params).await? else {
+        return Ok(Sharing {
+            organization: None,
+            personal_plugins: false,
+        });
+    };
+    let organization: String = row.try_get(0)?;
+    Ok(Sharing {
+        organization: row.try_get::<_, bool>(2)?.then_some(organization),
+        personal_plugins: row.try_get(1)?,
+    })
+}
+
 /// The organization of this Space when the member is its owner or an admin, who manage what it
 /// shares. One whose default Space is being deleted shares nothing any more.
 pub async fn managed(db: &impl Queries, actor: &Actor) -> Result<Option<String>, Error> {
@@ -138,7 +170,14 @@ pub async fn managed(db: &impl Queries, actor: &Actor) -> Result<Option<String>,
     })
 }
 
-/// The same, held until the transaction ends.
+/// The same, for who wants to share something.
+pub async fn require_managed(db: &impl Queries, actor: &Actor) -> Result<String, Error> {
+    let message = "Only organization admins can share items.";
+    let managed = managed(db, actor).await?;
+    managed.ok_or_else(|| ClientError::new(Kind::Forbidden, message).into())
+}
+
+/// The same as `managed`, held until the transaction ends.
 pub async fn lock_managed(tx: &Transaction, actor: &Actor) -> Result<Option<String>, Error> {
     let sql = r#"SELECT "organizationId" FROM "spaces" WHERE "id" = $1"#;
     let Some(row) = tx.first(sql, &[&actor.space_id]).await? else {

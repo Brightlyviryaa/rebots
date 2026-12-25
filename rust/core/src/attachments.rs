@@ -93,6 +93,11 @@ pub fn stored_name(name: &str, kind: &str) -> String {
     format!("{}{extension}", prefix(stem, NAME_MAX - extension.len()))
 }
 
+/// Whether a model can be shown the file.
+pub fn is_image(kind: &str) -> bool {
+    IMAGES.contains(&kind)
+}
+
 pub fn is_screenshot(kind: &str) -> bool {
     kind.ends_with(SCREENSHOT)
 }

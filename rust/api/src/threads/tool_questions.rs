@@ -7,15 +7,15 @@ use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::dates::{instant, is_day};
 use rakazo_core::js::{is_space, json_text, length};
 use rakazo_core::sealed_box;
-use rakazo_db::content::models::MESSAGE;
-use rakazo_db::content::{Content, RowRef, Write};
+use rakazo_db::content::RowRef;
 use rakazo_db::query::{Queries, Scoped, Transaction};
 use rakazo_db::value::{Param, Timestamp};
 use url::Url;
 
 use super::blocks::{self, Blocks, checked, kind, present};
 use super::messages::Reader;
-use super::{Event, append, locking};
+use super::write::rewrite;
+use super::{Event, append, hold, locking};
 use crate::rpc::error::Error;
 
 const KIND: &str = "tool_question";
@@ -196,8 +196,7 @@ pub async fn answer(
     values: Option<&Value>,
 ) -> Result<Option<i32>, Error> {
     let tx = db.begin(locking()).await?;
-    let sql = r#"SELECT "id" FROM "threads" WHERE "id" = $1 FOR UPDATE"#;
-    tx.execute(sql, &[&reader.thread]).await?;
+    hold(&tx, reader.thread).await?;
     let asked = open(&tx, reader, message).await?;
     let mut block = asked.block;
     let status = match values {
@@ -223,15 +222,7 @@ pub async fn answer(
         false => entry,
     });
     let stored: Vec<Value> = stored.collect();
-    let content = [("blocks", Content::Json(Value::from(stored.clone()).into()))];
-    let vault = reader.services.db.vault();
-    let at = place(reader, message);
-    let sealed = vault.seal(&MESSAGE, &at, Write::Update, &content).await?;
-    let [(_, plain)] = content;
-    let written = sealed.values.into_iter().next().unwrap_or(plain);
-    let sql = r#"UPDATE "messages" SET "blocks" = $2, "searchTokens" = COALESCE($3, "searchTokens") WHERE "id" = $1"#;
-    tx.execute(sql, &[&message, &written, &sealed.search_tokens])
-        .await?;
+    rewrite(&tx, reader, message, stored.clone()).await?;
     // The event log keeps no copy of the sealed answer, so taking it off the row removes it.
     let shown = stored.into_iter().filter(|block| kind(block).is_some());
     let shown = shown.map(|mut entry| {

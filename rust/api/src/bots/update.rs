@@ -259,12 +259,7 @@ pub async fn update(call: &Call, input: &Value) -> Result<(), Error> {
         || is_given(input, "expectedSettings");
     if !shared {
         let Some(muted) = mutes else { return Ok(()) };
-        let reader = Reader {
-            services: &call.services,
-            thread,
-            viewer: &call.actor.user_id,
-            space: &call.actor.space_id,
-        };
+        let reader = Reader::of(call, thread);
         return reads::mute_bot(&call.db, &reader, &bot.id, muted).await;
     }
     let tells =

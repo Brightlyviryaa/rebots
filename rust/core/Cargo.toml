@@ -43,6 +43,7 @@ tokio.workspace = true
 tokio-rustls.workspace = true
 tokio-util.workspace = true
 tower-service.workspace = true
+unicode-normalization.workspace = true
 url.workspace = true
 uuid.workspace = true
 webpki-roots.workspace = true

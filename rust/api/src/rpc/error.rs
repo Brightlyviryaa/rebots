@@ -58,6 +58,9 @@ pub enum Error {
     Output(Vec<Issue>),
     /// Anything else. Only the log says what it was.
     Other(Box<Failure>),
+    /// What was read shows that the request is still the TypeScript API's to answer. Only a handler
+    /// that changed nothing may say so: the request is passed on as it came.
+    Elsewhere,
 }
 
 impl From<ClientError> for Error {
@@ -132,6 +135,7 @@ impl Error {
             Self::Refused(refused) => Failure::new(refused.message).with_code(refused.code),
             Self::Missing => Failure::named("IsolationError", "Resource not found"),
             Self::Output(_) => Failure::new("Output validation failed"),
+            Self::Elsewhere => Failure::new("Not answered here"),
         }
     }
 
@@ -177,12 +181,8 @@ impl Error {
             Self::Database(error) if is_outage(services, &error) => {
                 Refused::new("SERVICE_UNAVAILABLE", 503, "Service Unavailable")
             }
-            Self::Database(error) => {
-                log.error(&failed, &error.into(), &[]);
-                Refused::internal()
-            }
-            Self::Other(failure) => {
-                log.error(&failed, &failure, &[]);
+            error @ (Self::Database(_) | Self::Other(_) | Self::Elsewhere) => {
+                log.error(&failed, &error.into_failure(), &[]);
                 Refused::internal()
             }
             Self::Output(issues) => {

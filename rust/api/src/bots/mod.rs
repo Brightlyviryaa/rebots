@@ -8,6 +8,7 @@ pub mod instructions;
 pub mod intro;
 mod intro_prompt;
 pub mod order;
+pub mod teaching;
 pub mod tools;
 pub mod update;
 
@@ -243,6 +244,20 @@ pub async fn assert_changeable(
 ) -> Result<(), Error> {
     let bot = Control::of(db, actor, bot_id, "").await?;
     assert_can_change(db, actor, bot_id, &bot).await
+}
+
+/// Refuses a chat its bot left for another since the caller read it. Answers the group it is of.
+/// What the transaction wrote keeps the bot from leaving it now.
+pub async fn chat_group(tx: &Transaction, thread: &str) -> Result<Option<String>, Error> {
+    let sql = r#"SELECT thread."groupId", COALESCE(bot."conversationMode" = 'private', false)
+                OR COALESCE(own."conversationMode" <> 'private', false)
+        FROM "threads" AS thread LEFT JOIN "bots" AS bot ON bot."id" = thread."botId"
+        LEFT JOIN "bots" AS own ON own."id" = thread."memberBotId" WHERE thread."id" = $1"#;
+    let row = tx.first(sql, &[&thread]).await?.ok_or(Error::Missing)?;
+    match row.try_get(1)? {
+        true => Err(chat_moved()),
+        false => Ok(row.try_get(0)?),
+    }
 }
 
 /// The bot switched between one shared chat and private chats after its caller read it.

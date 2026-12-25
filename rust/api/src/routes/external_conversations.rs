@@ -31,12 +31,7 @@ async fn asks(call: Call, input: Value) -> Result<Value, Error> {
     let params: [&dyn Param; 3] = [&id, &actor.space_id, &actor.user_id];
     let row = call.db.first(sql, &params).await?.ok_or(Error::Missing)?;
     let (thread, title): (String, String) = (row.try_get(0)?, row.try_get(1)?);
-    let reader = Reader {
-        services: &call.services,
-        space: &actor.space_id,
-        thread: &thread,
-        viewer: &actor.user_id,
-    };
+    let reader = Reader::of(&call, &thread);
     // A background helper's card sits under the message that started it.
     let sql = format!(
         r#"SELECT {COLUMNS} FROM "messages" AS m JOIN "runs" AS run ON run."id" = m."runId"

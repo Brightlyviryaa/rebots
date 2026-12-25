@@ -1,9 +1,11 @@
 //! What runs for a member's bots unless a bot has a model of its own. Mirrors `modelSetup` in
 //! `apps/api/src/routes/shared.ts`.
 
-use super::catalog::canonical;
+use super::catalog::{canonical, usable};
 use super::deployment::Settings;
 use super::{Choice, Connections, Main};
+use rakazo_db::query::Queries;
+
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 
@@ -49,4 +51,28 @@ impl Setup {
         let site = &call.services.site;
         !site.scripted && self.main.is_none() && !site.models.configured && !self.shared
     }
+}
+
+/// Whether a bot runs a model of its own on one of the member's connections. Mirrors
+/// `botsRunOwnModels` beside `modelSetup`.
+pub async fn has_own(call: &Call, bot: &str) -> Result<bool, Error> {
+    let sql = r#"SELECT "modelProvider", "modelId", "modelCredentialId" FROM "bots"
+        WHERE "id" = $1 AND "spaceId" = $2"#;
+    let Some(row) = call.db.first(sql, &[&bot, &call.actor.space_id]).await? else {
+        return Ok(true);
+    };
+    let (provider, model): (Option<String>, Option<String>) = (row.try_get(0)?, row.try_get(1)?);
+    let provider = provider.filter(|provider| !provider.is_empty());
+    let (Some(provider), Some(model)) = (provider, usable(model.as_deref())) else {
+        return Ok(false);
+    };
+    let connections = Connections::new(call, &call.db);
+    let preferred: Option<String> = row.try_get(2)?;
+    if let Some(id) = preferred.filter(|id| !id.is_empty())
+        && connections.by_id(&id, Some(&provider)).await?.is_some()
+    {
+        return Ok(true);
+    }
+    let serving = connections.serving(&Choice::of(&provider, model)).await?;
+    Ok(serving.is_some())
 }

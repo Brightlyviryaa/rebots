@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use uuid::Uuid;
 
-use super::asks::waits_for_text;
+use super::asks::{Typed, answered};
 use super::blocks::{Blocks, is_true, present, products};
 use super::messages::{OfRun, Reader, visible};
 use super::pins::hold;
@@ -176,7 +176,8 @@ pub async fn assert_checkout(
         WHERE "threadId" = $1 AND "botId" = $2 AND "status" = 'waiting_input' AND "userId" = $3"#;
     let params: [&dyn Param; 3] = [&reader.thread, &bot, &reader.viewer];
     for row in db.rows(sql, &params).await? {
-        if waits_for_text(db, reader, row.try_get(0)?).await? {
+        let run = row.try_get(0)?;
+        if answered(db, reader, run, Typed::default()).await?.is_some() {
             return Err(conflict("Answer the pending question before checking out."));
         }
     }

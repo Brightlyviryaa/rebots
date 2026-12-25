@@ -9,6 +9,7 @@ use markdown::ParseOptions;
 use markdown::mdast::Node;
 
 use crate::markdown::decode_entities;
+use crate::messages::links::label;
 use crate::patterns::Pattern;
 
 /// Deeper than people write. The deepest text that can be laid out has to fit the stack.
@@ -21,6 +22,15 @@ const MOST_LINES: usize = 5_000;
 /// Source that nests too deeply or holds too many marks or lines to lay out in good time is given
 /// back as it was written.
 pub fn visible_text(source: &str) -> String {
+    laid_out(source, false)
+}
+
+/// The same, with addresses as short as the apps show them.
+pub fn shown_text(source: &str) -> String {
+    laid_out(source, true)
+}
+
+fn laid_out(source: &str, short: bool) -> String {
     let marks = source.bytes().filter(|byte| b"*_~[".contains(byte));
     let mut lines = source.split(['\n', '\r']);
     if marks.count() > MOST_MARKS
@@ -30,7 +40,10 @@ pub fn visible_text(source: &str) -> String {
         return source.to_owned();
     }
     let laid_out = std::panic::catch_unwind(|| {
-        let tree = markdown::to_mdast(source, &ParseOptions::gfm()).ok()?;
+        let mut tree = markdown::to_mdast(source, &ParseOptions::gfm()).ok()?;
+        if short {
+            shorten(&mut tree);
+        }
         let text = (depth(&tree) <= DEEPEST).then(|| Page::of(&tree).text(&tree));
         take_apart(tree);
         text
@@ -48,6 +61,20 @@ fn starts_too_deep(line: &str) -> bool {
         .filter(|pair| matches!(pair, [b'-' | b'+' | b'*' | b'.' | b')', b' ' | b'\t']));
     let quotes = start.iter().filter(|byte| **byte == b'>');
     quotes.count() + items.count() > DEEPEST
+}
+
+/// Gives addresses that stand for themselves the label the apps show.
+fn shorten(tree: &mut Node) {
+    let mut left = vec![tree];
+    while let Some(node) = left.pop() {
+        if let Node::Link(link) = node
+            && let [Node::Text(text)] = link.children.as_mut_slice()
+        {
+            text.value = label(&text.value, &link.url).into_owned();
+        } else if let Some(children) = node.children_mut() {
+            left.extend(children);
+        }
+    }
 }
 
 /// Without recursion, like `take_apart`: what is asked is whether recursion is safe.

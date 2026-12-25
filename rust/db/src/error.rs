@@ -86,6 +86,11 @@ impl Error {
         self.has_code("23505")
     }
 
+    /// Row security takes no such row from who writes it.
+    pub fn is_refused_row(&self) -> bool {
+        self.has_code("42501")
+    }
+
     /// A foreign key rejected the write.
     pub fn is_foreign_key_violation(&self) -> bool {
         self.has_code("23503")

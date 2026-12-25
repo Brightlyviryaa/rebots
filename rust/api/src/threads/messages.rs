@@ -13,8 +13,8 @@ use rakazo_db::value::{Param, Timestamp};
 
 use super::blocks::{self, Blocks, INPUT, PEER_REPLY, has, may_read, open, present, without_frame};
 use super::replies::{Parent, previews};
-use crate::rpc::Services;
 use crate::rpc::error::Error;
+use crate::rpc::{Call, Services};
 use crate::stored::Column;
 
 const QUOTES: Column = Column {
@@ -35,6 +35,17 @@ pub struct Reader<'a> {
     pub space: &'a str,
     pub thread: &'a str,
     pub viewer: &'a str,
+}
+
+impl<'a> Reader<'a> {
+    pub fn of(call: &'a Call, thread: &'a str) -> Self {
+        Self {
+            services: &call.services,
+            space: &call.actor.space_id,
+            thread,
+            viewer: &call.actor.user_id,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -202,6 +213,12 @@ pub async fn authors(
     known.collect()
 }
 
+/// The reader as the author of a message.
+pub async fn author(db: &impl Queries, reader: &Reader<'_>) -> Result<Value, Error> {
+    let mut known = authors(db, [reader.viewer].into_iter()).await?;
+    Ok(known.remove(reader.viewer).unwrap_or_default())
+}
+
 /// The messages as their reader sees them.
 pub async fn shown(
     db: &impl Queries,
@@ -284,7 +301,7 @@ pub async fn shown(
 
 /// The voice call a message was sent from, which its nonce names. Mirrors
 /// `packages/core/src/calls/call-nonce.ts`.
-fn call_of(nonce: &str) -> Option<String> {
+pub fn call_of(nonce: &str) -> Option<String> {
     let (call, _) = nonce.strip_prefix("call:")?.rsplit_once(':')?;
     (!call.is_empty()).then(|| call.to_owned())
 }

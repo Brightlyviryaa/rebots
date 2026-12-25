@@ -12,7 +12,7 @@ use rakazo_db::value::Param;
 
 use super::from_page::{self, Asked};
 use super::{Owner, Routine};
-use crate::bots::chat_moved;
+use crate::bots::chat_group;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 use crate::runs::{self, Queued};
@@ -261,15 +261,7 @@ async fn record(
     more.set("routinePromptSnapshot", true);
     let prompt = instructions.prompt.clone();
     let task = queued.task(call, tx, prompt, &more).await?;
-    // The bot may have switched chats since it was read. The new task keeps it from doing so now.
-    let sql = r#"SELECT thread."groupId", COALESCE(bot."conversationMode" = 'private', false)
-                OR COALESCE(own."conversationMode" <> 'private', false)
-        FROM "threads" AS thread LEFT JOIN "bots" AS bot ON bot."id" = thread."botId"
-        LEFT JOIN "bots" AS own ON own."id" = thread."memberBotId" WHERE thread."id" = $1"#;
-    let row = tx.first(sql, &[thread]).await?.ok_or(Error::Missing)?;
-    if row.try_get(1)? {
-        return Err(chat_moved());
-    }
+    let group = chat_group(tx, thread).await?;
     let sql =
         r#"SELECT "modelProvider", "modelId", "thinkingLevel" FROM "routines" WHERE "id" = $1"#;
     let model = tx.first(sql, &[&routine.id]).await?.ok_or(Error::Missing)?;
@@ -284,7 +276,7 @@ async fn record(
     more.set_given("clientNonce", nonce.cloned());
     Ok(Run {
         id: queued.run(call, tx, &task, &more).await?,
-        group: row.try_get(0)?,
+        group,
     })
 }
 

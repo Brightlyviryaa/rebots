@@ -35,52 +35,83 @@ fn takes_text(ask: &Value) -> bool {
     !asks_approval(ask) && !asks_secret(ask)
 }
 
-fn is_open(block: &Value) -> bool {
+/// Whether nobody answered the card yet.
+pub fn is_open(block: &Value) -> bool {
     kind(block) == Some("ask") && block.at("status").as_str() != Some("answered")
 }
 
-/// The first open card of a message that this release can read. A block beside it that it cannot
-/// read does not hide the card.
-fn pending(services: &Services, message: &Message) -> Option<Value> {
-    let mut open = message.blocks.all.iter().filter(|block| is_open(block));
-    open.find_map(|block| checked(services, std::slice::from_ref(block))?.pop())
+/// The first open card among blocks that this release can read, with its place. A block beside it
+/// that it cannot read does not hide the card.
+pub fn pending(services: &Services, blocks: &[Value]) -> Option<(usize, Value)> {
+    let mut open = blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, block)| is_open(block));
+    open.find_map(|(at, block)| {
+        let card = checked(services, std::slice::from_ref(block))?.pop()?;
+        Some((at, card))
+    })
 }
 
-/// Whether text typed now answers the question the run waits on: nothing of the conversation has
-/// passed it since.
-pub async fn waits_for_text(
+/// How a person came to write what may answer a card.
+#[derive(Clone, Copy, Default)]
+pub struct Typed<'a> {
+    /// Their message, where it is in the chat already.
+    pub before: Option<i32>,
+    /// The message it replies to. A reply to the card itself answers it whatever came since.
+    pub replies_to: Option<&'a str>,
+}
+
+/// The message with the card that a run waits on, where typed text can answer it.
+pub async fn question(
     db: &impl Queries,
     reader: &Reader<'_>,
     run: &str,
-) -> Result<bool, Error> {
+) -> Result<Option<String>, Error> {
     let sql = format!(
         r#"SELECT {COLUMNS} FROM "messages" AS m
         WHERE m."threadId" = $1 AND m."runId" = $2 AND m."role" = 'bot' ORDER BY m."seq" DESC LIMIT $3"#
     );
     let messages = Message::all(db, reader, &sql, &[&reader.thread, &run, &SCAN]).await?;
     let found = messages.into_iter().find_map(|message| {
-        let ask = pending(reader.services, &message)?;
+        let (_, ask) = pending(reader.services, &message.blocks.all)?;
         Some((message.id, ask))
     });
-    let Some((asked, _)) = found.filter(|(_, ask)| takes_text(ask)) else {
-        return Ok(false);
+    let found = found.filter(|(_, ask)| takes_text(ask));
+    Ok(found.map(|(message, _)| message))
+}
+
+/// The message with the question that what a person typed answers: nothing of the conversation has
+/// passed it since.
+pub async fn answered(
+    db: &impl Queries,
+    reader: &Reader<'_>,
+    run: &str,
+    typed: Typed<'_>,
+) -> Result<Option<String>, Error> {
+    let Some(asked) = question(db, reader, run).await? else {
+        return Ok(None);
     };
+    if typed.replies_to == Some(&asked) {
+        return Ok(Some(asked));
+    }
     let sql = format!(
         r#"SELECT {COLUMNS} FROM "messages" AS m
         WHERE m."threadId" = $1 AND m."seq" < $2 ORDER BY m."seq" DESC LIMIT 1"#
     );
-    let mut before = i32::MAX;
-    let mut notice = false;
+    let mut before = typed.before.unwrap_or(i32::MAX);
+    let is_reply = typed.replies_to.is_some();
+    let mut notice = is_reply;
     loop {
         let latest = Message::all(db, reader, &sql, &[&reader.thread, &before]).await?;
         let Some(latest) = latest.into_iter().next() else {
-            return Ok(false);
+            return Ok(None);
         };
         if latest.id == asked {
-            return Ok(true);
+            return Ok(Some(asked));
         }
         if !latest.blocks.intact {
-            return Ok(false);
+            return Ok(None);
         }
         before = latest.seq;
         // One word to another bot that this one waits is no reply.
@@ -90,9 +121,9 @@ pub async fn waits_for_text(
         }
         let passed = is_recording(db, reader, &latest, run).await?
             || latest.reaction().is_some()
-            || waits_on_another(db, reader, &latest).await?;
+            || !is_reply && waits_on_another(db, reader, &latest).await?;
         if !passed {
-            return Ok(false);
+            return Ok(None);
         }
     }
 }

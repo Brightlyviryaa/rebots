@@ -1190,6 +1190,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "tower-service",
+ "unicode-normalization",
  "url",
  "uuid",
  "webpki-roots",

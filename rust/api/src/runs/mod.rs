@@ -1,6 +1,9 @@
 //! Has runs start. Mirrors `packages/adapters/src/runs/wakeups/wake-run.ts` and the handing over in
 //! `run-wakeup.ts` beside it.
 
+pub mod ended;
+pub mod superseded;
+
 use rakazo_core::failure::Failure;
 use rakazo_core::logging::Level;
 use rakazo_db::columns::Columns;
@@ -12,6 +15,14 @@ use rakazo_db::value::{Param, Timestamp};
 
 use crate::rpc::Call;
 use crate::rpc::error::Error;
+
+/// The states of runs that hold up what comes after them. One that waits for an answer does not.
+pub const HOLDING: &str = "('queued', 'leased', 'running', 'waiting_takeover')";
+/// What starts runs that do work of their own instead of being part of the conversation.
+pub const APART: &str = "('routine', 'webhook', 'created', 'tickets', 'bot_message', 'helper')";
+/// Whether a run holds up its chat: one of a routine that works beside the chat does not.
+pub const HOLDS_CHAT: &str = r#"NOT (run."trigger" = 'routine' AND EXISTS (SELECT 1 FROM "routines" AS routine
+    WHERE routine."id" = run."routineId" AND NOT routine."inChat"))"#;
 
 /// Work for a bot in one of its chats.
 pub struct Queued<'a> {
@@ -110,10 +121,10 @@ impl Queued<'_> {
 
 /// Starts a committed run now: a worker takes it as soon as it is told. The row says when the run
 /// is due and workers also look for what they missed, so a run that cannot be announced does not
-/// fail what recorded it. A moment the run already waits for stays.
+/// fail what recorded it.
 pub async fn wake(call: &Call, run_id: &str) {
     let sql = r#"UPDATE "runs" SET "wakeAt" = $2, "updatedAt" = $2 WHERE "id" = $1 AND "status" = 'queued'
-        AND "checkpoint" IS DISTINCT FROM 'quota' AND "wakeAt" IS NULL"#;
+        AND "checkpoint" IS DISTINCT FROM 'quota'"#;
     let due = call.db.execute(sql, &[&run_id, &Timestamp::now()]).await;
     if let Err(error) = due {
         let (failure, log) = (Failure::from(error), &call.services.log);
@@ -132,7 +143,7 @@ pub async fn resume_quota(call: &Call, bot_id: &str) -> Result<(), Error> {
     let (space, user) = (&call.actor.space_id, &call.actor.user_id);
     let params: [&dyn Param; 4] = [&bot_id, space, user, &Timestamp::now()];
     for row in call.db.rows(sql, &params).await? {
-        wake(call, row.try_get(0)?).await;
+        call.services.signals.run_ready(row.try_get(0)?);
     }
     Ok(())
 }

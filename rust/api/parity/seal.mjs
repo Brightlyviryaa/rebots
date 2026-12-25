@@ -18,9 +18,13 @@ await db.runAsSystem("parity fixtures", async () => {
     }
     if (model === "open") {
       const [column, space] = rest;
+      const spaceId = { startsWith: space };
       const found = await prisma[id].findMany({
-        where: { spaceId: { startsWith: space } },
-        orderBy: { createdAt: "asc" },
+        where: id === "message" ? { thread: { spaceId } } : { spaceId },
+        orderBy: [
+          { createdAt: "asc" },
+          ...(id === "message" || id === "event" ? [{ seq: "asc" }] : []),
+        ],
         select: { [column]: true },
       });
       console.log(JSON.stringify(found.map((row) => row[column])));

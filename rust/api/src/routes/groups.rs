@@ -33,12 +33,7 @@ async fn list_archived(call: Call, _: Value) -> Result<Value, Error> {
 /// The group with the newest page of its chat.
 async fn get(call: Call, input: Value) -> Result<Value, Error> {
     let group = groups::get(&call, given(&input, "groupId")).await?;
-    let reader = Reader {
-        services: &call.services,
-        space: &call.actor.space_id,
-        thread: given(&group, "threadId"),
-        viewer: &call.actor.user_id,
-    };
+    let reader = Reader::of(&call, given(&group, "threadId"));
     let page = pages::load(&call.db, &reader, Asked::default(), pages::SIZE).await?;
     let Value::Object(mut group) = group else {
         return Err(Error::Missing);

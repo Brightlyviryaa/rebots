@@ -1,5 +1,6 @@
 //! JavaScript's regular expressions, over text counted in UTF-16 units as there.
 
+use std::ops::Range;
 use std::sync::OnceLock;
 
 use regress::{Match, Regex};
@@ -32,6 +33,38 @@ impl Pattern {
         let units: Vec<u16> = plain(text).encode_utf16().collect();
         let found = self.compiled()?.find_from_ucs2(&units, 0).next()?;
         Some(Found { units, found })
+    }
+
+    /// Where each match is.
+    pub fn ranges(&self, text: &str) -> Vec<Range<usize>> {
+        self.groups(text, 0)
+    }
+
+    /// What this group holds in each match where it is part of it.
+    pub fn every<'a>(&self, text: &'a str, group: usize) -> Vec<&'a str> {
+        let ranges = self.groups(text, group).into_iter();
+        ranges.filter_map(|range| text.get(range)).collect()
+    }
+
+    /// The text without what matches.
+    pub fn without(&self, text: &str) -> String {
+        let mut kept = String::with_capacity(text.len());
+        let mut end = 0;
+        for range in self.ranges(text) {
+            kept.push_str(text.get(end..range.start).unwrap_or_default());
+            end = range.end;
+        }
+        kept.push_str(text.get(end..).unwrap_or_default());
+        kept
+    }
+
+    fn groups(&self, text: &str, group: usize) -> Vec<Range<usize>> {
+        let Some(compiled) = self.compiled() else {
+            return Vec::new();
+        };
+        let text = plain(text);
+        let found = compiled.find_iter(&text);
+        found.filter_map(|found| found.group(group)).collect()
     }
 }
 

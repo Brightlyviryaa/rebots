@@ -376,12 +376,7 @@ pub async fn read(call: &Call, target: &Target) -> Result<Object, Error> {
     let tx = call.db.begin(options).await?;
     let sql = r#"SELECT "id" FROM "threads" WHERE "id" = $1 FOR SHARE"#;
     tx.execute(sql, &[&target.thread]).await?;
-    let reader = Reader {
-        services: &call.services,
-        space: &call.actor.space_id,
-        thread: &target.thread,
-        viewer: &call.actor.user_id,
-    };
+    let reader = Reader::of(call, &target.thread);
     let cursor = target.head(&tx).await?;
     let page = pages::load(&tx, &reader, Asked::default(), SIZE).await?;
     let mut snapshot = match &target.chat {

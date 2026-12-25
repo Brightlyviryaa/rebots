@@ -1,22 +1,28 @@
 //! What happens in a chat, in order. Mirrors `appendEventInTransaction` in
 //! `packages/db/src/threads/events.ts`.
 
+pub mod answer;
 pub mod asks;
 pub mod blocks;
 pub mod cart;
 pub mod diagnosis;
 pub mod export;
+pub mod follow_up;
+pub mod group;
 pub mod live;
 pub mod messages;
 pub mod pages;
+pub mod pictures;
 pub mod pins;
 pub mod point;
+pub mod react;
 pub mod reads;
 pub mod replies;
 pub mod retry;
 pub mod snapshot;
 pub mod target;
 pub mod tool_questions;
+pub mod write;
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::failure::Failure;
@@ -25,6 +31,7 @@ use rakazo_db::content::models::{EVENT, MESSAGE};
 use rakazo_db::content::{Content, RowRef, Write};
 use rakazo_db::query::{Options, Queries, THREAD_LOCK_TRANSACTION, Transaction};
 use rakazo_db::row_id;
+use rakazo_db::text::stored_json;
 use rakazo_db::value::{Param, Timestamp};
 
 use crate::rpc::Call;
@@ -61,22 +68,36 @@ pub async fn append(db: &Database, tx: &Transaction, event: Event<'_>) -> Result
         owner: thread_id,
         space_id: Some(space_id),
     };
-    let given = [("payload", Content::Json(Value::from(payload).into()))];
+    // Sealing hides from the database what it does not take, so that goes first.
+    let payload = serde_json::Value::from(Value::from(payload));
+    let given = [("payload", Content::Json(stored_json(&payload).into_owned()))];
     let sealed = db.vault().seal(&EVENT, &at, Write::Create, &given).await?;
     let [(_, plain)] = given;
     let payload = sealed.values.into_iter().next().unwrap_or(plain);
+    // A run that was cancelled meanwhile adds nothing more, except that it was.
     let sql = r#"INSERT INTO "events" ("id", "spaceId", "threadId", "botId", "seq", "type", "payload", "createdAt", "runId")
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"#;
+        SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9 WHERE $9::text IS NULL OR EXISTS (SELECT 1 FROM "runs"
+            WHERE "id" = $9 AND ("status" = 'cancelled') = ($6 = 'run.cancelled'))"#;
     let now = Timestamp::now();
     let params: [&dyn Param; 9] = [
         &id, &space_id, &thread_id, &bot_id, &seq, &kind, &payload, &now, &run_id,
     ];
-    tx.execute(sql, &params).await?;
+    if tx.execute(sql, &params).await? == 0 {
+        let message = "Run cannot write thread history";
+        return Err(Failure::named("RunHistoryWriteError", message).into());
+    }
     Ok(seq)
 }
 
 fn missing() -> Failure {
     Failure::new("Thread not found")
+}
+
+/// Keeps everyone else from changing the chat until the transaction ends.
+pub async fn hold(tx: &Transaction, thread: &str) -> Result<(), Error> {
+    let sql = r#"SELECT "id" FROM "threads" WHERE "id" = $1 FOR UPDATE"#;
+    tx.execute(sql, &[&thread]).await?;
+    Ok(())
 }
 
 /// Adds an event of the member's Space on its own, and tells the chat's readers.

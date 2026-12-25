@@ -1,4 +1,4 @@
-//! Chats. Sending, running and the live chat itself are still the TypeScript API's.
+//! Chats. Sending, stopping and the live chat itself are still the TypeScript API's.
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::js::json_text;
@@ -17,9 +17,12 @@ use crate::threads::blocks::{Blocks, kind, may_read, present};
 use crate::threads::messages::Reader;
 use crate::threads::pages::{self, Asked};
 use crate::threads::target::{Chat, Target};
-use crate::threads::{cart, diagnosis, export, pins, reads, snapshot, tool_questions};
+use crate::threads::{
+    cart, diagnosis, export, follow_up, pictures, pins, react, reads, retry, snapshot,
+    tool_questions,
+};
 
-pub const PROCEDURES: [(&str, Handler); 18] = procedures![
+pub const PROCEDURES: [(&str, Handler); 22] = procedures![
     "threads/addCartItem" => add_cart_item,
     "threads/answerToolQuestion" => answer_tool_question,
     "threads/cart" => cart,
@@ -27,6 +30,7 @@ pub const PROCEDURES: [(&str, Handler); 18] = procedures![
     "threads/codeModeActivity" => code_mode_activity,
     "threads/diagnose" => diagnose,
     "threads/exportMarkdown" => export_markdown,
+    "threads/followUp" => follow_up,
     "threads/get" => get,
     "threads/head" => head,
     "threads/markRead" => mark_read,
@@ -34,8 +38,11 @@ pub const PROCEDURES: [(&str, Handler); 18] = procedures![
     "threads/messages" => messages,
     "threads/mute" => mute,
     "threads/pins" => list_pins,
+    "threads/react" => react,
+    "threads/retry" => retry,
     "threads/setPin" => set_pin,
     "threads/sideChats" => side_chats,
+    "threads/skipImage" => skip_image,
     "threads/snooze" => snooze,
     "threads/startSideChat" => start_side_chat,
 ];
@@ -47,15 +54,6 @@ const SCRIPTS: StoredShape<'static> = StoredShape {
 };
 /// How long the scripts a run wrote are shown.
 const SCRIPTS_KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
-
-fn reader<'a>(call: &'a Call, thread: &'a str) -> Reader<'a> {
-    Reader {
-        services: &call.services,
-        space: &call.actor.space_id,
-        thread,
-        viewer: &call.actor.user_id,
-    }
-}
 
 fn is_on(value: &Value) -> bool {
     matches!(value, Value::Bool(true))
@@ -80,7 +78,7 @@ async fn get(call: Call, input: Value) -> Result<Value, Error> {
 
 async fn messages(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get_any(&call, &input).await?;
-    let reader = reader(&call, &target.thread);
+    let reader = Reader::of(&call, &target.thread);
     let peer_runs = is_on(input.at("includePeerRuns"));
     let around = pages::around(&call.db, &reader, input.at("around"), peer_runs).await?;
     if let Some(page) = around {
@@ -102,14 +100,14 @@ async fn messages(call: Call, input: Value) -> Result<Value, Error> {
 
 async fn export_markdown(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get_any(&call, &input).await?;
-    export::export(&call.db, &reader(&call, &target.thread), &target).await
+    export::export(&call.db, &Reader::of(&call, &target.thread), &target).await
 }
 
 async fn diagnose(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get_any(&call, &input).await?;
     target.assert_shown(&input)?;
     let message = input.at("messageId").as_str();
-    let report = diagnosis::report(&call.db, &reader(&call, &target.thread), message).await?;
+    let report = diagnosis::report(&call.db, &Reader::of(&call, &target.thread), message).await?;
     let hex = |digit: u8| matches!(digit, b'0'..=b'9' | b'a'..=b'f');
     let revision = call.services.site.revision.as_deref();
     let revision =
@@ -123,12 +121,12 @@ async fn diagnose(call: Call, input: Value) -> Result<Value, Error> {
 
 async fn list_pins(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get_any(&call, &input).await?;
-    pins::list(&call.db, &reader(&call, &target.thread)).await
+    pins::list(&call.db, &Reader::of(&call, &target.thread)).await
 }
 
 async fn set_pin(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get(&call, &input).await?;
-    let reader = reader(&call, &target.thread);
+    let reader = Reader::of(&call, &target.thread);
     let wanted = is_on(input.at("pinned"));
     pins::set(&call.db, &reader, given(&input, "messageId"), wanted).await?;
     Ok(ok())
@@ -141,7 +139,7 @@ async fn cart(call: Call, input: Value) -> Result<Value, Error> {
         false => Target::get_any(&call, &input).await?,
     };
     target.assert_shown(&input)?;
-    let reader = reader(&call, &target.thread);
+    let reader = Reader::of(&call, &target.thread);
     if checkout.is_truthy() {
         cart::assert_checkout(&call.db, &reader, &target, checkout).await?;
     }
@@ -152,7 +150,7 @@ async fn add_cart_item(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get(&call, &input).await?;
     target.assert_shown(&input)?;
     let index = input.at("index").as_number().unwrap_or_default();
-    let reader = reader(&call, &target.thread);
+    let reader = Reader::of(&call, &target.thread);
     cart::add(&call.db, &reader, given(&input, "messageId"), index).await?;
     Ok(ok())
 }
@@ -161,7 +159,7 @@ async fn clear_cart(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get(&call, &input).await?;
     target.assert_shown(&input)?;
     let only = input.at("only").as_array().unwrap_or_default();
-    cart::clear(&call.db, &reader(&call, &target.thread), only).await?;
+    cart::clear(&call.db, &Reader::of(&call, &target.thread), only).await?;
     Ok(ok())
 }
 
@@ -289,7 +287,7 @@ async fn code_mode_activity(call: Call, input: Value) -> Result<Value, Error> {
 async fn mark_read(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get(&call, &input).await?;
     let displayed = input.at("displayedSeq").as_number();
-    let reader = reader(&call, &target.thread);
+    let reader = Reader::of(&call, &target.thread);
     let (divider, answer) = reads::read(&call.db, &reader, displayed).await?;
     if divider.is_some() {
         call.services
@@ -301,7 +299,7 @@ async fn mark_read(call: Call, input: Value) -> Result<Value, Error> {
 
 async fn mark_unread(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get(&call, &input).await?;
-    let reader = reader(&call, &target.thread);
+    let reader = Reader::of(&call, &target.thread);
     let message = input.at("messageId").as_str();
     match message.filter(|message| !message.is_empty()) {
         Some(message) => {
@@ -318,14 +316,14 @@ async fn mark_unread(call: Call, input: Value) -> Result<Value, Error> {
 
 async fn snooze(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get(&call, &input).await?;
-    let reader = reader(&call, &target.thread);
+    let reader = Reader::of(&call, &target.thread);
     reads::snooze(&call.db, &reader, input.at("until")).await?;
     Ok(ok())
 }
 
 async fn mute(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get(&call, &input).await?;
-    let reader = reader(&call, &target.thread);
+    let reader = Reader::of(&call, &target.thread);
     let muted = is_on(input.at("muted"));
     match &target.chat {
         Chat::Bot(bot) => reads::mute_bot(&call.db, &reader, &bot.id, muted).await?,
@@ -336,7 +334,7 @@ async fn mute(call: Call, input: Value) -> Result<Value, Error> {
 
 async fn answer_tool_question(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get(&call, &input).await?;
-    let reader = reader(&call, &target.thread);
+    let reader = Reader::of(&call, &target.thread);
     let accepted = input.at("action").as_str() == Some("accept");
     let values = accepted.then(|| input.at("values"));
     let seq = tool_questions::answer(&call.db, &reader, given(&input, "messageId"), values).await?;
@@ -345,4 +343,37 @@ async fn answer_tool_question(call: Call, input: Value) -> Result<Value, Error> 
         call.services.signals.thread_changed(&target.thread, seq);
     }
     Ok(ok())
+}
+
+async fn follow_up(call: Call, input: Value) -> Result<Value, Error> {
+    let target = Target::get(&call, &input).await?;
+    target.assert_shown(&input)?;
+    let nonce = input.at("clientNonce").as_str();
+    follow_up::send(&call, &target, given(&input, "text"), nonce).await?;
+    Ok(ok())
+}
+
+async fn react(call: Call, input: Value) -> Result<Value, Error> {
+    let target = Target::get(&call, &input).await?;
+    let given = react::Given {
+        message: given(&input, "messageId"),
+        emoji: given(&input, "reaction"),
+        nonce: given(&input, "clientNonce"),
+    };
+    let run = react::add(&call, &target, &given).await?;
+    let runs: Vec<Value> = run.into_iter().map(Value::from).collect();
+    Ok(present([("ok", true.into()), ("runIds", runs.into())]).into())
+}
+
+async fn skip_image(call: Call, input: Value) -> Result<Value, Error> {
+    let target = Target::get(&call, &input).await?;
+    let (message, artifact) = (given(&input, "messageId"), given(&input, "artifactId"));
+    pictures::skip(&call, &target, message, artifact).await?;
+    Ok(ok())
+}
+
+async fn retry(call: Call, input: Value) -> Result<Value, Error> {
+    let target = Target::get(&call, &input).await?;
+    let run = retry::again(&call, &target, given(&input, "runId")).await?;
+    Ok(present([("runId", run.into())]).into())
 }

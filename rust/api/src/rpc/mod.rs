@@ -119,7 +119,7 @@ const BILLED: [&str; 5] = [
 /// Parts of the contract the TypeScript API still answers wherever organizations pay.
 const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
 /// Events for a product analytics provider, which the TypeScript API still sends.
-const TRACKED: [&str; 8] = [
+const TRACKED: [&str; 9] = [
     "analytics/",
     "bots/create",
     "bots/duplicate",
@@ -128,6 +128,7 @@ const TRACKED: [&str; 8] = [
     "routines/create",
     "routines/remove",
     "routines/update",
+    "threads/followUp",
 ];
 /// Procedures that send email where a provider is configured, which the TypeScript API still does.
 const EMAILED: [&str; 3] = [
@@ -156,7 +157,7 @@ const OFFERS: [&str; 4] = [
 ];
 /// Parts of the contract about which model runs for whom, which the TypeScript API still knows
 /// where members pay for models.
-const SOLD: [&str; 7] = [
+const SOLD: [&str; 8] = [
     "autoReview/",
     "bots/create",
     "bots/update",
@@ -164,6 +165,7 @@ const SOLD: [&str; 7] = [
     "routines/create",
     "routines/update",
     "spacePolicy/save",
+    "threads/react",
 ];
 /// Of those, what is the same wherever members pay.
 const NOT_SOLD: [&str; 4] = [
@@ -175,7 +177,7 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 27] = [
+const SEALED: [&str; 28] = [
     "bootstrap",
     "bots/create",
     "bots/ensureWebhookSecret",
@@ -202,6 +204,7 @@ const SEALED: [&str; 27] = [
     "routines/create",
     "routines/update",
     "spacePolicy/save",
+    "threads/react",
     "usage/limits",
 ];
 
@@ -320,10 +323,18 @@ impl Rpc {
         Reply::refused(Refused::new("UNAUTHORIZED", 401, "Unauthorized"))
     }
 
-    pub async fn call(&self, path: &str, member: Member, caller: &Caller, sent: Sent<'_>) -> Reply {
+    /// Answers a request, unless it proves to be the TypeScript API's.
+    pub async fn call(
+        &self,
+        path: &str,
+        member: Member,
+        caller: &Caller,
+        sent: Sent<'_>,
+    ) -> Option<Reply> {
         match self.run(path, member, caller, sent).await {
-            Ok(value) => Reply::value(&value),
-            Err(error) => Reply::refused(error.answer(&self.services, path)),
+            Ok(value) => Some(Reply::value(&value)),
+            Err(Error::Elsewhere) => None,
+            Err(error) => Some(Reply::refused(error.answer(&self.services, path))),
         }
     }
 

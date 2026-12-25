@@ -214,6 +214,8 @@ All deliberate:
   that starts with a mark such as `*` and has no leading `|` for a line of text, drops `#` that opens
   a heading's own text, and ends a footnote sooner. It takes a message of over 5,000 lines, 10,000
   marks or 100 levels as it is written; TypeScript fails on some of those.
+- Half an emoji in a request is read as `\ufffd`.
+- One message to a group that is sent twice at once is added once. TypeScript can fail the second.
 - A page of a chat before a place no message can have is the newest one. TypeScript fails.
 - An upload whose client leaves is logged with status 499 and no error of its own, and one that
   takes over five minutes to arrive is refused.

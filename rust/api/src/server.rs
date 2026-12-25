@@ -213,7 +213,9 @@ impl App {
         if self.rpc.leaves(path, &sent) {
             return Err(Request::from_parts(head, full(body)).into());
         }
-        let reply = self.rpc.call(path, member, caller, sent).await;
+        let Some(reply) = self.rpc.call(path, member, caller, sent).await else {
+            return Err(Request::from_parts(head, full(body)).into());
+        };
         // A request that went through reached the database, so any outage is over.
         if reply.status < 500 {
             self.rpc.services.outage.succeeded();

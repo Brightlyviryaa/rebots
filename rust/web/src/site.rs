@@ -16,10 +16,10 @@ use tokio::fs::File;
 use tokio::io::AsyncReadExt;
 use tokio_util::io::ReaderStream;
 
-use crate::body::{Body, empty, full};
 use crate::config::Settings;
 use crate::headers::joined;
 use crate::theme::{CSS_PATH, normalize, resolve_inside};
+use rakazo_core::body::{Body, empty, full};
 
 const ASSETS_URL: &str = "/assets/";
 const READ_CHUNK: usize = 64 * 1024;

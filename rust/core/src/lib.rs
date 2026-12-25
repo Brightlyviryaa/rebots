@@ -1,0 +1,10 @@
+//! What every Rakazo service written in Rust shares.
+
+pub mod body;
+pub mod failure;
+pub mod js;
+pub mod locks;
+pub mod logging;
+pub mod secrets;
+pub mod serve;
+pub mod upstream;

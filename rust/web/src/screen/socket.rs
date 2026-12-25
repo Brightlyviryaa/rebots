@@ -11,10 +11,10 @@ use tokio::time::Instant;
 use super::http::log_refusal;
 use super::watch::watch;
 use super::{bindings, page, with};
-use crate::body::{Body, Guarded, empty};
-use crate::log::{Bindings, error_code};
 use crate::proxy::{Closed, relay};
 use crate::server::{Aborted, App, Peer};
+use rakazo_core::body::{Body, Guarded, empty};
+use rakazo_core::logging::{Bindings, error_code};
 
 /// Logs how a socket ended, on whichever path drops it.
 struct Outcome {

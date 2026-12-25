@@ -1,36 +1,29 @@
 //! Accepts connections and routes each request.
 
-use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use http::header::{CONNECTION, CONTENT_TYPE, HOST};
 use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, Version};
 use hyper::body::Incoming;
-use hyper::service::service_fn;
-use hyper_util::rt::{TokioIo, TokioTimer};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::archive::archive_assets;
-use crate::body::{Body, BoxError, empty, full};
 use crate::config::Settings;
 use crate::headers::{joined, overlay, wants_upgrade};
 use crate::host::host_allowed;
-use crate::log::error_code;
 use crate::policy::{PolicyKind, REPORTING_ENDPOINTS, SCREEN_RUNTIME_PATH, policy_for};
 use crate::screen::{self, Authority, Rewriter};
 use crate::site::{Site, path_of};
 use crate::theme::ThemeFiles;
-use crate::upstream::{self, Connector, HttpClient, KEEPALIVE};
 use crate::{proxy, stack_probe};
-
-/// Node's `headersTimeout`; it also ends a connection that sits idle.
-const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(60);
-/// The largest request head, and the most one connection reads ahead.
-const MAX_HEAD_BYTES: usize = 64 * 1024;
+use rakazo_core::body::{Body, BoxError, empty, full};
+use rakazo_core::logging::error_code;
+pub use rakazo_core::serve::{Aborted, Peer};
+use rakazo_core::upstream::{self, Connector, HttpClient};
 
 pub struct App {
     pub settings: Settings,
@@ -67,7 +60,12 @@ impl App {
                 .warn("web.asset_archive_failed", &[("error.code", code.into())]);
             None
         });
-        let connector = upstream::connector(env, &settings.log)?;
+        let (connector, ca_ignored) = upstream::connector(env)?;
+        if let Some(reason) = ca_ignored {
+            settings
+                .log
+                .warn("web.extra_ca_ignored", &[("reason", reason.into())]);
+        }
         let api = upstream::client(connector.clone());
         let theme = settings
             .theme_file
@@ -87,25 +85,6 @@ impl App {
         }))
     }
 }
-
-/// One client connection. Cancelling `kill` closes it, and with it everything its requests hold.
-pub struct Peer {
-    pub remote: IpAddr,
-    pub local: IpAddr,
-    pub kill: CancellationToken,
-}
-
-/// Closes the connection without an answer.
-#[derive(Debug)]
-pub struct Aborted;
-
-impl std::fmt::Display for Aborted {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("connection closed without an answer")
-    }
-}
-
-impl std::error::Error for Aborted {}
 
 /// The headers every response starts with; a proxied response's own replace them.
 fn base_headers(app: &App, url: &str) -> HeaderMap {
@@ -240,53 +219,12 @@ async fn handle(
     Ok(response)
 }
 
-async fn connection(app: Arc<App>, stream: TcpStream, stop: CancellationToken) {
-    let (Ok(remote), Ok(local)) = (stream.peer_addr(), stream.local_addr()) else {
-        return;
-    };
-    let _ = stream.set_nodelay(true);
-    let keepalive = socket2::TcpKeepalive::new().with_time(KEEPALIVE);
-    let _ = socket2::SockRef::from(&stream).set_tcp_keepalive(&keepalive);
-    let kill = stop.child_token();
-    let peer = Arc::new(Peer {
-        remote: remote.ip(),
-        local: local.ip(),
-        kill: kill.clone(),
-    });
-    let service = service_fn(move |request| {
-        let (app, peer) = (app.clone(), peer.clone());
-        async move { handle(&app, &peer, request).await }
-    });
-    let serving = hyper::server::conn::http1::Builder::new()
-        .timer(TokioTimer::new())
-        .header_read_timeout(HEADER_READ_TIMEOUT)
-        .max_buf_size(MAX_HEAD_BYTES)
-        .serve_connection(TokioIo::new(stream), service)
-        .with_upgrades();
-    tokio::select! {
-        // An error here is a client that went away or an answer that was refused on purpose.
-        _ = serving => {}
-        () = kill.cancelled() => {}
-    }
-}
-
 /// Serves until `stop`, then closes every connection.
 pub async fn serve(listener: TcpListener, app: Arc<App>, stop: CancellationToken) {
-    loop {
-        let accepted = tokio::select! {
-            accepted = listener.accept() => accepted,
-            () = stop.cancelled() => break,
-        };
-        match accepted {
-            Ok((stream, _)) => {
-                app.tasks
-                    .spawn(connection(app.clone(), stream, stop.clone()));
-            }
-            // Out of file descriptors, most likely; wait for some to close instead of spinning.
-            Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
-        }
-    }
-    drop(listener);
-    app.tasks.close();
-    app.tasks.wait().await;
+    let tasks = app.tasks.clone();
+    let answer = move |peer: Arc<Peer>, request| {
+        let app = app.clone();
+        async move { handle(&app, &peer, request).await }
+    };
+    rakazo_core::serve::serve(listener, &tasks, stop, answer).await;
 }

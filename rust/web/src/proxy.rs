@@ -13,10 +13,10 @@ use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
-use crate::body::{Body, Deadline, empty};
 use crate::headers::{forwarded_for, overlay, without_hop_by_hop};
 use crate::server::{Aborted, App, Peer};
 use crate::site::path_of;
+use rakazo_core::body::{Body, Deadline, empty};
 
 /// Node's `requestTimeout`: how long a client may take to send one whole request.
 const REQUEST_BODY_LIMIT: Duration = Duration::from_secs(300);

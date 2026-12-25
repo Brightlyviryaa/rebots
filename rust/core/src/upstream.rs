@@ -11,7 +11,6 @@ use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
 
 use crate::body::Body;
-use crate::log::Logger;
 
 pub type Connector = HttpsConnector<HttpConnector>;
 pub type HttpClient = Client<Connector, Body>;
@@ -24,24 +23,20 @@ const POOL_IDLE_PER_HOST: usize = 32;
 /// The largest response head an upstream may send.
 const MAX_HEAD_BYTES: usize = 64 * 1024;
 
-/// Mozilla's roots, plus the operator's own file when `NODE_EXTRA_CA_CERTS` names one.
+/// Mozilla's roots, plus the operator's own file when `NODE_EXTRA_CA_CERTS` names one. Also
+/// returns why that file could not be read, for the caller to log.
 pub fn connector(
     env: &dyn Fn(&str) -> Option<String>,
-    log: &Logger,
-) -> Result<Connector, rustls::Error> {
+) -> Result<(Connector, Option<String>), rustls::Error> {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let mut ignored = None;
     if let Some(file) = env("NODE_EXTRA_CA_CERTS").filter(|file| !file.is_empty()) {
         match CertificateDer::pem_file_iter(&file) {
             Ok(certificates) => {
                 roots.add_parsable_certificates(certificates.filter_map(Result::ok));
             }
-            Err(error) => {
-                log.warn(
-                    "web.extra_ca_ignored",
-                    &[("reason", error.to_string().into())],
-                );
-            }
+            Err(error) => ignored = Some(error.to_string()),
         }
     }
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
@@ -53,11 +48,12 @@ pub fn connector(
     tcp.enforce_http(false);
     tcp.set_nodelay(true);
     tcp.set_keepalive(Some(KEEPALIVE));
-    Ok(HttpsConnectorBuilder::new()
+    let connector = HttpsConnectorBuilder::new()
         .with_tls_config(tls)
         .https_or_http()
         .enable_http1()
-        .wrap_connector(tcp))
+        .wrap_connector(tcp);
+    Ok((connector, ignored))
 }
 
 pub fn client(connector: Connector) -> HttpClient {

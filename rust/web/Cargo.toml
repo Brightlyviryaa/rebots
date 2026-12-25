@@ -9,32 +9,29 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-bytes = "1.12.2"
-futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
-hex = "0.4.3"
+bytes.workspace = true
+futures-util.workspace = true
+hex.workspace = true
 hmac = "0.13.0"
-http = "1.6.0"
-http-body = "1.1.0"
-http-body-util = "0.1.5"
+http.workspace = true
+http-body.workspace = true
+http-body-util.workspace = true
 httpdate = "1.0.4"
-hyper = { version = "1.13.1", features = ["http1", "server", "client"] }
-hyper-rustls = { version = "0.27.11", default-features = false, features = ["http1", "aws-lc-rs", "tls12"] }
-hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "tokio"] }
-percent-encoding = "2.3.2"
-regex = "1.13.2"
-rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
-sha2 = "0.11.3"
-socket2 = "0.6.7"
+hyper.workspace = true
+hyper-util.workspace = true
+percent-encoding.workspace = true
+rakazo-core.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 subtle = "2.6.1"
-tokio = { version = "1.55.0", features = ["net", "rt-multi-thread", "macros", "time", "fs", "signal", "io-util", "sync"] }
+tokio.workspace = true
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
-tokio-util = { version = "0.7.20", features = ["io", "rt"] }
+tokio-util.workspace = true
 tower-service = "0.3"
-url = "2.5.9"
-uuid = { version = "1.30.0", features = ["v4"] }
-webpki-roots = "1.0.12"
+url.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
-tempfile = "3.27.0"
-tokio = { version = "1.55.0", features = ["test-util"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

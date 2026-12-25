@@ -6,9 +6,9 @@ use std::time::Duration;
 use http::HeaderValue;
 use url::Url;
 
-use crate::log::Logger;
 use crate::policy::{self, Extensions};
-use crate::secrets::{Secret, screen_proxy_secret};
+use rakazo_core::logging::Logger;
+use rakazo_core::secrets::{Secret, screen_proxy_secret};
 
 pub struct Settings {
     pub log: Logger,

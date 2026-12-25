@@ -1,0 +1,186 @@
+{
+  "texts": [
+    [
+      "request failed with nothing to hide",
+      "request failed with nothing to hide"
+    ],
+    [
+      "password=hunter2-fixture next",
+      "password=[Redacted] next"
+    ],
+    [
+      "PGPASSWORD='two words' DB_TOKEN = fixture-value",
+      "PGPASSWORD=[Redacted] DB_TOKEN=[Redacted]"
+    ],
+    [
+      "{\"id\":\"r1\",\"access_token\":\"fixture value\",\"code\":401}",
+      "{\"id\":\"r1\",\"access_token\":\"[Redacted]\",\"code\":401}"
+    ],
+    [
+      "{\\\"id\\\":\\\"r1\\\",\\\"token\\\":\\\"fixture\\\",\\\"code\\\":401}",
+      "{\\\"id\\\":\\\"r1\\\",\\\"token\\\":\\\"[Redacted]\\\",\\\"code\\\":401}"
+    ],
+    [
+      "{'id': 'r1', 'secret': 'a phrase', 'code': 401}",
+      "{'id': 'r1', 'secret': '[Redacted]', 'code': 401}"
+    ],
+    [
+      "{\"token\":[\"one\",\"two\"],\"x\":1}",
+      "{\"token\":[Redacted],\"x\":1}"
+    ],
+    [
+      "{\"token\":{\"a\":\"one\"}} after",
+      "{\"token\":[Redacted]} after"
+    ],
+    [
+      "--client-secret fixture-value --verbose",
+      "--client-secret [Redacted] --verbose"
+    ],
+    [
+      "Authorization: Negotiate fixture-value\nnext line",
+      "Authorization=[Redacted]\nnext line"
+    ],
+    [
+      "Proxy-Authorization: Digest username=\"a\", response='b', nonce=c\n",
+      "Proxy-Authorization=[Redacted]\n"
+    ],
+    [
+      "Cookie: sid=fixture; csrftoken=fixture; Path=/",
+      "Cookie=[Redacted]"
+    ],
+    [
+      "bearer  fixture.value~x== tail",
+      "Bearer [Redacted] tail"
+    ],
+    [
+      "token=one,secret=two&password=three",
+      "token=[Redacted]"
+    ],
+    [
+      "app.jwt.secret.key => fixture",
+      "app.jwt.secret.key=[Redacted]"
+    ],
+    [
+      "src/token.ts: not found",
+      "src/token.ts: not found"
+    ],
+    [
+      "CredentialsProviderError: could not load",
+      "CredentialsProviderError: could not load"
+    ],
+    [
+      "/etc/passwd: permission denied",
+      "/etc/passwd: permission denied"
+    ],
+    [
+      "postgres://user:p@ss/w@rd@db.example:5432/app",
+      "postgres://user:[Redacted]@db.example:5432/app"
+    ],
+    [
+      "http://localhost:3000, http://example.com:80/a@b",
+      "http://localhost:3000, http://example.com:80/a@b"
+    ],
+    [
+      "https://app.example.com/en/p/q3-plan-fixture0token?x=1",
+      "https://app.example.com/en/p/[Redacted]?x=1"
+    ],
+    [
+      "next=https%3A%2F%2Fapp.example.com%2Fp%2Ffixture0token&x=1",
+      "next=https%3A%2F%2Fapp.example.com%2Fp%2F[Redacted]&x=1"
+    ],
+    [
+      "/api/v1/pages/shared/fixture0token/",
+      "/api/v1/pages/shared/[Redacted]/"
+    ],
+    [
+      "Some.One+tag@example.com wrote to żółć@example.org",
+      "[Redacted] wrote to [Redacted]"
+    ],
+    [
+      "a@example.comb@example.com",
+      "[Redacted]@example.com"
+    ],
+    [
+      "key_sk-or-v1-fixture0value and ck_orders_amount_positive and ak_Fixture1",
+      "key_[Redacted] and ck_orders_amount_positive and [Redacted]"
+    ],
+    [
+      "eyJhbGciOi.eyJzdWIi.fixture-signature eyJ-sk-fixture0value",
+      "[Redacted] eyJ-[Redacted]"
+    ],
+    [
+      "C:\\Users\\Some One\\AppData and D:/Users/other/x",
+      "[user]\\AppData and [user]/x"
+    ],
+    [
+      "/Users/some one/Library and /home/someone/.config",
+      "/[user]/Library and /[user]/.config"
+    ],
+    [
+      "Headers.append: \"fixture\nvalue\" is an invalid header value.",
+      "Headers.append: \"[Redacted]\" is an invalid header value."
+    ],
+    [
+      "Headers.append: \\\"fixture",
+      "Headers.append: \\\"[Redacted]\\\" is an invalid header value."
+    ],
+    [
+      "[Redacted] and [user] stay, ﷐ does not",
+      "[Redacted] and [user] stay, � does not"
+    ],
+    [
+      "token: 😀😀 secret-😀 😀@example.com",
+      "token=[Redacted] secret-😀 😀@example.com"
+    ],
+    [
+      " token =﻿fixture　next",
+      " token=[Redacted]　next"
+    ],
+    [
+      "",
+      ""
+    ]
+  ],
+  "bindings": [
+    {
+      "http.status": 200,
+      "requestedMaxTokens": 2048,
+      "fixedTokens": -1,
+      "effective_max_tokens": 0.5,
+      "Prompt": "x",
+      "raw-headers": [
+        "a"
+      ],
+      "myApiKey": 1,
+      "list": [
+        {
+          "token": "a",
+          "id": "token=b"
+        }
+      ],
+      "nested": {
+        "body": null,
+        "ok": true
+      }
+    },
+    {
+      "http.status": 200,
+      "requestedMaxTokens": 2048,
+      "fixedTokens": "[Redacted]",
+      "effective_max_tokens": "[Redacted]",
+      "Prompt": "[Redacted]",
+      "raw-headers": "[Redacted]",
+      "myApiKey": "[Redacted]",
+      "list": [
+        {
+          "token": "[Redacted]",
+          "id": "token=[Redacted]"
+        }
+      ],
+      "nested": {
+        "body": "[Redacted]",
+        "ok": true
+      }
+    }
+  ]
+}

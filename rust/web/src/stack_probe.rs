@@ -7,10 +7,10 @@ use sha2::Sha256;
 use std::net::IpAddr;
 use subtle::ConstantTimeEq;
 
-use crate::body::{Body, full};
 use crate::config::Settings;
 use crate::headers::joined;
 use crate::host::{loopback, normalize_host, without_port};
+use rakazo_core::body::{Body, full};
 
 pub const PATH: &str = "/.well-known/rakazo-desktop-stack";
 const TOKEN_HEADER: &str = "x-rakazo-desktop-stack-token";

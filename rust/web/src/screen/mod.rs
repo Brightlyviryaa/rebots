@@ -19,7 +19,7 @@ pub use socket::upgrade;
 use ::http::StatusCode;
 use serde_json::Value;
 
-use crate::log::Bindings;
+use rakazo_core::logging::Bindings;
 
 /// Why a screen request was not let through.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

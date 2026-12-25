@@ -288,6 +288,23 @@ const BARE_SECRET_CANDIDATE = new RegExp(
 const WINDOWS_PROFILE_PATH = new RegExp(WINDOWS_PROFILE, "gi");
 const POSIX_PROFILE_PATH = new RegExp(POSIX_PROFILE, "g");
 
+/** The Rust services (`rust/core`) run these same patterns; a fixture test hands them over. */
+export const REDACTION_PATTERNS = {
+  WRITTEN_MARKER,
+  INVALID_HEADER_VALUE,
+  SECRET_WORD,
+  KEYED_SECRET,
+  BEARER,
+  URL_CREDENTIALS,
+  PAGE_SHARE_LINK,
+  EMAIL,
+  EMAILS,
+  BARE_SECRET,
+  BARE_SECRET_CANDIDATE,
+  WINDOWS_PROFILE_PATH,
+  POSIX_PROFILE_PATH,
+};
+
 type Rule = (text: string) => string;
 // The order is part of the contract. A value named by its key goes before anything matches its
 // contents, credentials in a URL go before the address they would otherwise look like, and a

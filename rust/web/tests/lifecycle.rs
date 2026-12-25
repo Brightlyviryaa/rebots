@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rakazo_core::logging::Logger;
 use rakazo_web::config::Settings;
-use rakazo_web::log::Logger;
 use rakazo_web::server::{App, serve};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -124,7 +124,7 @@ async fn world() -> World {
     };
     let log = Arc::new(Mutex::new(String::new()));
     let lines = log.clone();
-    let logger = Logger::to_sink(move |line| {
+    let logger = Logger::to_sink("rakazo-web", move |line| {
         let mut lines = lines.lock().unwrap();
         lines.push_str(line);
         lines.push('\n');

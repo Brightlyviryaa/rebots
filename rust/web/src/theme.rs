@@ -9,8 +9,8 @@ use http::{HeaderValue, Response};
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use crate::body::{Body, full};
-use crate::log::Logger;
+use rakazo_core::body::{Body, full};
+use rakazo_core::logging::Logger;
 
 pub const CSS_PATH: &str = "/instance-theme.css";
 pub const FONT_PATH: &str = "/instance-theme/font/";
@@ -421,7 +421,7 @@ mod tests {
         .unwrap();
         let theme = Arc::new(ThemeFiles::new(
             folder.join("theme.json"),
-            Logger::to_sink(|_| {}),
+            Logger::to_sink("rakazo-web", |_| {}),
         ));
         assert!(
             theme

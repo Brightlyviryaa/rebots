@@ -15,9 +15,9 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tower_service::Service;
 
-use crate::body::{Body, BoxError, OwnedTask};
 use crate::host::is_localhost_or_loopback;
 use crate::server::App;
+use rakazo_core::body::{Body, BoxError, OwnedTask};
 
 const TUNNEL_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const REACHABLE_TIMEOUT: Duration = Duration::from_secs(1);

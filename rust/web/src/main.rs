@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use rakazo_web::{config::Settings, log::Logger, server};
+use rakazo_core::logging::Logger;
+use rakazo_web::{config::Settings, server};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
@@ -14,7 +15,7 @@ async fn run() -> Result<(), StartError> {
         Some(root) => PathBuf::from(root),
         None => std::env::current_dir()?,
     };
-    let settings = Settings::load(&env, Logger::from_env(&env))?;
+    let settings = Settings::load(&env, Logger::console("rakazo-web", &env)?)?;
     let host = env("WEB_HOST")
         .filter(|host| !host.is_empty())
         .unwrap_or_else(|| "127.0.0.1".into());

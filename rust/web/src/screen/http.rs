@@ -12,10 +12,10 @@ use tokio::time::Instant;
 use super::page;
 use super::watch::watch;
 use super::{Refusal, bindings, probe_path, with};
-use crate::body::{Body, Guarded, empty, full, read_limited};
 use crate::headers::overlay;
-use crate::log::{Bindings, error_code};
 use crate::server::{App, Peer};
+use rakazo_core::body::{Body, Guarded, empty, full, read_limited};
+use rakazo_core::logging::{Bindings, error_code};
 
 /// How long a silent computer may keep a frame blank. A slow body after its headers keeps flowing.
 const HEADERS_TIMEOUT: Duration = Duration::from_secs(20);

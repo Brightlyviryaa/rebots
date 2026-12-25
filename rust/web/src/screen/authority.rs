@@ -8,9 +8,9 @@ use serde_json::Value;
 
 use super::Refusal;
 use super::target::Target;
-use crate::body::{full, read_limited};
 use crate::config::Settings;
-use crate::upstream::HttpClient;
+use rakazo_core::body::{full, read_limited};
+use rakazo_core::upstream::HttpClient;
 
 const TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_ANSWER_BYTES: usize = 256 * 1024;

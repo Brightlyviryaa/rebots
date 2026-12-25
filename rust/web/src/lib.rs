@@ -3,17 +3,13 @@
 //! in step.
 
 pub mod archive;
-pub mod body;
 pub mod config;
 pub mod headers;
 pub mod host;
-pub mod log;
 pub mod policy;
 pub mod proxy;
 pub mod screen;
-pub mod secrets;
 pub mod server;
 pub mod site;
 pub mod stack_probe;
 pub mod theme;
-pub mod upstream;

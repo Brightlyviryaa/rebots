@@ -9,9 +9,9 @@ use tokio_util::sync::CancellationToken;
 use super::authority::Check;
 use super::target::Target;
 use super::{capability_expiry, with};
-use crate::body::OwnedTask;
-use crate::log::Bindings;
 use crate::server::App;
+use rakazo_core::body::OwnedTask;
+use rakazo_core::logging::Bindings;
 
 const RECHECK: Duration = Duration::from_secs(1);
 /// An authority that cannot answer is ridden out for at most this long after the last check that

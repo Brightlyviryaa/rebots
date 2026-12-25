@@ -3,7 +3,7 @@
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
-use rakazo_db::query::{Options, Queries};
+use rakazo_db::query::{Options, Queries, Transaction};
 use rakazo_db::value::Timestamp;
 use rakazo_db::{Row, row_id};
 
@@ -139,6 +139,20 @@ fn changed(call: &Call, target: &Target<'_>) {
     }
 }
 
+/// Where a new pin goes, which is last, unless the member has as many as they may.
+pub async fn next_position(tx: &Transaction, space: &str, user: &str) -> Result<f64, Error> {
+    let sql = r#"SELECT count(*), max("position") FROM "sidebar_pins" WHERE "spaceId" = $1 AND "userId" = $2"#;
+    let (count, last) = match tx.first(sql, &[&space, &user]).await? {
+        Some(row) => (row.try_get(0)?, row.try_get::<_, Option<f64>>(1)?),
+        None => (0, None),
+    };
+    if count >= MAX_PINS {
+        let message = format!("At most {MAX_PINS} sidebar pins are allowed");
+        return Err(ClientError::new(Kind::BadRequest, message).into());
+    }
+    Ok(last.unwrap_or(0.0) + POSITION_STEP)
+}
+
 async fn pin(call: Call, input: Value) -> Result<Value, Error> {
     let Actor { user_id, space_id } = &call.actor;
     let target = target(&input)?;
@@ -160,20 +174,11 @@ async fn pin(call: Call, input: Value) -> Result<Value, Error> {
     let find = format!(r#"{PIN} WHERE pin."userId" = $1 AND pin.{column} = $2"#);
     let mut row = tx.first(&find, &[user_id, &target.id]).await?;
     if row.is_none() {
-        let sql = r#"SELECT count(*), max("position") FROM "sidebar_pins" WHERE "spaceId" = $1 AND "userId" = $2"#;
-        let (count, last) = match tx.first(sql, &[space_id, user_id]).await? {
-            Some(row) => (row.try_get(0)?, row.try_get::<_, Option<f64>>(1)?),
-            None => (0, None),
-        };
-        if count >= MAX_PINS {
-            let message = format!("At most {MAX_PINS} sidebar pins are allowed");
-            return Err(ClientError::new(Kind::BadRequest, message).into());
-        }
+        let position = next_position(&tx, space_id, user_id).await?;
         let sql = format!(
             r#"INSERT INTO "sidebar_pins" ("id", "spaceId", "userId", {column}, "position", "createdAt")
             VALUES ($1, $2, $3, $4, $5, $6)"#
         );
-        let position = last.unwrap_or(0.0) + POSITION_STEP;
         tx.execute(
             &sql,
             &[

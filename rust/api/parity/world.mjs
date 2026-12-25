@@ -175,13 +175,14 @@ export class World {
       return this.known.get(value);
     };
     return text
+      .replace(/\beyJ[\w-]{20,}/g, (cursor) => Buffer.from(cursor, "base64url").toString())
       .replaceAll(this.tag, "world")
       .replace(/\bc[a-z0-9]{24}\b/g, (id) => named(id, "id"))
-      .replace(/\b[0-9a-f]{32}\b/g, (id) => named(id, "id"))
+      .replace(/\b([0-9a-f]{24}|[0-9a-f]{32})\b/g, (id) => named(id, "id"))
       .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/g, (id) =>
         named(id, "id"),
       )
-      .replace(/(?<=\/invite\/)[\w-]{43}/g, "<token>")
+      .replace(/(?<=\/invite\/|\/p\/([a-z0-9-]*-)?|\brkpa_)[\w-]{43}(?=\W|$)/g, "<token>")
       .replace(/\b[0-9a-f]{64}\b/g, (hash) => named(hash, "hash"))
       .replace(/\b20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z?/g, (at) => {
         const moment = Date.parse(at.endsWith("Z") ? at : `${at}Z`);

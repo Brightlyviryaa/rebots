@@ -11,6 +11,7 @@ mod inbox;
 mod jobs;
 mod memory;
 mod organizations;
+mod pages;
 mod push;
 pub mod realtime;
 mod routes;

@@ -9,7 +9,7 @@ use rakazo_db::query::{Options, Queries};
 use rakazo_db::value::{Name, Param, Timestamp};
 use rakazo_db::{Row, row_id};
 
-use super::{moment, text};
+use super::{holding, moment, text};
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 
@@ -174,11 +174,7 @@ async fn tickets(call: Call, input: Value) -> Result<Value, Error> {
         _ => r#""archivedAt" IS NULL"#,
     };
     let words = input.at("q").as_str().map(trim);
-    let words = words.filter(|words| !words.is_empty()).map(|words| {
-        let words = words.replace('\\', r"\\");
-        let words = words.replace('%', r"\%").replace('_', r"\_");
-        format!("%{words}%")
-    });
+    let words = words.filter(|words| !words.is_empty()).map(holding);
     let sql = format!(
         r#"{TICKET} AND {scope} AND ($3::text IS NULL OR "status" = $3)
             AND ($4::text IS NULL OR "assigneeBotId" = $4)

@@ -85,6 +85,7 @@ async fn run() -> Result<(), StartError> {
         signals,
         site: settings.site.clone(),
         sealer: Arc::new(Sealer::new(encryption_key(&env)?)),
+        page_lists: Default::default(),
     };
     let app = App::new(settings, client, Arc::new(services), tasks.clone())?;
     let app = Arc::new(app);

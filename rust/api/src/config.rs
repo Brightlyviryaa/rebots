@@ -39,6 +39,8 @@ pub struct Site {
     pub billing: bool,
     /// Whether the server reaches Apple's notification service itself.
     pub apns: bool,
+    /// Whether another store than the database keeps members' secrets.
+    pub secrets_elsewhere: bool,
 }
 
 const APNS: [&str; 3] = [
@@ -50,9 +52,8 @@ const APNS: [&str; 3] = [
 impl Site {
     /// The address of a page of the web app.
     pub fn page(&self, path: &str) -> String {
-        let mut url = self.web_origin.clone();
-        url.set_path(path);
-        url.into()
+        let url = self.web_origin.join(path);
+        url.unwrap_or_else(|_| self.web_origin.clone()).into()
     }
 }
 
@@ -213,6 +214,10 @@ impl Settings {
             web_origin: web,
             sends_email: sends_email(env)?,
             billing: billing(env),
+            secrets_elsewhere: !matches!(
+                trim(&env("SECRET_STORE").unwrap_or_default()),
+                "" | "encrypted"
+            ),
             apns: APNS
                 .iter()
                 .any(|name| env(name).is_some_and(|value| !value.is_empty())),

@@ -23,6 +23,7 @@ use rakazo_db::query::Scoped;
 use crate::auth::audit::{self, Caller, Change, procedure_event};
 use crate::auth::session::{Actor, Member};
 use crate::config::Site;
+use crate::pages::lists::PageLists;
 use crate::realtime::Signals;
 use crate::routes;
 use crate::stored::Warned;
@@ -50,6 +51,7 @@ pub struct Services {
     pub site: Site,
     /// Encrypts the credentials members store.
     pub sealer: Arc<Sealer>,
+    pub page_lists: PageLists,
 }
 
 /// One procedure call of a signed-in member.
@@ -98,6 +100,10 @@ const PUSHED: [&str; 4] = [
     "notifications/registerWorkActivityStarts",
     "notifications/unregisterPush",
 ];
+
+/// Procedures that read or store a secret where another store than the database keeps them, which
+/// the TypeScript API still does.
+const SEALED: [&str; 2] = ["pages/get", "pages/setVisibility"];
 
 pub struct Rpc {
     handlers: HashMap<&'static str, Handler>,
@@ -154,7 +160,8 @@ impl Rpc {
         let site = &self.services.site;
         let elsewhere = site.billing && BILLED.contains(&path)
             || site.sends_email && EMAILED.contains(&path)
-            || site.apns && PUSHED.contains(&path);
+            || site.apns && PUSHED.contains(&path)
+            || site.secrets_elsewhere && SEALED.contains(&path);
         self.handlers.contains_key(path) && !elsewhere
     }
 

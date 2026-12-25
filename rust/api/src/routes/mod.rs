@@ -6,10 +6,12 @@ mod availability;
 mod boards;
 mod bots;
 mod calendar;
-mod collections;
+pub mod collections;
 mod devices;
 mod memory;
 mod organizations;
+mod page_reviews;
+mod pages;
 mod pins;
 mod scratchpad;
 mod site;
@@ -44,6 +46,8 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(devices::PROCEDURES)
         .chain(memory::PROCEDURES)
         .chain(organizations::PROCEDURES)
+        .chain(page_reviews::PROCEDURES)
+        .chain(pages::PROCEDURES)
         .chain(pins::PROCEDURES)
         .chain(scratchpad::PROCEDURES)
         .chain(site::PROCEDURES)
@@ -70,6 +74,13 @@ pub async fn space_owner(call: &Call) -> Result<bool, Error> {
 /// Text the contract says the input has.
 fn given<'a>(input: &'a Value, name: &str) -> &'a str {
     input.at(name).as_str().unwrap_or_default()
+}
+
+/// The pattern that finds text holding these words as they are.
+fn holding(words: &str) -> String {
+    let words = words.replace('\\', r"\\");
+    let words = words.replace('%', r"\%").replace('_', r"\_");
+    format!("%{words}%")
 }
 
 /// A colour this release still knows.

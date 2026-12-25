@@ -104,17 +104,21 @@ fn id(input: &Value) -> &str {
     input.at("collectionId").as_str().unwrap_or_default()
 }
 
-struct Visible {
+pub struct Visible {
+    pub name: String,
     kind: Option<String>,
     archived: bool,
     fields: Value,
+    /// The one member it is for, or nothing when it is the Space's.
+    pub member_id: Option<String>,
 }
 
 /// A list the member may open, put away or not.
 async fn visible(call: &Call, id: &str) -> Result<Visible, Error> {
     let Actor { user_id, space_id } = &call.actor;
     let sql = format!(
-        r#"SELECT collection."kind", collection."archivedAt" IS NOT NULL, collection."fields"
+        r#"SELECT collection."kind", collection."archivedAt" IS NOT NULL, collection."fields",
+            collection."name", collection."memberUserId"
         FROM "collections" AS collection WHERE {VISIBLE} AND collection."id" = $3"#
     );
     let row = call.db.first(&sql, &[space_id, user_id, &id]).await?;
@@ -123,11 +127,23 @@ async fn visible(call: &Call, id: &str) -> Result<Visible, Error> {
         kind: row.try_get(0)?,
         archived: row.try_get(1)?,
         fields: json(&row, 2)?,
+        name: row.try_get(3)?,
+        member_id: row.try_get(4)?,
     })
 }
 
+impl Visible {
+    /// Its fields, for the list `id`.
+    pub fn known_fields(&self, services: &Services, id: &str) -> Vec<Value> {
+        match fields(services, id, &self.fields) {
+            Value::Array(fields) => fields,
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// A list the member may open and that is not put away.
-async fn in_use(call: &Call, id: &str) -> Result<Visible, Error> {
+pub async fn in_use(call: &Call, id: &str) -> Result<Visible, Error> {
     let found = visible(call, id).await?;
     if found.archived {
         return Err(ClientError::new(Kind::BadRequest, "Collection is archived").into());

@@ -6,7 +6,9 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { domainToUnicode } from "node:url";
-import { urlSite } from "../../../packages/core/src/primitives/egress.ts";
+
+const core = new URL("../../../packages/core/src/", import.meta.url).href;
+const { urlSite } = await import(`${core}primitives/egress.ts`);
 
 const [built, rounds = "200000"] = process.argv.slice(2);
 const list = readFileSync(new URL("../generated/suffixes.txt", import.meta.url), "utf8");

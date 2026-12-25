@@ -219,12 +219,20 @@ async function table(world, name) {
     "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
     [name],
   );
-  const owners = ["spaceId", "userId", "organizationId", "createdByUserId", "actorId"];
+  const owners = [
+    ...["spaceId", "userId", "organizationId", "createdByUserId", "actorId"],
+    ...["pageId", "requesterId"],
+  ];
   const scoped = owners.filter((key) => columns.some((column) => column.column_name === key));
-  const { rows } = await owner.query(
+  return found(
+    world,
     `SELECT to_jsonb(t) AS row FROM "${name}" t WHERE ${scoped.map((key) => `"${key}" LIKE $1`).join(" OR ")}`,
-    [`${world.tag}%`],
   );
+}
+
+/** Rows a statement finds by what the world's ids start with, which is `$1`. */
+async function found(world, sql) {
+  const { rows } = await owner.query(sql, [`${world.tag}%`]);
   return rows
     .map(({ row }) => {
       // Each Space has its own key, so only how much was indexed can be compared.
@@ -281,7 +289,7 @@ for (const [index, domain] of (asked.length ? asked : files.sort()).entries()) {
     worlds[side] = new World(`${side[0]}${run}${index}x`, owner);
     await worlds[side].seed();
   }
-  const { seed, steps, tables } = await import(`./domains/${domain}.mjs`);
+  const { seed, steps, tables, queries } = await import(`./domains/${domain}.mjs`);
   for (const side of sides) await seed?.(worlds[side]);
   const before = checks;
   heard = 0;
@@ -290,6 +298,12 @@ for (const [index, domain] of (asked.length ? asked : files.sort()).entries()) {
   for (const name of tables ?? []) {
     const rows = {};
     for (const side of sides) rows[side] = await table(worlds[side], name);
+    same(domain, `rows of ${name}`, (side) => rows[side]);
+    counted.push(`${rows.rust.length} ${name}`);
+  }
+  for (const [name, sql] of Object.entries(queries ?? {})) {
+    const rows = {};
+    for (const side of sides) rows[side] = await found(worlds[side], sql);
     same(domain, `rows of ${name}`, (side) => rows[side]);
     counted.push(`${rows.rust.length} ${name}`);
   }

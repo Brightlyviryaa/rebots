@@ -26,6 +26,8 @@ const LISTED: usize = 200;
 const BATCH: usize = 200;
 const SCANNED: usize = 2_000;
 const ACTIVITIES: i64 = 100;
+/// How many records a page reads at once.
+const PAGE: usize = 500;
 const KEY_KINDS: [&str; 5] = ["email", "phone", "domain", "handle", "source"];
 
 const COLUMNS: &str = r#"record."id", record."collectionId", record."spaceId", record."values",
@@ -264,9 +266,16 @@ fn given_moment(input: &Value, key: &str, existing: Option<Timestamp>) -> Option
     }
 }
 
+/// Who adds a record through a page, under the id a repeated request gives it again.
+pub struct Author<'a> {
+    pub user_id: &'a str,
+    pub record: Option<&'a str>,
+}
+
 /// One write of a record.
 struct Saving<'a> {
     call: &'a Call,
+    author: &'a Author<'a>,
     tx: &'a Transaction,
     collection: &'a str,
     fields: &'a [Value],
@@ -357,7 +366,10 @@ impl Saving<'_> {
     async fn add(&self) -> Result<String, Error> {
         let parsed = parse_values(self.fields, self.input.at("values"), true)?;
         let [starts, ends] = self.times(None, None)?;
-        let record = row_id::create()?;
+        let record = match self.author.record {
+            Some(record) => record.to_owned(),
+            None => row_id::create()?,
+        };
         let (services, of) = (&self.call.services, self.collection);
         let (values, tokens) = sealed(
             services,
@@ -380,7 +392,7 @@ impl Saving<'_> {
             &starts,
             &ends,
             &self.input.at("allDay").is_truthy(),
-            &self.call.actor.user_id,
+            &self.author.user_id,
             &Timestamp::now(),
         ];
         self.tx.execute(sql, &params).await?;
@@ -472,20 +484,28 @@ impl Saving<'_> {
     }
 }
 
-/// Adds a record, or changes the one named or found by a key.
 pub async fn save(call: Call, input: Value) -> Result<Value, Error> {
     member(&call).await?;
-    let collection = id(&input);
-    let found = in_use(&call, collection).await?;
-    let fields = fields(&call.services, collection, &found.fields);
-    let fields = fields.as_array().unwrap_or_default();
+    let author = Author {
+        user_id: &call.actor.user_id,
+        record: None,
+    };
+    save_as(&call, &author, &input).await
+}
+
+/// Adds a record, or changes the one named or found by a key.
+pub async fn save_as(call: &Call, author: &Author<'_>, input: &Value) -> Result<Value, Error> {
+    let collection = id(input);
+    let found = in_use(call, collection).await?;
+    let fields = found.known_fields(&call.services, collection);
+    let fields = fields.as_slice();
     let parsed = parse_values(fields, input.at("values"), false)?;
     let mut relations = parsed.relations;
     let more = input.at("relations").as_object();
     for (field, targets) in more.into_iter().flat_map(Object::iter) {
         relations.insert(field, targets.clone());
     }
-    let keys = given_keys(&input)?;
+    let keys = given_keys(input)?;
     call.services
         .db
         .vault()
@@ -493,11 +513,12 @@ pub async fn save(call: Call, input: Value) -> Result<Value, Error> {
         .await;
     let tx = call.db.begin(Options::default()).await?;
     let saving = Saving {
-        call: &call,
+        call,
+        author,
         tx: &tx,
         collection,
         fields,
-        input: &input,
+        input,
     };
     let named = input.at("recordId").as_str().map(str::to_owned);
     let keyed = match named {
@@ -521,7 +542,7 @@ pub async fn save(call: Call, input: Value) -> Result<Value, Error> {
     let saved = read(&tx, &record).await?;
     let saved = shown(&call.services, &saved).await?;
     tx.commit().await?;
-    changed(&call);
+    changed(call);
     Ok(saved.into())
 }
 
@@ -537,7 +558,6 @@ async fn read(db: &impl Queries, record: &str) -> Result<Row, Error> {
 
 /// The record a request names, once the member may open its list.
 async fn named(call: &Call, input: &Value) -> Result<String, Error> {
-    member(call).await?;
     let (collection, record) = (id(input), input.at("recordId").as_str());
     let record = record.unwrap_or_default();
     in_use(call, collection).await?;
@@ -551,7 +571,13 @@ async fn named(call: &Call, input: &Value) -> Result<String, Error> {
 }
 
 pub async fn archive(call: Call, input: Value) -> Result<Value, Error> {
-    let record = named(&call, &input).await?;
+    member(&call).await?;
+    archive_in(&call, &input).await
+}
+
+/// Puts the record away, or takes it back out.
+pub async fn archive_in(call: &Call, input: &Value) -> Result<Value, Error> {
+    let record = named(call, input).await?;
     let now = Timestamp::now();
     let archived = input.at("archived").is_truthy().then_some(now);
     let sql = format!(
@@ -559,13 +585,14 @@ pub async fn archive(call: Call, input: Value) -> Result<Value, Error> {
         WHERE record."id" = $1 RETURNING {COLUMNS}"#
     );
     let row = call.db.first(&sql, &[&record, &archived, &now]).await?;
-    changed(&call);
+    changed(call);
     let row = row.ok_or_else(not_found)?;
     Ok(shown(&call.services, &row).await?.into())
 }
 
 /// The records this one links to and those that link to it, where the member may open them.
 pub async fn relations(call: Call, input: Value) -> Result<Value, Error> {
+    member(&call).await?;
     let record = named(&call, &input).await?;
     let Actor { user_id, space_id } = &call.actor;
     let services = &*call.services;
@@ -605,6 +632,7 @@ pub async fn relations(call: Call, input: Value) -> Result<Value, Error> {
 }
 
 pub async fn activities(call: Call, input: Value) -> Result<Value, Error> {
+    member(&call).await?;
     let record = named(&call, &input).await?;
     let sql = r#"SELECT "id", "recordId", "kind", "sourceId", "occurredAt", "createdAt"
         FROM "collection_record_activities"
@@ -625,4 +653,69 @@ pub async fn activities(call: Call, input: Value) -> Result<Value, Error> {
         Ok(shown.into_iter().collect::<Object>())
     });
     Ok(shown.collect::<Result<Vec<_>, Error>>()?.into())
+}
+
+/// What a page reads of a list's records: a batch of them after `cursor`, newest first, or only
+/// `one`, with the ids of what they link to among their values.
+pub async fn shown_in_page(
+    call: &Call,
+    collection: &str,
+    one: Option<&str>,
+    cursor: Option<&str>,
+) -> Result<(Vec<Object>, Option<String>), Error> {
+    let after = cursor.map(after).transpose()?;
+    let (before, before_id) = after.unzip();
+    let space = &call.actor.space_id;
+    let limit = i64::try_from(PAGE + 1).unwrap_or(i64::MAX);
+    let sql = r#"SELECT record."id", record."values", record."createdAt", record."updatedAt",
+            linked."fields", linked."records"
+        FROM "collection_records" AS record LEFT JOIN LATERAL (
+            SELECT array_agg(relation."fieldId" ORDER BY relation."fieldId", relation."toRecordId") AS "fields",
+                array_agg(relation."toRecordId" ORDER BY relation."fieldId", relation."toRecordId") AS "records"
+            FROM "collection_record_relations" AS relation
+            JOIN "collection_records" AS target ON target."id" = relation."toRecordId"
+            WHERE relation."fromRecordId" = record."id" AND target."archivedAt" IS NULL
+        ) AS linked ON true
+        WHERE record."spaceId" = $1 AND record."collectionId" = $2 AND record."archivedAt" IS NULL
+            AND ($3::text IS NULL OR record."id" = $3)
+            AND ($4::timestamp IS NULL OR record."createdAt" < $4
+                OR record."createdAt" = $4 AND record."id" < $5)
+        ORDER BY record."createdAt" DESC, record."id" DESC LIMIT $6"#;
+    let params: [&dyn Param; 6] = [space, &collection, &one, &before, &before_id, &limit];
+    let rows = call.db.rows(sql, &params).await?;
+    let mut records = Vec::with_capacity(rows.len().min(PAGE));
+    let mut last = None;
+    for row in rows.iter().take(PAGE) {
+        let (id, created): (String, Timestamp) = (row.try_get(0)?, row.try_get(2)?);
+        let values = opened(&call.services, &id, collection, space, row.try_get(1)?).await?;
+        let mut values = match values {
+            Value::Object(values) => values,
+            _ => Object::new(),
+        };
+        let fields: Option<Vec<String>> = row.try_get(4)?;
+        let targets: Option<Vec<String>> = row.try_get(5)?;
+        let links = fields.unwrap_or_default().into_iter();
+        for (field, target) in links.zip(targets.unwrap_or_default()) {
+            match values.get_mut(&field) {
+                Some(Value::Array(linked)) => linked.push(target.into()),
+                _ => values.insert(field, vec![target]),
+            }
+        }
+        last = Some(format!("{}_{id}", created.iso()));
+        let record = [
+            ("id", id.into()),
+            ("values", values.into()),
+            ("createdAt", created.iso().into()),
+            ("updatedAt", moment(row, 3)?),
+        ];
+        records.push(record.into_iter().collect());
+    }
+    Ok((records, last.filter(|_| rows.len() > PAGE)))
+}
+
+/// The moment and the record a batch stopped at.
+fn after(cursor: &str) -> Result<(Timestamp, String), Error> {
+    let split = cursor.split_once('_');
+    let read = split.and_then(|(at, id)| Some((Timestamp(instant(at)?), id.to_owned())));
+    read.ok_or_else(|| ClientError::new(Kind::BadRequest, "Invalid list cursor").into())
 }

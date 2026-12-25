@@ -136,7 +136,7 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 20] = [
+const SEALED: [&str; 21] = [
     "bots/ensureWebhookSecret",
     "bots/revealWebhookSecret",
     "bots/rotateWebhookSecret",
@@ -146,6 +146,7 @@ const SEALED: [&str; 20] = [
     "models/disconnect",
     "models/forRole",
     "models/list",
+    "models/probeOpenAiCompatible",
     "models/replaceFallback",
     "models/role",
     "models/saveModelSettings",

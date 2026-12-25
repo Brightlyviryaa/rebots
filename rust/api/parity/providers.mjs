@@ -8,7 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const PORT = 3954;
-const HOSTS = ["api.groq.com", "openrouter.ai", "chatgpt.com", "auth.openai.com", "api.openai.com"];
+const HOSTS = [
+  ...["api.groq.com", "openrouter.ai", "chatgpt.com", "auth.openai.com", "api.openai.com"],
+  ...["models.example.com", "ollama.com", "api.deepinfra.com", "api.concentrate.ai"],
+];
 
 /** Every request, with who asked in its key. */
 export const asked = [];
@@ -50,6 +53,68 @@ const IMAGES = [
   ["no good id", "Bad", ["text"], ["image"]],
 ];
 
+const many = (count, size = 1) => ({
+  data: Array.from({ length: count }, (_, at) => ({ id: `${at}`.padStart(size, "x") })),
+});
+const named = (name, more) => ({ data: [{ id: "a", name, ...more }] });
+/** Pages of three models, by the last id that was seen. */
+const PAGES = { "": ["a", "b"], b: ["c & d"], "c & d": ["e"] };
+/** What a member's own server answers, by the first word of its path. */
+const SERVERS = {
+  list: () => [
+    200,
+    {
+      data: [
+        { id: "a", display_name: "A" },
+        { id: " b ", display_name: " ", name: " Bee " },
+        { id: "10", name: "Ten" },
+        { id: "2", name: "\u202Eodd" },
+        { id: "a", name: "A again" },
+        { id: "long", name: "x".repeat(257), metadata: { tags: ["image"] } },
+        ...[{ id: 4 }, { id: "" }, "text", null, 7, { id: "__proto__", name: "Own" }],
+      ],
+    },
+  ],
+  models: () => [200, { data: "no", models: [{ id: "m" }, { slug: "n" }] }],
+  none: () => [200, { error: "nothing here" }],
+  null: () => [200, null],
+  empty: () => [200, models()],
+  blank: () => [200, ""],
+  html: () => [200, "<html>"],
+  marked: () => [200, `\ufeff${JSON.stringify(models("m"))}`],
+  silent: () => [204, ""],
+  300: () => [300, "{}"],
+  304: () => [304, ""],
+  moved: () => [301, "", { location: "https://openrouter.ai/" }],
+  401: () => [401, { error: "no" }],
+  404: () => [404, "x".repeat(3_000_000)],
+  500: () => [500, "down"],
+  full: () => [200, many(4_000)],
+  over: () => [200, many(4_001)],
+  known: () => [200, many(8_000)],
+  long: () => [200, many(1, 257)],
+  widest: () => [200, many(1, 256)],
+  large: () => [200, `{"data":[{"id":"m"}],"rest":"${"x".repeat(2_100_000)}"}`],
+  huge: () => [200, `{"data":[{"id":"m"}],"rest":"${"x".repeat(8_400_000)}"}`],
+  chunks: () => [200, `{"data":[{"id":"m"}],"rest":"${"x".repeat(2_100_000)}"}`, { chunked: true }],
+  cut: () => [200, '{"data":[', { "content-length": "4000" }],
+  late: () => [200, models("m"), { wait: "6000" }],
+  echo: (headers) => [
+    200,
+    named(headers.authorization ?? headers["x-api-key"] ?? "none", {
+      display_name: headers["x-more"],
+    }),
+  ],
+  pages: (_, after) => {
+    const ids = PAGES[after] ?? [];
+    return [200, { ...models(...ids), has_more: after !== "c & d", last_id: ids.at(-1) }];
+  },
+  circles: () => [200, { ...models("a"), has_more: true, last_id: "a" }],
+  lost: () => [200, { ...models("a"), has_more: true, last_id: " " }],
+  bare: () => [200, { ...models(), has_more: true, last_id: "a" }],
+  more: (_, after) => [200, { ...many(2_000), has_more: true, last_id: `${after}x` }],
+};
+
 function answer(host, path, headers, body) {
   const token = headers.authorization?.replace("Bearer ", "") ?? "";
   const word = token.split("-").at(-1);
@@ -62,6 +127,16 @@ function answer(host, path, headers, body) {
   if (host === "chatgpt.com") {
     const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "e30", "base64url"));
     return [200, { models: PLANS[claims.plan] ?? [] }];
+  }
+  if (host === "ollama.com" && path === "/api/balance") return LISTS[word]?.() ?? [200, {}];
+  if (path.startsWith("/v1/me")) return LISTS[word]?.() ?? [200, {}];
+  const { pathname, searchParams } = new URL(path, "http://x");
+  const own = SERVERS[pathname.split("/").at(2)];
+  if (own) return own(headers, searchParams.get("after_id") ?? "");
+  if (path === "/v1/openai/models" || host === "ollama.com") {
+    const tagged = (id, ...tags) => ({ id, metadata: { tags } });
+    const data = [tagged("chats", "chat", "x"), tagged("draws", "image"), tagged("plain")];
+    return [200, { data: [...data, { id: "odd", metadata: { tags: "image" } }] }];
   }
   if (path.endsWith("/images/models")) {
     const entry = ([id, name, input_modalities, output_modalities]) => ({
@@ -142,7 +217,7 @@ export async function start() {
   const folder = mkdtempSync(join(tmpdir(), "rakazo-providers-"));
   const { ca, key, cert } = certificates(folder);
   process.on("exit", () => rmSync(folder, { recursive: true, force: true }));
-  const inner = https.createServer({ key, cert }, (request, response) => {
+  const serve = (request, response) => {
     const chunks = [];
     request.on("data", (chunk) => chunks.push(chunk));
     request.on("end", () => {
@@ -150,13 +225,23 @@ export async function start() {
       const body = Buffer.concat(chunks).toString();
       const [status, value, extra] = answer(host, request.url, headers, body);
       const sent = ["authorization", "accept", "content-type", "chatgpt-account-id", "originator"];
+      sent.push("x-api-key", "anthropic-version", "x-more", "x-other");
       const kept = Object.fromEntries(sent.map((name) => [name, headers[name]]));
       asked.push(JSON.stringify([request.method, host, request.url, kept, body]));
-      response.writeHead(status, { "content-type": "application/json", ...extra });
-      response.end(typeof value === "string" ? value : JSON.stringify(value));
+      const { chunked, wait = "0", ...more } = extra ?? {};
+      const text = typeof value === "string" ? value : JSON.stringify(value);
+      if (!chunked && text) more["content-length"] ??= Buffer.byteLength(text);
+      setTimeout(() => {
+        response.writeHead(status, { "content-type": "application/json", ...more });
+        if (Number(more["content-length"]) > Buffer.byteLength(text))
+          response.write(text, () => response.destroy());
+        else response.end(text);
+      }, Number(wait));
     });
-  });
-  const proxy = http.createServer((_, response) => response.writeHead(405).end());
+  };
+  const inner = https.createServer({ key, cert }, serve);
+  // Also a server on the member's own computer, which nothing asks through the proxy.
+  const proxy = http.createServer(serve);
   proxy.on("connect", (_, socket) => {
     socket.on("error", () => socket.destroy());
     socket.write("HTTP/1.1 200 OK\r\n\r\n");

@@ -1144,6 +1144,7 @@ dependencies = [
 name = "rakazo-core"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "aws-lc-rs",
  "base64 0.22.1",
  "bytes",

@@ -15,6 +15,7 @@ pub mod media;
 pub mod offer;
 pub mod outside;
 mod pins;
+pub mod probe;
 pub mod reads;
 pub mod refresh;
 pub mod review;

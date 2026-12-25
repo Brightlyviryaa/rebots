@@ -22,6 +22,8 @@ pub struct Preset {
     id: &'static str,
     pub name: &'static str,
     pub base_url: &'static str,
+    /// Whether anyone may see its models.
+    pub is_public: bool,
 }
 
 const PRESETS: [Preset; 3] = [
@@ -29,16 +31,19 @@ const PRESETS: [Preset; 3] = [
         id: "ollama-cloud",
         name: "Ollama Cloud",
         base_url: "https://ollama.com/v1",
+        is_public: false,
     },
     Preset {
         id: "concentrate",
         name: "Concentrate AI",
         base_url: "https://api.concentrate.ai/v1",
+        is_public: true,
     },
     Preset {
         id: "deepinfra",
         name: "DeepInfra",
         base_url: "https://api.deepinfra.com/v1/openai",
+        is_public: false,
     },
 ];
 /// What people paste after the address from a provider's documentation.
@@ -107,7 +112,12 @@ pub struct Servers {
     asks_public: bool,
     /// The hosts of offered services, which they may connect in any case.
     offered: Vec<String>,
+    /// What this computer's own name leads to from inside a container.
+    loopback: Option<String>,
 }
+
+const NO_PRIVATE: &str =
+    "Private model endpoints need MCP_ALLOW_PRIVATE_ENDPOINT=true on the API and worker.";
 
 impl Servers {
     pub fn from_env(
@@ -139,27 +149,66 @@ impl Servers {
             asks_private: env("MCP_ALLOW_PRIVATE_ENDPOINT").as_deref() == Some("true"),
             asks_public: flag(env, "RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC", true)?,
             offered: offered.collect(),
+            loopback: env("RAKAZO_LOOPBACK_HOST")
+                .map(|host| trim(&host).to_owned())
+                .filter(|host| !host.is_empty()),
         })
     }
 
     /// Whether this server may ask one at the address, and send it a secret where it has one.
     pub fn allows(&self, url: &str, has_secret: bool) -> bool {
         let url = base_url(url).ok().and_then(|url| Url::parse(&url).ok());
-        let Some((url, host)) = url
-            .as_ref()
-            .and_then(|url| Some((url, url.host_str()?)))
-            .filter(|(_, host)| !is_cloud_metadata_host(host) && !is_link_local_address(host))
-        else {
-            return false;
-        };
-        if self.is_private(host) {
-            return self.asks_private;
+        url.is_some_and(|url| {
+            self.check(&url, false).is_ok() && self.check_secret(&url, has_secret, false).is_ok()
+        })
+    }
+
+    /// Refuses an address this server must not ask. One of the catalog may always be public.
+    pub fn check(&self, url: &Url, is_known: bool) -> Result<(), &'static str> {
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err("Model server URL must use http or https");
         }
-        let secure = url.scheme() == "https";
-        let known = self.offered.iter().any(|known| known == host);
-        let offered = secure && url.port().is_none() && known;
-        // A secret is never sent in the clear over the internet.
-        (self.asks_public || offered) && (secure || !has_secret)
+        let host = url.host_str().unwrap_or_default();
+        if is_cloud_metadata_host(host) || is_link_local_address(host) {
+            return Err("Base URL targets a blocked metadata or link-local host");
+        }
+        if self.is_private(host) {
+            return if self.asks_private {
+                Ok(())
+            } else {
+                Err(NO_PRIVATE)
+            };
+        }
+        let plain = url.scheme() == "https" && url.port().is_none();
+        let offered = plain && self.offered.iter().any(|known| known == host);
+        if is_known || self.asks_public || offered {
+            return Ok(());
+        }
+        Err("Public model endpoints are disabled on this server.")
+    }
+
+    /// Refuses to send a secret in the clear over the internet.
+    pub fn check_secret(&self, url: &Url, key: bool, headers: bool) -> Result<(), &'static str> {
+        let host = url.host_str().unwrap_or_default();
+        if !(key || headers) || url.scheme() == "https" || self.is_private(host) {
+            return Ok(());
+        }
+        Err(if headers {
+            "OpenAI-compatible endpoints that send an API key or custom headers must use HTTPS. Use an https:// URL, or omit the API key and custom headers on a private HTTP endpoint."
+        } else {
+            "OpenAI-compatible endpoints that send an API key must use HTTPS. Use an https:// URL, or omit the API key on a private HTTP endpoint."
+        })
+    }
+
+    /// Where a server is asked. Inside a container, the computer's own name leads to the container.
+    pub fn reached(&self, url: &Url) -> Url {
+        let mut url = url.clone();
+        let is_own = is_loopback_host(&normalize(url.host_str().unwrap_or_default()));
+        if let Some(host) = self.loopback.as_deref().filter(|_| is_own) {
+            // What is no host leaves the address as it was.
+            let _ = url.set_host(Some(host));
+        }
+        url
     }
 
     pub fn is_private(&self, host: &str) -> bool {

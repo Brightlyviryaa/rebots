@@ -3,6 +3,7 @@
 pub mod answer;
 pub mod body;
 pub mod client_error;
+pub mod connection_errors;
 pub mod dates;
 pub mod egress;
 pub mod environment;

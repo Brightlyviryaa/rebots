@@ -14,12 +14,12 @@ use crate::models::disconnect::{disconnect, preview};
 use crate::models::entry::Entry;
 use crate::models::offer::{Purpose, for_purpose, offered, with_connections};
 use crate::models::roles::{self, Patch, Place, Wanted, signal};
-use crate::models::{default, listing, media, role, settings};
+use crate::models::{default, listing, media, probe, role, settings};
 use crate::rpc::error::{Error, Refused};
 use crate::rpc::{Call, Handler, procedures};
 use crate::spaces::overrides::Holder;
 
-pub const PROCEDURES: [(&str, Handler); 16] = procedures![
+pub const PROCEDURES: [(&str, Handler); 18] = procedures![
     "models/backups" => backups,
     "models/credentials" => credentials,
     "models/deployment/get" => deployment,
@@ -28,6 +28,8 @@ pub const PROCEDURES: [(&str, Handler); 16] = procedures![
     "models/forRole" => for_role,
     "models/list" => list,
     "models/media" => media_models,
+    "models/probeCatalog" => probe_catalog,
+    "models/probeOpenAiCompatible" => probe_server,
     "models/rename" => rename,
     "models/replaceFallback" => replace_backup,
     "models/role" => view_role,
@@ -209,6 +211,14 @@ async fn save_settings(call: Call, input: Value) -> Result<Value, Error> {
     settings::save(&call, id, model, settings).await?;
     signal(&call);
     Ok(ok())
+}
+
+async fn probe_catalog(call: Call, input: Value) -> Result<Value, Error> {
+    probe::of_catalog(&call, given(&input, "provider"), given(&input, "apiKey")).await
+}
+
+async fn probe_server(call: Call, input: Value) -> Result<Value, Error> {
+    probe::of_server(&call, &input).await
 }
 
 async fn media_models(call: Call, input: Value) -> Result<Value, Error> {

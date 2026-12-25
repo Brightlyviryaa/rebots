@@ -5,19 +5,20 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use http::header::{ACCEPT, AUTHORIZATION, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
+use http::header::{ACCEPT, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
 use http::{Request, Uri};
 use rakazo_contract::value::Value;
 use rakazo_core::body::{Body, empty};
-use rakazo_core::egress::{Proxies, public_models};
+use rakazo_core::egress::{Proxies, private_models, public_models};
 use rakazo_core::failure::Failure;
 use rakazo_core::fetch::{self, Answered, fetch};
-use rakazo_core::js::{length, parse_json, trim};
+use rakazo_core::js::{parse_json, trim};
 use rakazo_core::upstream::{HttpClient, Trust, client};
 
-use super::catalog::{list_url, provider as known};
+use super::catalog::{canonical, list_url, provider as known};
 use super::live::{Asked, Cache, Times};
 use super::media::Lists;
+use super::probe::{KEY_CHECK, KEY_REFUSED, Wanted, list};
 use super::refresh::Renewals;
 use super::secret::THINKING;
 use crate::auth::audit::{self, Caller};
@@ -45,15 +46,8 @@ const ACCOUNTS: Times = Times {
     stale: Duration::from_secs(4 * HOUR.as_secs()),
 };
 
-const KEY_REFUSED: &str = "API key was rejected by the provider.";
 const NOT_A_KEY: &str = "Google API key authentication failed. Copy the full key from Google AI Studio, or create a new key there.";
-const BY_HAND: &str = "You can still Connect with an explicit model id.";
-const TOO_MANY: &str = "Model server returned too many or overly long model ids";
-const KEY_CHECK: Duration = Duration::from_secs(30);
-const LISTING: Duration = Duration::from_secs(5);
-const LIST_BYTES: usize = 8 * 1024 * 1024;
-const LIST_IDS: usize = 8_000;
-const ID_LENGTH: usize = 256;
+const NO_KEY: &str = "That doesn't look like an API key. Paste only the key.";
 
 /// Which version of the Codex app an account is asked as, so that answers do not change by
 /// themselves.
@@ -111,7 +105,9 @@ pub struct Outside {
     /// Asks a fixed address of a provider.
     pub plain: HttpClient,
     /// Asks a server that must not be on this server's own network.
-    servers: HttpClient,
+    pub servers: HttpClient,
+    /// Asks one that has to be on it, or on the operator's.
+    pub near: HttpClient,
     /// Whether an operator lets this server ask for lists at all.
     pub lists: bool,
     pub by_key: Cache<String>,
@@ -133,6 +129,7 @@ impl Outside {
         Ok(Self {
             plain: client(trust.connector(Proxies::of_node(env)?, None)),
             servers: client(trust.connector(Proxies::from_env(env)?, Some(public_models))),
+            near: client(trust.connector(Proxies::default(), Some(private_models))),
             lists,
             by_key: Cache::new(LISTS),
             by_account: Cache::new(ACCOUNTS),
@@ -144,7 +141,10 @@ impl Outside {
 
 pub fn header(name: &str, value: &str) -> Result<(HeaderName, HeaderValue), Failure> {
     let name = HeaderName::try_from(name).map_err(|error| Failure::of(&error))?;
-    let mut value = HeaderValue::from_str(value).map_err(|error| Failure::of(&error))?;
+    // A header carries one byte a character.
+    let bytes: Result<Vec<u8>, _> = value.chars().map(u8::try_from).collect();
+    let bytes = bytes.map_err(|error| Failure::of(&error))?;
+    let mut value = HeaderValue::from_bytes(&bytes).map_err(|error| Failure::of(&error))?;
     value.set_sensitive(true);
     Ok((name, value))
 }
@@ -180,12 +180,15 @@ pub async fn ask(
             audit::egress_refused(services, actor, caller, &failure).await;
             Err(failure)
         }
-        Ok(answer) if answer.status.is_redirection() => Err(Failure::new("fetch failed")),
+        Ok(answer) if matches!(answer.status.as_u16(), 301 | 302 | 303 | 307 | 308) => {
+            Err(Failure::new("fetch failed"))
+        }
         answer => answer,
     }
 }
 
 pub fn json(body: &[u8]) -> Option<Value> {
+    let body = body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(body);
     parse_json(&String::from_utf8_lossy(body)).ok()
 }
 
@@ -219,53 +222,28 @@ async fn refused_key(asker: &Asker, provider: &str, key: &str) -> Option<&'stati
     }
 }
 
-/// The ids in a provider's list of models.
-fn listed_ids(body: &Value) -> Result<Vec<String>, String> {
-    let lists = [body.at("data"), body.at("models")];
-    let Some(models) = lists.into_iter().find_map(Value::as_array) else {
-        let lacks = "Model server response did not include a models list.";
-        return Err(format!("{lacks} {BY_HAND}"));
-    };
-    let ids = models.iter().filter_map(|model| model.at("id").as_str());
-    let ids: Vec<String> = ids
-        .map(|id| trim(id).to_owned())
-        .filter(|id| !id.is_empty())
-        .collect();
-    if ids.len() > LIST_IDS || ids.iter().any(|id| length(id) > ID_LENGTH) {
-        return Err(TOO_MANY.into());
-    }
-    Ok(ids)
-}
-
 /// The models a provider of the catalog lists for a key, or what to tell the member who gave it.
 pub async fn models_of(asker: &Asker, provider: &str, key: &str) -> Result<Vec<String>, String> {
+    let provider = canonical(provider);
     let Some(url) = list_url(provider) else {
         return Err("This provider cannot be tested without saving.".into());
     };
     let key = trim(key);
+    if !key.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(NO_KEY.into());
+    }
     if let Some(refused) = refused_key(asker, provider, key).await {
         return Err(refused.into());
     }
-    let failed = |failure: Failure| failure.message;
-    let mut headers = HeaderMap::new();
-    headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-    if !key.is_empty() {
-        let (name, value) =
-            header(AUTHORIZATION.as_str(), &format!("Bearer {key}")).map_err(failed)?;
-        headers.insert(name, value);
-    }
-    let request = request(&format!("{url}/models"), headers, empty()).map_err(failed)?;
-    let client = &asker.services.outside.servers;
-    let answer = ask(asker, client, request, LISTING, LIST_BYTES).await;
-    let answer = answer.map_err(failed)?;
-    if !answer.status.is_success() {
-        let status = answer.status.as_u16();
-        return Err(format!("Model server returned {status}. {BY_HAND}"));
-    }
-    let body = answer.body.map_err(failed)?;
-    let body =
-        json(&body).ok_or_else(|| format!("Model server returned invalid JSON. {BY_HAND}"))?;
-    listed_ids(&body)
+    let wanted = Wanted {
+        url,
+        key,
+        headers: None,
+        anthropic: false,
+        is_known: true,
+        is_given: true,
+    };
+    list(asker, &wanted).await.map(|listed| listed.ids)
 }
 
 /// Asks for a key's list and keeps it only when it is one of this provider's models.

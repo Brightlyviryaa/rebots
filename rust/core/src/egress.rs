@@ -24,7 +24,9 @@ use tokio_rustls::TlsConnector;
 use tower_service::Service;
 use url::Url;
 
-use crate::hosts::{address, is_cloud_metadata_host, is_non_public_ip, normalize};
+use crate::hosts::{
+    address, is_cloud_metadata_host, is_link_local_address, is_non_public_ip, normalize,
+};
 use crate::js::{is_space, trim};
 use crate::sites::is_public_suffix;
 use crate::upstream::KEEPALIVE;
@@ -57,8 +59,7 @@ impl std::error::Error for Refused {}
 /// Says why none of a host's addresses may be connected to.
 pub type Check = fn(&[IpAddr]) -> Result<(), &'static str>;
 
-/// Lets a model provider's public addresses through, and nothing on this server's own network.
-pub fn public_models(addresses: &[IpAddr]) -> Result<(), &'static str> {
+fn models(addresses: &[IpAddr]) -> Result<(), &'static str> {
     if addresses.is_empty() {
         return Err("Model server did not resolve to an address");
     }
@@ -66,6 +67,24 @@ pub fn public_models(addresses: &[IpAddr]) -> Result<(), &'static str> {
     if addresses.iter().any(is_metadata) {
         return Err("Model server hostname resolved to a blocked metadata address");
     }
+    Ok(())
+}
+
+/// Lets through what a model server of the operator's own network may be on.
+pub fn private_models(addresses: &[IpAddr]) -> Result<(), &'static str> {
+    models(addresses)?;
+    let is_outside = |address: &IpAddr| {
+        !is_non_public_ip(*address) || is_link_local_address(&address.to_string())
+    };
+    if addresses.iter().any(is_outside) {
+        return Err("Local model server hostname resolved outside the private network");
+    }
+    Ok(())
+}
+
+/// Lets a model provider's public addresses through, and nothing on this server's own network.
+pub fn public_models(addresses: &[IpAddr]) -> Result<(), &'static str> {
+    models(addresses)?;
     if addresses.iter().copied().any(is_non_public_ip) {
         return Err("Public model server hostname resolved to a private address");
     }
@@ -306,6 +325,7 @@ async fn resolve(host: &str) -> io::Result<Vec<IpAddr>> {
     #[cfg(debug_assertions)]
     if let Some(fixed) = std::env::var("RAKAZO_TEST_RESOLVES_TO")
         .ok()
+        .filter(|_| host != "localhost")
         .and_then(|fixed| fixed.parse().ok())
     {
         return Ok(vec![fixed]);
@@ -497,5 +517,10 @@ mod tests {
             assert!(check(near).is_err(), "{near}");
         }
         assert!(public_models(&[]).is_err());
+        let check = |address: &str| private_models(&[address.parse().unwrap()]);
+        assert!(check("10.0.0.8").is_ok() && check("::1").is_ok());
+        for far in ["93.184.216.34", "169.254.169.254", "169.254.1.1", "fe80::1"] {
+            assert!(check(far).is_err(), "{far}");
+        }
     }
 }

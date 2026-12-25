@@ -30,10 +30,11 @@ const sides = ["typescript", "rust"];
 const tagOf = (side, index) => `${side[0]}${run}${index}x`;
 // An outage takes most of a minute and everyone else's connections, and live models need stand-ins
 // for their providers, so both are run by name.
+const LIVE = ["live-models", "model-probes"];
 const files = readdirSync(new URL("domains/", import.meta.url))
   .map((file) => file.slice(0, -4))
-  .filter((domain) => !["outage", "live-models"].includes(domain));
-const outside = asked.includes("live-models") ? await providers() : {};
+  .filter((domain) => ![...LIVE, "outage"].includes(domain));
+const outside = asked.some((domain) => LIVE.includes(domain)) ? await providers() : {};
 const ports = { typescript: 3951, rust: 3952 };
 const data = mkdtempSync(join(tmpdir(), "rakazo-api-parity-"));
 const env = {

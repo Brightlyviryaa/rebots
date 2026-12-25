@@ -249,7 +249,8 @@ async fn artifact(db: &Database, request: &Value) -> Answer {
     let mut out;
     if request["open"] == true {
         out = Vec::new();
-        let mut opener = Opener::new(ring.clone(), string(request, "file"));
+        let (space, file) = (string(request, "space"), string(request, "file"));
+        let mut opener = Opener::new(ring.clone(), space, file);
         for piece in bytes.chunks(size) {
             opener.push(piece, &mut out).await?;
         }

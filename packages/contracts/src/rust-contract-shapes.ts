@@ -21,6 +21,7 @@ import { ComputerHomeInventorySchema, ComputerSaveLimitSchema } from "./computer
 import { DeviceActionId, DeviceActions } from "./devices/device-actions.js";
 import { RunStatus } from "./ids.js";
 import { ScopedBatchAction } from "./integrations/approvals.js";
+import { MeetingTurnSchema } from "./meetings/meetings.js";
 import {
   ModelApiProtocolSchema,
   ModelContextLimitsSchema,
@@ -40,6 +41,7 @@ export const rustShapes: Record<string, ZodType> = {
   "bot/template": BotTemplateContentSchema,
   "computer/inventory": ComputerHomeInventorySchema.nullable(),
   "computer/save-limit": ComputerSaveLimitSchema.nullable(),
+  "meeting/turns": MeetingTurnSchema.array(),
   "model/cache": ModelContextLimitsSchema.shape.cacheCapabilities,
   "model/display": ModelDisplaySchema.nullable(),
   "model/listed": ListedModelDetailsSchema,

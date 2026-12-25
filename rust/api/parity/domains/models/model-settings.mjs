@@ -1,6 +1,6 @@
 // The connection a main model runs on, the settings of a connection's models, and the models an
 // organization shares.
-import { ago } from "../world.mjs";
+import { ago } from "../../world.mjs";
 import {
   call,
   choice,

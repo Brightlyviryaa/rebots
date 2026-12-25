@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { text } from "../blocks.mjs";
 import { workspace } from "../workspace.mjs";
 import { ago, NOW } from "../world.mjs";
-import { within } from "./models.mjs";
+import { within } from "./models/models.mjs";
 
 const { createSealedBoxKey } = await workspace("@rakazo/core/node/sealed-box");
 

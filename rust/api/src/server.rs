@@ -28,13 +28,17 @@ use crate::config::Settings;
 use crate::http::client_build::{Minimums, SERVER_BUILD_HEADER, describe};
 use crate::http::client_ip::ClientIp;
 use crate::http::origins::Origins;
-use crate::rpc::error::{hit_outage, is_outage};
+use crate::http::plain::{self, Route};
+use crate::rpc::error::{RETRY_SECONDS, hit_outage, is_outage};
 use crate::rpc::{Reply, Rpc, Sent, Services};
 
 const RPC: &str = "/rpc/";
 const ROUTE: &str = "/rpc/*";
-/// Seconds a client waits before it asks again while the database fails over.
-const RETRY_SECONDS: &str = "5";
+
+enum Ported {
+    Procedure(String),
+    Plain(Route),
+}
 
 pub struct App {
     log: Logger,
@@ -88,16 +92,22 @@ impl App {
         })
     }
 
-    /// The ported procedure a request calls. One that says anything twice is left to Node, which
+    /// What a request asks for, when it is ported. One that says anything twice is left to Node, which
     /// has its own way to choose.
-    fn ported(&self, request: &Request<Incoming>) -> Option<String> {
+    fn ported(&self, request: &Request<Incoming>) -> Option<Ported> {
         let headers = request.headers();
         let plain = [HOST, COOKIE, AUTHORIZATION, CONTENT_TYPE]
             .into_iter()
             .all(|name| once(headers, name));
-        let path = request.uri().path().strip_prefix(RPC)?;
-        (request.method() == Method::POST && plain && self.rpc.is_ported(path))
-            .then(|| path.to_owned())
+        let (method, path) = (request.method(), request.uri().path());
+        if !plain {
+            return None;
+        }
+        let Some(path) = path.strip_prefix(RPC) else {
+            return Route::of(&self.rpc.services, method, path).map(Ported::Plain);
+        };
+        let ported = *method == Method::POST && self.rpc.is_ported(path);
+        ported.then(|| Ported::Procedure(path.to_owned()))
     }
 
     async fn forward<B>(&self, caller: &Caller, request: Request<B>) -> Response<Body>
@@ -258,7 +268,7 @@ pub async fn answer(
         let joined = upstream.forward_socket(&url, request, called_by, &app.tasks, &peer.kill);
         return joined.await;
     }
-    let Some(path) = app.ported(&request) else {
+    let Some(ported) = app.ported(&request) else {
         return Ok(app.forward(&caller, request).await);
     };
     // A change that has begun is finished, audited and signalled, even when the client leaves.
@@ -267,7 +277,22 @@ pub async fn answer(
     let tasks = app.tasks.clone();
     let work = tasks.spawn(async move {
         let (method, headers) = (request.method().clone(), request.headers().clone());
-        let work = Box::pin(app.rpc(&path, &caller, request));
+        let work = async {
+            match ported {
+                Ported::Procedure(path) => Box::pin(app.rpc(&path, &caller, request)).await,
+                Ported::Plain(route) => {
+                    let App {
+                        rpc,
+                        sessions,
+                        origins,
+                        ..
+                    } = &*app;
+                    let services = &rpc.services;
+                    let work = plain::answer(services, sessions, origins, route, &caller, request);
+                    Box::pin(work).await
+                }
+            }
+        };
         match logged_unless(&app.log, method, &headers, &gone, work).await {
             Ok(response) => response,
             Err(request) => app.forward(&caller, *request).await,

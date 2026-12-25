@@ -1,4 +1,4 @@
-import { ago, NOW } from "../world.mjs";
+import { ago, NOW } from "../../world.mjs";
 
 const text = (words, extra = {}) => ({ kind: "text", text: words, ...extra });
 const received = (extra = {}) => ({

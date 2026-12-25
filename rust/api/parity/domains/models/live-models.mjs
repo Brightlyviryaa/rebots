@@ -1,7 +1,7 @@
 // What model providers list for a member's own keys and accounts now. Run by name, as both APIs
 // then reach only the providers that providers.mjs stands in for.
-import { asked, token } from "../providers.mjs";
-import { DAY } from "../world.mjs";
+import { asked, token } from "../../providers.mjs";
+import { DAY } from "../../world.mjs";
 import { call, choice, connect, key, oauth, saved } from "./models.mjs";
 
 const groq = (word, more) => [(tag) => ["groq", key({ key: `${tag}-${word}` }), more]];

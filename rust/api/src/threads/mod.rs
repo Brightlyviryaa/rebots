@@ -10,6 +10,7 @@ pub mod live;
 pub mod messages;
 pub mod pages;
 pub mod pins;
+pub mod point;
 pub mod reads;
 pub mod replies;
 pub mod retry;

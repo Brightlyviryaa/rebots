@@ -9,6 +9,7 @@ use http::header::{
 };
 use http::{HeaderMap, HeaderValue};
 use rakazo_core::headers::joined;
+use rakazo_core::js::trim;
 use url::Url;
 
 /// Native apps always send this scheme.
@@ -47,6 +48,12 @@ fn variants(origin: &str) -> Vec<String> {
     found
 }
 
+/// Whether a browser's cookies say who sent the request.
+fn by_cookies(headers: &HeaderMap) -> bool {
+    let bearer = joined(headers, AUTHORIZATION).is_some_and(|value| value.starts_with("Bearer "));
+    headers.contains_key(COOKIE) && !bearer
+}
+
 pub struct Origins {
     web: HeaderValue,
     trusted: HashSet<String>,
@@ -83,11 +90,18 @@ impl Origins {
     /// Whether a browser's cookies came with a request another site started. `SameSite=Lax` still
     /// sends them from a sibling subdomain.
     pub fn cross_site_cookies(&self, headers: &HeaderMap) -> bool {
-        let bearer =
-            joined(headers, AUTHORIZATION).is_some_and(|value| value.starts_with("Bearer "));
-        headers.contains_key(COOKIE)
-            && !bearer
-            && joined(headers, ORIGIN).is_some_and(|origin| !self.trusts(&origin))
+        by_cookies(headers) && joined(headers, ORIGIN).is_some_and(|origin| !self.trusts(&origin))
+    }
+
+    /// The same, and also a page another site opened or embedded. Browsers name no origin then,
+    /// only what kind of site it was.
+    pub fn cross_site_get(&self, headers: &HeaderMap) -> bool {
+        let site = joined(headers, "sec-fetch-site").unwrap_or_default();
+        let site = trim(&site).to_lowercase();
+        self.cross_site_cookies(headers)
+            || by_cookies(headers)
+                && !headers.contains_key(ORIGIN)
+                && matches!(site.as_str(), "cross-site" | "same-site")
     }
 
     /// Lets the page that sent the request read the answer, when it is one of ours.
@@ -111,7 +125,7 @@ impl Origins {
             ACCESS_CONTROL_EXPOSE_HEADERS,
             HeaderValue::from_static("x-rakazo-build,x-voice-id"),
         );
-        answer.insert(VARY, HeaderValue::from_static("Origin"));
+        answer.append(VARY, HeaderValue::from_static("Origin"));
     }
 }
 

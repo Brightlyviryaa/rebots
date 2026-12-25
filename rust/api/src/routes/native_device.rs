@@ -111,7 +111,7 @@ impl<'a> Device<'a> {
     fn topic(&self) -> String {
         let actor = &self.call.actor;
         let session = [&actor.space_id, &actor.user_id, &self.call.session_id];
-        format!("native-calendar:{}", digest(&json_text(&session)))
+        format!("native-calendar:{}", digest(json_text(&session)))
     }
 }
 

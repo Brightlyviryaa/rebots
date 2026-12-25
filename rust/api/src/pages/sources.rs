@@ -134,7 +134,7 @@ pub fn widget(contract: &Contract, source: &str) -> Option<Value> {
         "snapshot".into()
     } else {
         let paths: Vec<Value> = fields.iter().map(|it| it.at("path").clone()).collect();
-        digest(&json_text(&Value::Array(vec![live, paths.into()])))
+        digest(json_text(&Value::Array(vec![live, paths.into()])))
     };
     let item = |field: &Value| {
         let value = shown(data.unwrap_or(&Value::Undefined), field.at("path"));

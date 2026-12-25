@@ -1,5 +1,5 @@
 // Which models a member picks for each purpose.
-import { ago } from "../world.mjs";
+import { ago } from "../../world.mjs";
 import { call, choice, cli, connect, key, oauth, saved, server, within } from "./models.mjs";
 
 const PEOPLE = {

@@ -221,7 +221,7 @@ async fn start_side_chat(call: Call, input: Value) -> Result<Value, Error> {
     let nonce = input.at("clientNonce").as_str();
     let id = match nonce.filter(|nonce| !nonce.is_empty()) {
         // Asked again, the same chat takes what is sent, so that it is not sent twice.
-        Some(nonce) => digest(&json_text(&[&target.thread, user, nonce])),
+        Some(nonce) => digest(json_text(&[&target.thread, user, nonce])),
         None => row_id::create()?,
     };
     let sql = r#"INSERT INTO "threads" ("id", "spaceId", "userId", "memberUserId", "sideChatOfMessageId")

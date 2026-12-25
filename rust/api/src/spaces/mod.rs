@@ -276,6 +276,18 @@ pub async fn lock_for_content(tx: &Transaction, actor: &Actor) -> Result<(), Err
     Ok(())
 }
 
+/// Refuses work for a Space that is going or paused, and holds off both until the transaction ends.
+pub async fn assert_works(tx: &Transaction, space: &str) -> Result<(), Error> {
+    let sql = "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))::text";
+    tx.rows(sql, &[&space]).await?;
+    let sql = r#"SELECT 1 FROM "spaces"
+        WHERE "id" = $1 AND ("deletingAt" IS NOT NULL OR "pausedAt" IS NOT NULL)"#;
+    match tx.first(sql, &[&space]).await? {
+        Some(_) => Err(being_deleted()),
+        None => Ok(()),
+    }
+}
+
 /// Names a Space anew, for its owner and from another Space of the same organization.
 pub async fn rename(call: &Call, db: &Scoped, space_id: &str, name: &str) -> Result<(), Error> {
     let user_id = &call.actor.user_id;

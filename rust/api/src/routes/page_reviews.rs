@@ -389,11 +389,7 @@ async fn comment(call: Call, input: Value) -> Result<Value, Error> {
     let author = &call.actor.user_id;
     let page_id = given(&input, "pageId");
     // The same submission is the same comment, however often it arrives.
-    let id = digest(&json_text(&[
-        page_id,
-        author,
-        given(&input, "submissionId"),
-    ]));
+    let id = digest(json_text(&[page_id, author, given(&input, "submissionId")]));
     let (tx, page) = writing(&call, page_id, false).await?;
     if is_new(&tx, &id, &input).await? {
         if input.at("version").as_number() != Some(f64::from(page.version)) {

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::body::{Body, Deadline, full, read_limited};
 
 /// How long a body may take to arrive.
-const BODY_LIMIT: Duration = Duration::from_secs(300);
+pub const BODY_LIMIT: Duration = Duration::from_secs(300);
 
 fn respond(status: StatusCode, kind: &'static str, body: impl Into<Bytes>) -> Response<Body> {
     let mut response = Response::new(full(body));

@@ -1,5 +1,5 @@
-import { ago, DAY } from "../world.mjs";
-import { first, stored } from "./vault.mjs";
+import { ago, DAY } from "../../world.mjs";
+import { first, stored } from "../vault.mjs";
 
 export const json = (value) => JSON.stringify(value);
 export const server = (extra) =>

@@ -3,6 +3,7 @@
 
 mod accounts;
 mod approvals;
+mod artifacts;
 pub mod auth;
 pub mod bots;
 mod computers;
@@ -23,6 +24,7 @@ mod routines;
 pub mod rpc;
 pub mod server;
 mod spaces;
+mod storage;
 mod stored;
 mod threads;
 mod time_zones;
@@ -30,3 +32,4 @@ mod updater;
 mod vault;
 
 pub use models::outside::Outside;
+pub use storage::Files;

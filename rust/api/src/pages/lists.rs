@@ -239,7 +239,7 @@ pub async fn write(call: Call, input: Value) -> Result<Value, Error> {
                 &user,
                 change.at("clientNonce"),
             ];
-            digest(&json_text(&named)).chars().take(32).collect()
+            digest(json_text(&named)).chars().take(32).collect()
         }
     };
     let mut asked: Object = [("collectionId", collection.as_str())]

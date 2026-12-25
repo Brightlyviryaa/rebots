@@ -134,6 +134,9 @@ or end, one that opens no organization yet, or one of an account that may not si
 TypeScript API has to trust the address `rakazo-api` calls from (`TRUSTED_PROXIES`), because the
 caller's address arrives in `CLIENT_IP_HEADER`.
 
+Files are kept in `DATA_DIR`, so both have to see the same folder there. A deployment that keeps
+them in object storage passes everything about files on.
+
 `api/generated` holds the model catalog, what each provider of models and computers needs, and
 connector names; `packages/adapters/src/rust-adapter-fixtures.test.ts` writes the first two, so run it
 with `vitest -u` after changing those lists.
@@ -208,6 +211,8 @@ All deliberate:
   a heading's own text, and ends a footnote sooner. It takes a message of over 5,000 lines, 10,000
   marks or 100 levels as it is written; TypeScript fails on some of those.
 - A page of a chat before a place no message can have is the newest one. TypeScript fails.
+- An upload whose client leaves is logged with status 499 and no error of its own, and one that
+  takes over five minutes to arrive is refused.
 - A schedule that is a date, as `Date` would read it, is refused as no schedule.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.

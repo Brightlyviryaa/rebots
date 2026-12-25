@@ -1,4 +1,4 @@
-import { ago } from "../world.mjs";
+import { ago } from "../../world.mjs";
 
 const PHOTO = "data:image/png;base64,iVBORw0KGgo=";
 const text = (words) => ({ kind: "text", text: words });

@@ -12,7 +12,7 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start as providers } from "./providers.mjs";
 import { AUTH_SECRET, ENCRYPTION_KEY, UPDATER, World } from "./world.mjs";
@@ -31,9 +31,13 @@ const tagOf = (side, index) => `${side[0]}${run}${index}x`;
 // An outage takes most of a minute and everyone else's connections, and live models need stand-ins
 // for their providers, so both are run by name.
 const LIVE = ["live-models", "model-probes"];
-const files = readdirSync(new URL("domains/", import.meta.url))
-  .map((file) => file.slice(0, -4))
-  .filter((domain) => ![...LIVE, "outage"].includes(domain));
+/** The file of each part of the contract, by its name. */
+const domains = new Map(
+  readdirSync(new URL("domains/", import.meta.url), { recursive: true })
+    .filter((file) => file.endsWith(".mjs"))
+    .map((file) => [basename(file, ".mjs"), file]),
+);
+const files = [...domains.keys()].filter((domain) => ![...LIVE, "outage"].includes(domain));
 const outside = asked.some((domain) => LIVE.includes(domain)) ? await providers() : {};
 const ports = { typescript: 3951, rust: 3952 };
 const data = mkdtempSync(join(tmpdir(), "rakazo-api-parity-"));
@@ -134,7 +138,7 @@ function send(side, step) {
   if (step.as) headers.cookie ??= world.cookie(step.as);
   if (body !== undefined) headers["content-type"] ??= "application/json";
   for (const name of Object.keys(headers)) if (headers[name] === null) delete headers[name];
-  const path = step.url ?? `/rpc/${step.call}`;
+  const path = step.address?.(world) ?? step.url ?? `/rpc/${step.call}`;
   return new Promise((resolve, reject) => {
     const request = http.request(
       {
@@ -153,6 +157,7 @@ function send(side, step) {
             status: response.statusCode,
             headers: response.headers,
             body: Buffer.concat(chunks).toString("utf8"),
+            length: Buffer.concat(chunks).length,
           });
         response.on("data", (chunk) => {
           chunks.push(chunk);
@@ -181,6 +186,7 @@ function headersOf(world, headers) {
   for (const pair of kept)
     if (pair[0] === "set-cookie")
       pair[1] = pair[1].map((cookie) => world.plain(cookie).replace(/\.[^.;]+;/, ".signature;"));
+    else pair[1] = world.plain(pair[1]);
   return Object.fromEntries(kept.sort(([one], [two]) => (one < two ? -1 : 1)));
 }
 const LOGGED_ONCE = [
@@ -299,7 +305,11 @@ async function runStep(domain, step) {
     return typeof json === "string" ? json.split(/\n+/).filter(Boolean).sort() : sorted(json);
   });
   same(name, "headers", (side) => headersOf(worlds[side], answers[side].headers));
-  for (const side of sides) step.save?.(worlds[side], JSON.parse(answers[side].body).json);
+  if (step.save)
+    for (const side of sides) {
+      const answer = JSON.parse(answers[side].body);
+      step.save(worlds[side], answer.json ?? answer);
+    }
   const native = !step.crossed && (step.native ?? true);
   const finished = (side) =>
     logs[side].get(answers[side].id)?.some((event) => event.message === "http.request.completed");
@@ -329,9 +339,12 @@ async function runStep(domain, step) {
 for (const [index, domain] of (asked.length ? asked : files.sort()).entries()) {
   for (const side of sides) {
     worlds[side] = new World(tagOf(side, index), owner);
+    worlds[side].data = data;
     await worlds[side].seed();
   }
-  const { seed, steps, tables, queries, requests } = await import(`./domains/${domain}.mjs`);
+  const { seed, steps, tables, queries, requests } = await import(
+    `./domains/${domains.get(domain)}`
+  );
   for (const side of sides) await seed?.(worlds[side]);
   const before = checks;
   heard = 0;

@@ -1,6 +1,6 @@
 // What a member's own server or a provider of the catalog lists before it is connected. Run by
 // name, as both APIs then reach only the servers that providers.mjs stands in for.
-import { asked } from "../providers.mjs";
+import { asked } from "../../providers.mjs";
 import { call, connect, key, saved, server } from "./models.mjs";
 
 const FAR = "https://models.example.com";

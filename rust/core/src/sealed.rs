@@ -157,8 +157,8 @@ impl Sealer {
 }
 
 /// Names a credential without keeping a second copy of it.
-pub fn digest(credential: &str) -> String {
-    hex::encode(Sha256::digest(credential.as_bytes()))
+pub fn digest(content: impl AsRef<[u8]>) -> String {
+    hex::encode(Sha256::digest(content.as_ref()))
 }
 
 #[cfg(test)]

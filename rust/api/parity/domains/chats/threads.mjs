@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { ALLOW, ask, EVERY, file, product, received, recorded, sent, text } from "../blocks.mjs";
-import { ago, DAY, NOW } from "../world.mjs";
+import { ALLOW, ask, EVERY, file, product, received, recorded, sent, text } from "../../blocks.mjs";
+import { ago, DAY, NOW } from "../../world.mjs";
 
 /** A reply to an earlier message of the same chat, by that one's place. */
 const replyTo = (seq, extra = {}) => ({ replies: seq, ...extra });

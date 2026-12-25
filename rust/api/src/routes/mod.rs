@@ -3,6 +3,7 @@
 mod account;
 mod api_keys;
 mod approvals;
+mod artifacts;
 mod availability;
 mod billing;
 mod boards;
@@ -57,6 +58,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .into_iter()
         .chain(api_keys::PROCEDURES)
         .chain(approvals::PROCEDURES)
+        .chain(artifacts::PROCEDURES)
         .chain(availability::PROCEDURES)
         .chain(billing::PROCEDURES)
         .chain(bot_templates::PROCEDURES)

@@ -126,7 +126,7 @@ fn save_limit(services: &Services, computer: &Computer) -> Option<Value> {
     }
     let same_disk = || {
         let reference = computer.provider_ref.as_deref().unwrap_or_default();
-        let disk = digest(&json_text(&[computer.kind.as_str(), reference]));
+        let disk = digest(json_text(&[computer.kind.as_str(), reference]));
         !reference.is_empty() && last.at("disk").as_str() == Some(&disk)
     };
     let generation = last.at("generation").as_number()?;

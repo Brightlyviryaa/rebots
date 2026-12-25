@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 // `PARITY_ENV='{"INBOUND_EMAIL_DOMAIN":"bots.example.com","INBOUND_EMAIL_SECRET":"parity-inbound-secret-0123456789abcdef"}'`
 // lets the server receive email.
-import { ago } from "../world.mjs";
-import { cli, connect, key } from "./models.mjs";
+import { ago } from "../../world.mjs";
+import { cli, connect, key } from "../models/models.mjs";
 
 const json = (value) => JSON.stringify(value);
 const LATER = "2099-03-01T09:00:00.000Z";

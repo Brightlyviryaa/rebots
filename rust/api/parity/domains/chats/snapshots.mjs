@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { ask, file, text } from "../blocks.mjs";
-import { DAY, NOW } from "../world.mjs";
+import { ask, file, text } from "../../blocks.mjs";
+import { DAY, NOW } from "../../world.mjs";
 
 const providers = new URL("../../generated/providers.json", import.meta.url);
 const KINDS = [...Object.keys(JSON.parse(readFileSync(providers)).computers), "vanished"];

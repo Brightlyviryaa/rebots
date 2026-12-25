@@ -1,7 +1,7 @@
 //! The API's environment, read once. Anything invalid refuses to start. The variables are the
 //! TypeScript API's, plus `API_UPSTREAM`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use http::header::HeaderName;
 use rakazo_contract::Contract;
@@ -85,6 +85,8 @@ pub struct Site {
     pub computers: Computers,
     /// The operator's own pages in the app's menu.
     pub nav_links: Value,
+    /// Whether files are kept in object storage instead of on this server's disk.
+    pub object_storage: bool,
     /// The largest file, in bytes, and how many a message may carry.
     pub upload_bytes: usize,
     pub attachments: i32,
@@ -180,6 +182,8 @@ impl Site {
 }
 
 pub struct Settings {
+    /// The folder that files are kept in, which the TypeScript API keeps them in too.
+    pub data: PathBuf,
     /// Where the TypeScript API answers what is not ported.
     pub upstream: Target,
     pub site: Site,
@@ -468,6 +472,7 @@ impl Settings {
             scripted: env("AGENT_RUNTIME").as_deref() == Some("scripted"),
             computers: Computers::from_env(env),
             nav_links: nav_links(env, contract)?,
+            object_storage: optional(env, "OBJECT_STORAGE_BUCKET").is_some(),
             upload_bytes: upload * MIB,
             attachments: positive(
                 env,
@@ -488,6 +493,7 @@ impl Settings {
                 .any(|name| env(name).is_some_and(|value| !value.is_empty())),
         };
         Ok(Self {
+            data: root.join(env("DATA_DIR").as_deref().unwrap_or("data")),
             site,
             upstream: Target::parse("API_UPSTREAM", &upstream)?,
             origins: Origins::new(&web_origin, &[&api_url, &auth_url], extra, production)?,

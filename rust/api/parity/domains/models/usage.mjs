@@ -1,4 +1,4 @@
-import { DAY, NOW } from "../world.mjs";
+import { DAY, NOW } from "../../world.mjs";
 
 const HOUR = DAY / 24;
 

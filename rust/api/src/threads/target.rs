@@ -112,6 +112,17 @@ impl Target {
         }
     }
 
+    /// The bot files of this chat are kept with: a group's first one.
+    pub fn first_bot(&self) -> Result<&str, Error> {
+        match &self.chat {
+            Chat::Bot(bot) => Ok(&bot.id),
+            Chat::Group { members, .. } => match members.first() {
+                Some(first) => Ok(&first.bot),
+                None => Err(Error::Missing),
+            },
+        }
+    }
+
     pub fn name(&self) -> &str {
         match &self.chat {
             Chat::Bot(bot) => &bot.name,

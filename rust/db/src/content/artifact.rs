@@ -135,6 +135,7 @@ impl Sealer {
 /// file is complete.
 pub struct Opener {
     keys: KeyRing,
+    space_id: String,
     file_id: String,
     segments: Option<Segments>,
     pending: BytesMut,
@@ -149,9 +150,11 @@ fn truncated() -> Failure {
 }
 
 impl Opener {
-    pub fn new(keys: KeyRing, file_id: impl Into<String>) -> Self {
+    /// Opens a file of this Space only, so one copied from another stays closed.
+    pub fn new(keys: KeyRing, space_id: impl Into<String>, file_id: impl Into<String>) -> Self {
         Self {
             keys,
+            space_id: space_id.into(),
             file_id: file_id.into(),
             segments: None,
             pending: BytesMut::new(),
@@ -189,6 +192,10 @@ impl Opener {
             return Ok(false);
         };
         let key = self.keys.by_id(&id).await?;
+        if key.space_id != self.space_id {
+            let message = "Encrypted artifact belongs to another space";
+            return Err(decryption_failure(message));
+        }
         self.segments = Segments::new(key, &header, &self.file_id);
         self.pending.advance(length);
         Ok(true)

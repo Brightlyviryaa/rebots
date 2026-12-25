@@ -2,12 +2,12 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rakazo_api::Outside;
 use rakazo_api::config::Settings;
 use rakazo_api::realtime::Signals;
 use rakazo_api::rpc::Services;
 use rakazo_api::rpc::labs::Deployment;
 use rakazo_api::server::{App, answer};
+use rakazo_api::{Files, Outside};
 use rakazo_contract::Contract;
 use rakazo_core::environment::Environment;
 use rakazo_core::js::{parse_number, safe_integer};
@@ -86,6 +86,7 @@ async fn run() -> Result<(), StartError> {
         log: log.clone(),
         signals,
         site: settings.site.clone(),
+        files: Files::new(&settings.data, db.vault().ring().clone()),
         sealer: Arc::new(Sealer::new(encryption_key(&env)?)),
         page_lists: Default::default(),
         client: client.clone(),

@@ -1,4 +1,4 @@
-import { ago } from "../world.mjs";
+import { ago } from "../../world.mjs";
 
 export async function seed(world) {
   const section = (name, extra = {}) =>

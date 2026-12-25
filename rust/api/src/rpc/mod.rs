@@ -29,6 +29,7 @@ use crate::pages::lists::PageLists;
 use crate::realtime::Signals;
 use crate::releases::Releases;
 use crate::routes;
+use crate::storage::Files;
 use crate::stored::Warned;
 use error::{Error, Refused};
 use labs::Deployment;
@@ -52,6 +53,7 @@ pub struct Services {
     pub log: Logger,
     pub signals: Signals,
     pub site: Site,
+    pub files: Files,
     /// Encrypts the credentials members store.
     pub sealer: Arc<Sealer>,
     pub page_lists: PageLists,
@@ -74,6 +76,19 @@ pub struct Call {
 }
 
 impl Call {
+    pub fn of(services: &Arc<Services>, member: Member, caller: &Caller) -> Self {
+        let Member {
+            actor, session_id, ..
+        } = member;
+        Self {
+            services: services.clone(),
+            db: services.db.tenant(&actor.space_id, &actor.user_id),
+            actor,
+            session_id,
+            caller: caller.clone(),
+        }
+    }
+
     /// Records a change that is already made in the audit log of the organization it is about.
     pub async fn record(&self, change: Change<'_>) {
         let Services { db, log, .. } = &*self.services;
@@ -185,6 +200,9 @@ const SEALED_PARTS: [&str; 4] = ["agentSecrets/", "autoReview/", "botSecrets/", 
 /// Asks the services that keep logins what they hold first, which the TypeScript API still does.
 const PROVIDED: &str = "vault/list";
 
+/// Files in object storage, which the TypeScript API still reads and writes.
+const STORED: &str = "artifacts/";
+
 /// Procedures that may set what a routine watches, for which the TypeScript API still asks the
 /// bot's apps and its computer.
 const WATCHED: [&str; 2] = ["routines/create", "routines/update"];
@@ -273,6 +291,7 @@ impl Rpc {
             || site.apns && PUSHED.contains(&path)
             || site.meetings && path == MEETING
             || site.login_providers && path == PROVIDED
+            || site.object_storage && path.starts_with(STORED)
             || site.secrets_elsewhere && sealed();
         self.handlers.contains_key(path) && !elsewhere
     }
@@ -319,14 +338,8 @@ impl Rpc {
         }
         self.services.labs.require(path, &member.labs)?;
         let input = checked_input(&procedure, given.clone())?;
-        let actor = member.actor;
-        let call = Call {
-            services: self.services.clone(),
-            db: self.services.db.tenant(&actor.space_id, &actor.user_id),
-            actor: actor.clone(),
-            session_id: member.session_id,
-            caller: caller.clone(),
-        };
+        let actor = member.actor.clone();
+        let call = Call::of(&self.services, member, caller);
         let output = handler(call, input).await?;
         let output = procedure.output(output).map_err(Error::Output)?;
         if let Some(event) = procedure_event(path, &given, &output) {

@@ -1,6 +1,6 @@
-import { ask, received, text } from "../blocks.mjs";
-import { ago, NOW } from "../world.mjs";
-import { within } from "./models.mjs";
+import { ask, received, text } from "../../blocks.mjs";
+import { ago, NOW } from "../../world.mjs";
+import { within } from "../models/models.mjs";
 
 /** The same draw for the same seed. */
 function dice(seed) {

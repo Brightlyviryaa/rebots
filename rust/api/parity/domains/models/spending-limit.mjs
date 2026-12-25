@@ -1,4 +1,4 @@
-import { ago } from "../world.mjs";
+import { ago } from "../../world.mjs";
 
 export async function seed(world) {
   await world.owner.query(`UPDATE "user" SET "timezone" = 'Asia/Jakarta' WHERE "id" = $1`, [

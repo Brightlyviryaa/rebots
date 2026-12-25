@@ -1,6 +1,6 @@
-import { text } from "../blocks.mjs";
-import { workspace } from "../workspace.mjs";
-import { DAY, NOW } from "../world.mjs";
+import { text } from "../../blocks.mjs";
+import { workspace } from "../../workspace.mjs";
+import { DAY, NOW } from "../../world.mjs";
 
 const { createSealedBoxKey } = await workspace("@rakazo/core/node/sealed-box");
 

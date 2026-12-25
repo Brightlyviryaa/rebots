@@ -1,5 +1,5 @@
-import { ask, text } from "../blocks.mjs";
-import { ago } from "../world.mjs";
+import { ask, text } from "../../blocks.mjs";
+import { ago } from "../../world.mjs";
 
 const policy = (extra = {}) => ({
   teamChatAmbientEnabled: null,

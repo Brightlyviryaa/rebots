@@ -10,6 +10,8 @@ use rakazo_db::query::Retryable;
 
 use super::Services;
 
+/// Seconds a client waits before it asks again while the database fails over.
+pub const RETRY_SECONDS: &str = "5";
 const DATABASE_UNAVAILABLE: &str = "db.unavailable";
 /// Issues of one failed check that are logged.
 const LOGGED_ISSUES: usize = 10;

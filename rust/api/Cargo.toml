@@ -14,6 +14,7 @@ futures-util.workspace = true
 hmac.workspace = true
 hex.workspace = true
 http.workspace = true
+http-body-util.workspace = true
 hyper.workspace = true
 indexmap.workspace = true
 if-addrs = "0.16.0"
@@ -23,6 +24,7 @@ rakazo-contract.workspace = true
 rakazo-core.workspace = true
 rakazo-db.workspace = true
 regress.workspace = true
+rustix.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true

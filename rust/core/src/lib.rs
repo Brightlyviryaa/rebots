@@ -1,6 +1,7 @@
 //! What every Rakazo service written in Rust shares.
 
 pub mod answer;
+pub mod attachments;
 pub mod body;
 pub mod client_error;
 pub mod connection_errors;

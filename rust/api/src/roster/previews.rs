@@ -194,6 +194,7 @@ impl Triggers {
     }
 }
 
+#[derive(Default)]
 pub struct Previews {
     /// By chat, where a message has text.
     pub texts: HashMap<String, String>,

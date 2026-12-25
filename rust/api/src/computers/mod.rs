@@ -1,5 +1,6 @@
 //! The computers bots work on. Mirrors `packages/db/src/computers/computers.ts`.
 
+pub mod assign;
 pub mod status;
 
 use rakazo_db::query::Queries;

@@ -119,8 +119,11 @@ const BILLED: [&str; 5] = [
 /// Parts of the contract the TypeScript API still answers wherever organizations pay.
 const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
 /// Events for a product analytics provider, which the TypeScript API still sends.
-const TRACKED: [&str; 5] = [
+const TRACKED: [&str; 8] = [
     "analytics/",
+    "bots/create",
+    "bots/duplicate",
+    "bots/update",
     "models/disconnect",
     "routines/create",
     "routines/remove",
@@ -140,7 +143,7 @@ const PUSHED: [&str; 4] = [
     "notifications/unregisterPush",
 ];
 /// Says what a bot may do in meetings, which the TypeScript API still knows where they are on.
-const MEETING: &str = "bots/get";
+const MEETING: [&str; 2] = ["bots/get", "bots/setAccess"];
 /// Procedures that answer what this server offers the person. The TypeScript API still knows it
 /// where members pay, or where a provider of meetings or of purchases is on.
 const OFFERS: [&str; 4] = [
@@ -151,8 +154,10 @@ const OFFERS: [&str; 4] = [
 ];
 /// Parts of the contract about which model runs for whom, which the TypeScript API still knows
 /// where members pay for models.
-const SOLD: [&str; 5] = [
+const SOLD: [&str; 7] = [
     "autoReview/",
+    "bots/create",
+    "bots/update",
     "models/",
     "routines/create",
     "routines/update",
@@ -168,11 +173,13 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 25] = [
+const SEALED: [&str; 27] = [
     "bootstrap",
+    "bots/create",
     "bots/ensureWebhookSecret",
     "bots/revealWebhookSecret",
     "bots/rotateWebhookSecret",
+    "bots/update",
     "me",
     "models/credentials",
     "models/deployment/get",
@@ -290,7 +297,7 @@ impl Rpc {
             || site.analytics && TRACKED.iter().any(|part| path.starts_with(part))
             || site.sends_email && EMAILED.contains(&path)
             || site.apns && PUSHED.contains(&path)
-            || site.meetings && path == MEETING
+            || site.meetings && MEETING.contains(&path)
             || site.login_providers && path == PROVIDED
             || site.object_storage && path.starts_with(STORED)
             || site.secrets_elsewhere && sealed();

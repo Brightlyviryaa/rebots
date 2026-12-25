@@ -2,7 +2,7 @@
 // every difference: answers, headers, log lines, signals to open apps and what is stored.
 //
 //   cargo build -p rakazo-api
-//   DATABASE_URL=… DATABASE_MIGRATION_URL=… node rust/api/parity/compare.mjs rust/target/debug [domain…]
+//   DATABASE_URL=… DATABASE_MIGRATION_URL=… node --import tsx rust/api/parity/compare.mjs rust/target/debug [domain…]
 //
 // PARITY_ENV holds more settings for both, as JSON.
 // Use a migrated database made for this: it adds people, Spaces and content and leaves them.
@@ -54,6 +54,7 @@ const env = {
   RAKAZO_EXTRA_AUTH_ORIGINS: "https://extra.example",
   TRUSTED_PROXIES: "127.0.0.1,::1",
   LOG_FORMAT: "json",
+  SANDBOX_MAX_COMPUTERS_PER_USER: "5",
   NODE_ENV: "test",
   DATA_DIR: data,
   GIT_SHA: " parity-build ",
@@ -113,15 +114,25 @@ const listener = new Client({ connectionString: ownerUrl });
 await Promise.all([
   owner.connect(),
   listener.connect(),
-  start("typescript", "node", ["--import", "tsx", "apps/api/src/index.ts"]),
+  start("typescript", "node", [
+    ...["tsx", new URL("handoff.mjs", import.meta.url).href].flatMap((it) => ["--import", it]),
+    "apps/api/src/index.ts",
+  ]),
   start("rust", join(built, "rakazo-api"), [], { API_UPSTREAM: "http://127.0.0.1:3951" }),
 ]);
 /** Each part of the contract gets its own two, so none trips over what another left. */
 const worlds = {};
 const signals = { typescript: [], rust: [] };
-listener.on("notification", ({ payload }) => {
+listener.on("notification", async ({ payload }) => {
+  // A run that was just made is known by its Space.
+  const { topic, payload: run } = JSON.parse(payload);
+  const { rows } =
+    topic === "runs:ready"
+      ? await owner.query('SELECT "spaceId" FROM "runs" WHERE "id" = $1', [run])
+      : { rows: [] };
+  const known = `${payload}${rows[0]?.spaceId}`;
   for (const side of sides)
-    if (worlds[side]?.marks.some((mark) => payload.includes(mark))) signals[side].push(payload);
+    if (worlds[side]?.marks.some((mark) => known.includes(mark))) signals[side].push(payload);
 });
 await listener.query("LISTEN rakazo_events");
 
@@ -231,6 +242,8 @@ const signalsOf = (side) =>
 let checks = 0;
 let different = 0;
 let heard = 0;
+/** How many answers were more than a refusal. */
+let done = 0;
 function same(name, what, read) {
   checks += 1;
   const [typescript, rust] = sides.map((side) => JSON.stringify(read(side)));
@@ -278,7 +291,7 @@ async function found(world, sql) {
     .map(({ row }) => {
       // Each Space has its own key, so only how much was indexed can be compared.
       if (row.searchTokens) row.searchTokens = row.searchTokens.length;
-      return world.plain(JSON.stringify(row), false).replace(/(rkz1|v2):[^"]*/g, "<sealed>");
+      return world.plain(JSON.stringify(row).replace(/(rkz1|v2):[^"]*/g, "<sealed>"), false);
     })
     .sort();
 }
@@ -293,10 +306,12 @@ async function runStep(domain, step) {
   const shown = (side, text) =>
     worlds[side]
       .plain(step.serverWide ? text.replaceAll(worlds[other[side]].tag, "world") : text)
+      .replace(step.drawn ? /(?<="color":")#[0-9A-F]{6}(?=")/g : /$^/, "<drawn>")
       .replace(/(?<="remainingMs":)[1-9]\d*/g, (left) => `<${Math.ceil(left / 10_000)}0 s>`);
   const answers = {};
   for (const side of sides) answers[side] = await send(side, step);
   same(name, "status", (side) => answers[side].status);
+  if (answers.rust.status === 200) done += 1;
   same(name, "body", (side) => {
     const body = shown(side, answers[side].body);
     if (!step.unordered) return body;
@@ -319,7 +334,9 @@ async function runStep(domain, step) {
     if (step.goesOn) await new Promise((resolve) => setTimeout(resolve, step.goesOn));
     same(name, "log", (side) => {
       const lines = linesOf(worlds[side], logs[side].get(answers[side].id));
-      const texts = lines.map((line) => JSON.stringify(line));
+      const logged = lines.map((line) => JSON.stringify(line));
+      // The Rust API opens a secret once where the TypeScript API opens it again.
+      const texts = step.rereads ? [...new Set(logged)] : logged;
       // What a call reads side by side is logged in no order.
       if (step.unorderedLog) texts.sort();
       return shown(side, texts.join("\n"));
@@ -350,6 +367,7 @@ for (const [index, domain] of (asked.length ? asked : files.sort()).entries()) {
   for (const side of sides) await seed?.(worlds[side]);
   const before = checks;
   heard = 0;
+  done = 0;
   for (const step of steps) await runStep(domain, step);
   const counted = [];
   for (const name of tables ?? []) {
@@ -370,7 +388,7 @@ for (const [index, domain] of (asked.length ? asked : files.sort()).entries()) {
     );
   counted.push(`${heard} signals`);
   console.log(
-    `${domain}: ${steps.length} requests, ${checks - before} checks; ${counted.join(", ")}`,
+    `${domain}: ${steps.length} requests, ${done} done, ${checks - before} checks; ${counted.join(", ")}`,
   );
 }
 console.log(`${checks} checks, ${different} different`);

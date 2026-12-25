@@ -18,7 +18,7 @@ use rakazo_db::value::{Param, Timestamp};
 use serde_json::Map;
 
 use crate::bots::{self, Control};
-use crate::jobs;
+use crate::jobs::{self, Job};
 use crate::rpc::error::{Error, Refused};
 use crate::rpc::{Call, Services};
 
@@ -236,7 +236,8 @@ pub async fn wake(services: &Services, routine: &str, at: Timestamp) -> Result<(
     .collect();
     let system = services.db.system("wake a routine");
     let tx = system.begin(Options::default()).await?;
-    jobs::enqueue(&tx, "routine.wakeup", payload, &job(routine), at).await?;
+    let key = job(routine);
+    jobs::enqueue(&tx, Job::new("routine.wakeup", payload, &key, at)).await?;
     tx.commit().await
 }
 

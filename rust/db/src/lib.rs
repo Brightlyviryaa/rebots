@@ -1,5 +1,6 @@
 //! The database: connections, the scope each statement runs in, and encrypted user content.
 
+pub mod columns;
 pub mod content;
 pub mod error;
 pub mod lease;

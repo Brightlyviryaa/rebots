@@ -97,6 +97,15 @@ impl Warned {
 }
 
 impl Column {
+    /// Reads what nothing goes on without.
+    pub fn required(&self, services: &Services, id: &str, value: &Value) -> Result<Value, Failure> {
+        let Self { table, name, .. } = self;
+        let shape = services.contract.procedure(self.procedure);
+        let read = shape.and_then(|shape| shape.part(self.path, value));
+        let message = || format!("Stored {table}.{name} of row {id} does not match its schema");
+        read.ok_or_else(|| Failure::new(message()))
+    }
+
     /// The value, or nothing when it does not match, which is warned of once a row. What the
     /// caller shows in its place is not what the row holds: never write it back, and never decide
     /// access from it.

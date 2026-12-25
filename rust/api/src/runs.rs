@@ -1,0 +1,39 @@
+//! Has runs start. Mirrors `packages/adapters/src/runs/wakeups/wake-run.ts` and the handing over in
+//! `run-wakeup.ts` beside it.
+
+use rakazo_core::failure::Failure;
+use rakazo_core::logging::Level;
+use rakazo_db::query::Queries;
+use rakazo_db::value::{Param, Timestamp};
+
+use crate::rpc::Call;
+use crate::rpc::error::Error;
+
+/// Starts a committed run now: a worker takes it as soon as it is told. The row says when the run
+/// is due and workers also look for what they missed, so a run that cannot be announced does not
+/// fail what recorded it. A moment the run already waits for stays.
+pub async fn wake(call: &Call, run_id: &str) {
+    let sql = r#"UPDATE "runs" SET "wakeAt" = $2, "updatedAt" = $2 WHERE "id" = $1 AND "status" = 'queued'
+        AND "checkpoint" IS DISTINCT FROM 'quota' AND "wakeAt" IS NULL"#;
+    let due = call.db.execute(sql, &[&run_id, &Timestamp::now()]).await;
+    if let Err(error) = due {
+        let (failure, log) = (Failure::from(error), &call.services.log);
+        let run = [("run.id", run_id.into())];
+        return log.emit(Level::Error, "run wake failed", Some(&failure), &run);
+    }
+    call.services.signals.run_ready(run_id);
+}
+
+/// Goes on with the member's own runs of a bot that waited for their model to have quota again, now
+/// that another one runs. A run whose model was chosen for it keeps waiting.
+pub async fn resume_quota(call: &Call, bot_id: &str) -> Result<(), Error> {
+    let sql = r#"UPDATE "runs" SET "wakeAt" = $4, "checkpoint" = NULL, "updatedAt" = $4
+        WHERE "botId" = $1 AND "spaceId" = $2 AND "userId" = $3 AND "status" = 'queued'
+            AND "checkpoint" = 'quota' AND NOT "modelPinned" RETURNING "id""#;
+    let (space, user) = (&call.actor.space_id, &call.actor.user_id);
+    let params: [&dyn Param; 4] = [&bot_id, space, user, &Timestamp::now()];
+    for row in call.db.rows(sql, &params).await? {
+        wake(call, row.try_get(0)?).await;
+    }
+    Ok(())
+}

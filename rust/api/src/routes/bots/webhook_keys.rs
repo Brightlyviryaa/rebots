@@ -10,7 +10,7 @@ use rakazo_core::random;
 use rakazo_db::query::{Options, Queries};
 use rakazo_db::value::{Param, Timestamp};
 
-use super::given;
+use super::super::given;
 use crate::auth::audit::{self, Event};
 use crate::auth::confirmation;
 use crate::bots::{self, Bot};

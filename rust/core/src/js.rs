@@ -40,6 +40,17 @@ pub fn compare_counting(one: &str, two: &str) -> Ordering {
     }
 }
 
+/// The last `width` digits of a number in base 36.
+pub fn base36(mut value: u64, width: usize) -> String {
+    let mut digits = Vec::with_capacity(width);
+    for _ in 0..width {
+        let digit = u32::try_from(value % 36).ok();
+        digits.extend(digit.and_then(|digit| char::from_digit(digit, 36)));
+        value /= 36;
+    }
+    digits.into_iter().rev().collect()
+}
+
 /// `String(value)`.
 pub fn number_text(value: f64) -> String {
     if value == 0.0 {

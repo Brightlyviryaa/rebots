@@ -2,16 +2,17 @@
 //! with a private bot is read only for them. Mirrors `packages/memory/src/index.ts`.
 
 use rakazo_contract::value::{Object, Value};
+use rakazo_core::failure::Failure;
 use rakazo_db::Row;
 use rakazo_db::content::models::{
     MEMBER_MEMORY_DOCUMENT, MEMBER_MEMORY_REVISION, MEMORY_DOCUMENT, MEMORY_REVISION, Model,
 };
-use rakazo_db::content::{Content, RowRef, Write};
-use rakazo_db::query::{Isolation, Options, Queries, retry_conflicts};
+use rakazo_db::content::{Content, RowRef, Vault, Write};
+use rakazo_db::query::{Isolation, Options, Queries, Transaction, retry_conflicts};
 use rakazo_db::row_id;
 use rakazo_db::value::{Param, Timestamp};
 
-use super::Scope;
+use super::{INDEX, Scope};
 use crate::bots;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
@@ -203,7 +204,7 @@ async fn save_once(call: &Call, save: &Save<'_>) -> Result<Option<Document>, Err
     let vault = call.services.db.vault();
     let sealed = async |model, at: &RowRef<'_>, write| {
         let sealed = vault.seal(model, at, write, &given).await?;
-        let missing = || rakazo_core::failure::Failure::new("The memory was not sealed");
+        let missing = || Failure::new("The memory was not sealed");
         sealed.values.into_iter().next().ok_or_else(missing)
     };
     let at = RowRef {
@@ -292,6 +293,37 @@ async fn save_once(call: &Call, save: &Save<'_>) -> Result<Option<Document>, Err
     };
     saved.content = open(call, &saved, stored).await?;
     Ok(Some(saved))
+}
+
+/// Starts the memory of a new Space, or of a new bot in it.
+pub async fn start(
+    vault: &Vault,
+    tx: &Transaction,
+    space: &str,
+    user: &str,
+    bot: Option<&str>,
+    content: &str,
+) -> Result<(), Error> {
+    let id = row_id::create()?;
+    let at = RowRef {
+        id: &id,
+        owner: user,
+        space_id: Some(space),
+    };
+    let given = [("content", Content::Text(content.to_owned()))];
+    let sealed = vault
+        .seal(&MEMORY_DOCUMENT, &at, Write::Create, &given)
+        .await?;
+    let missing = || Failure::new("The memory was not sealed");
+    let content = sealed.values.into_iter().next().ok_or_else(missing)?;
+    let scope = if bot.is_some() { "bot" } else { "user" };
+    let sql = r#"INSERT INTO "memory_documents"
+        ("id", "spaceId", "userId", "botId", "scope", "path", "content", "createdAt", "updatedAt")
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)"#;
+    let now = Timestamp::now();
+    let params: [&dyn Param; 8] = [&id, &space, &user, &bot, &scope, &INDEX, &content, &now];
+    tx.execute(sql, &params).await?;
+    Ok(())
 }
 
 /// Deletes a document and its history, unless the person may not change its bot.

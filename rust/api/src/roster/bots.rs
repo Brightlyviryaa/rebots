@@ -2,28 +2,19 @@
 
 use std::collections::HashMap;
 
-use indexmap::IndexSet;
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::dates::instant;
 use rakazo_core::failure::Failure;
-use rakazo_core::js::trim;
 use rakazo_db::Row;
 use rakazo_db::query::Queries;
 use rakazo_db::value::{Param, Timestamp};
 
 use super::{Run, STATE, State, active_runs, avatar_set, busy, may_edit, previews};
-use crate::bots;
+use crate::bots::instructions::HISTORY;
+use crate::bots::{self, tools};
 use crate::routes::{moment, space_owner, text};
 use crate::rpc::Call;
 use crate::rpc::error::Error;
-use crate::stored::Column;
-
-const HISTORY: Column = Column {
-    table: "bots",
-    name: "instructionHistory",
-    procedure: "bots/get",
-    path: &["instructionHistory"],
-};
 
 #[derive(Clone, Copy)]
 pub enum Which<'a> {
@@ -126,6 +117,41 @@ pub async fn list(call: &Call, which: Which<'_>) -> Result<Vec<Value>, Error> {
     bots.iter().map(|bot| seen.shown(bot)).collect()
 }
 
+/// What the answer to making a bot leaves out.
+const LEFT_OUT: [&str; 5] = [
+    "avatarSetPinned",
+    "defaultAvatarSet",
+    "speakInExternalMeetings",
+    "speakInInternalMeetings",
+    "threadStatus",
+];
+
+/// A bot that was just made, or was made before with the same key. One's own is shown as new.
+pub async fn made(call: &Call, id: &str) -> Result<Value, Error> {
+    let owner = space_owner(call).await?;
+    let bots = read(call, Which::One(id), owner).await?;
+    let bot = bots.first().ok_or(Error::Missing)?;
+    let maker: String = bot.row.try_get(3)?;
+    if bot.private || maker != call.actor.user_id {
+        let bots = list(call, Which::One(id)).await?;
+        return bots.into_iter().next().ok_or(Error::Missing);
+    }
+    let seen = Seen {
+        call,
+        owner,
+        runs: HashMap::new(),
+        calls: HashMap::new(),
+        previews: previews::Previews::default(),
+        detail: true,
+    };
+    let shown = seen.shown(bot)?;
+    let fields = shown.as_object().into_iter().flat_map(Object::iter);
+    let fields = fields.filter(|(name, _)| !LEFT_OUT.contains(name));
+    let mut shown: Object = fields.map(|(name, value)| (name, value.clone())).collect();
+    shown.insert("runErrorId", Value::Null);
+    Ok(shown.into())
+}
+
 /// The calls bots are making to this member now, by chat.
 async fn ringing(call: &Call, threads: &[String]) -> Result<HashMap<String, Value>, Error> {
     let mut calls = HashMap::new();
@@ -183,18 +209,6 @@ fn computer_mode(scope: Option<&str>) -> Result<&'static str, Failure> {
     }
 }
 
-/// The tools turned off, by the names they go by now. Ones this release does not know are kept.
-fn disabled_tools(names: Vec<String>) -> Value {
-    let names = names.iter().map(|name| match trim(name) {
-        "service_search" => "service_call",
-        "skill_create" | "skill_update" => "skill_manage",
-        "handoff_to_bot" | "post_to_group" => "message_group",
-        name => name,
-    });
-    let names: IndexSet<_> = names.filter(|name| !name.is_empty()).collect();
-    Value::Array(names.into_iter().map(Value::from).collect())
-}
-
 impl Seen<'_> {
     fn shown(&self, bot: &Bot) -> Result<Value, Error> {
         let row = &bot.row;
@@ -224,6 +238,7 @@ impl Seen<'_> {
             "azure-openai-responses" => "azure".to_owned(),
             _ => provider,
         });
+        let disabled: Vec<String> = row.try_get(29)?;
         let changed = match self.previews.newest.get(thread) {
             Some(newest) => newest.iso().into(),
             None => moment(row, 16)?,
@@ -285,7 +300,7 @@ impl Seen<'_> {
                 "replyMode",
                 if row.try_get(28)? { "messages" } else { "chat" }.into(),
             ),
-            ("disabledBuiltinTools", disabled_tools(row.try_get(29)?)),
+            ("disabledBuiltinTools", tools::stored(&disabled).into()),
             ("webhookConfigured", flag(30)?),
             ("spawnKey", text(row, 31)?),
             (
@@ -314,9 +329,8 @@ impl Seen<'_> {
         if self.detail {
             let history: Option<serde_json::Value> = row.try_get(41)?;
             let history = history.map_or_else(|| Value::Array(Vec::new()), Value::from);
-            let history = HISTORY.read(&self.call.services, &bot.id, &history);
-            let unreadable = || Failure::new("Stored bots.instructionHistory cannot be read");
-            shown.insert("instructionHistory", history.ok_or_else(unreadable)?);
+            let history = HISTORY.required(&self.call.services, &bot.id, &history)?;
+            shown.insert("instructionHistory", history);
             shown.insert("speakInInternalMeetings", flag(38)?);
             shown.insert("speakInExternalMeetings", flag(39)?);
             shown.insert("avatarSetPinned", flag(40)?);

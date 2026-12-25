@@ -45,7 +45,7 @@ impl<T: Clone> Memo<T> {
 
 pub struct Reads<'a> {
     pub call: &'a Call,
-    asker: Asker,
+    pub(super) asker: Asker,
     rows: Memo<Option<Arc<Secret>>>,
     stored: Memo<Option<Arc<Stored>>>,
     shown: Memo<Option<Arc<Stored>>>,

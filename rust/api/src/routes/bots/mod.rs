@@ -1,5 +1,9 @@
 //! What a bot's page shows apart from the bot. Mirrors `apps/api/src/routes/bot-details.ts`.
 
+mod settings;
+mod templates;
+mod webhook_keys;
+
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_db::query::Queries;
@@ -14,7 +18,13 @@ use crate::roster::bots::{self as roster, Which};
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 
-pub const PROCEDURES: [(&str, Handler); 6] = procedures![
+pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
+    let own = PROCEDURES.into_iter().chain(settings::PROCEDURES);
+    let own = own.chain(templates::PROCEDURES);
+    own.chain(webhook_keys::PROCEDURES)
+}
+
+const PROCEDURES: [(&str, Handler); 6] = procedures![
     "bots/browserEgress" => browser_egress,
     "bots/clearBrowserEgress" => clear_browser_egress,
     "bots/get" => get,
@@ -98,10 +108,7 @@ async fn list_archived(call: Call, _: Value) -> Result<Value, Error> {
 /// TypeScript API; elsewhere only a finished meeting shows them.
 async fn get(call: Call, input: Value) -> Result<Value, Error> {
     let id = given(&input, "botId");
-    let bots = roster::list(&call, Which::One(id)).await?;
-    let Some(Value::Object(mut bot)) = bots.into_iter().next() else {
-        return Err(Error::Missing);
-    };
+    let mut bot = shown(&call, id).await?;
     let sql = r#"SELECT 1 FROM "meeting_sessions"
         WHERE "spaceId" = $1 AND "userId" = $2 AND "botId" = $3 AND "status" = 'ready'"#;
     let Actor { user_id, space_id } = &call.actor;
@@ -109,6 +116,15 @@ async fn get(call: Call, input: Value) -> Result<Value, Error> {
     bot.insert("meetingVoiceAvailable", false);
     bot.insert("meetingsEnabled", met.is_some());
     Ok(bot.into())
+}
+
+/// One bot as the member sees it, with its settings.
+async fn shown(call: &Call, id: &str) -> Result<Object, Error> {
+    let bots = roster::list(call, Which::One(id)).await?;
+    match bots.into_iter().next() {
+        Some(Value::Object(bot)) => Ok(bot),
+        _ => Err(Error::Missing),
+    }
 }
 
 /// The groups that would go with the bot, as they would be left with too few others.

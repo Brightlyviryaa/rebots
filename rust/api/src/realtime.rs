@@ -96,6 +96,20 @@ impl Signals {
         }));
     }
 
+    /// Has a worker start a run that is due. Without one that listens, the run waits until a worker
+    /// looks for what it missed.
+    pub fn run_ready(&self, run_id: &str) {
+        let signals = self.clone();
+        let run_id = run_id.to_owned();
+        self.tasks.spawn(inherit(async move {
+            if let Err(error) = signals.publish("runs:ready", &run_id).await {
+                let failure = Failure::from(error);
+                let message = "run handoff notification";
+                signals.log.emit(Level::Error, message, Some(&failure), &[]);
+            }
+        }));
+    }
+
     /// Tells everyone in these Spaces, and these people, to read their Spaces and chats again.
     pub fn roster_changed(&self, spaces: &[impl AsRef<str>], users: &[&str]) {
         let spaces = spaces

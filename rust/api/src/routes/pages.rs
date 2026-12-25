@@ -17,7 +17,7 @@ use serde_json::Map;
 use super::pins::next_position;
 use super::{given, holding, icon_color, moment, text};
 use crate::auth::session::Actor;
-use crate::jobs;
+use crate::jobs::{self, Job};
 use crate::pages::links::{alone, close, open, shared};
 use crate::pages::sharing::Owner;
 use crate::pages::{images, lists, sources, state, tell};
@@ -483,7 +483,7 @@ async fn install(call: Call, input: Value) -> Result<Value, Error> {
     let payload = Map::from_iter([("appId".to_owned(), app.as_str().into())]);
     let key = format!("page-app-unused:{app}");
     let at = Timestamp(now.0 + UNUSED_APP);
-    jobs::enqueue(&tx, "page.app-unused", payload, &key, at).await?;
+    jobs::enqueue(&tx, Job::new("page.app-unused", payload, &key, at)).await?;
     tx.commit().await?;
     let installed: Object = [
         ("appId", app.into()),

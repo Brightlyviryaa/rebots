@@ -9,7 +9,7 @@ use rakazo_db::Row;
 use rakazo_db::query::{Options, Queries};
 use rakazo_db::value::{Param, Timestamp};
 
-use super::{given, moment, ok, text};
+use super::super::{given, moment, ok, text};
 use crate::auth::admins::require_admin;
 use crate::auth::session::Actor;
 use crate::rpc::error::Error;

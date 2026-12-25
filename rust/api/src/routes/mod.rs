@@ -8,7 +8,6 @@ mod availability;
 mod billing;
 mod boards;
 mod bootstrap;
-mod bot_templates;
 mod bots;
 mod calendar;
 pub mod collections;
@@ -37,7 +36,6 @@ mod spending_limit;
 mod threads;
 mod usage;
 mod vault;
-mod webhook_keys;
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
@@ -62,9 +60,8 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(artifacts::PROCEDURES)
         .chain(availability::PROCEDURES)
         .chain(billing::PROCEDURES)
-        .chain(bot_templates::PROCEDURES)
         .chain(boards::PROCEDURES)
-        .chain(bots::PROCEDURES)
+        .chain(bots::all())
         .chain(calendar::PROCEDURES)
         .chain(collections::PROCEDURES)
         .chain(devices::PROCEDURES)
@@ -93,7 +90,6 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(spending_limit::PROCEDURES)
         .chain(usage::PROCEDURES)
         .chain(vault::PROCEDURES)
-        .chain(webhook_keys::PROCEDURES)
 }
 
 /// Refuses an actor who has left the Space since their session was read.

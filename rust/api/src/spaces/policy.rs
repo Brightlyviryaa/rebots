@@ -69,6 +69,13 @@ impl Policy {
         })
     }
 
+    /// The same, which nobody changes before the transaction ends.
+    pub async fn held(tx: &Transaction, space_id: &str) -> Result<Self, Error> {
+        let sql = "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))::text";
+        tx.rows(sql, &[&format!("space-policy:{space_id}")]).await?;
+        Self::of(tx, space_id).await
+    }
+
     fn shown(&self) -> Object {
         let model = self.model.as_ref().map(|(provider, model)| {
             let model = [("provider", provider.as_str()), ("modelId", model)];

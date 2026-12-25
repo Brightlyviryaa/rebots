@@ -5,7 +5,7 @@ use rakazo_core::js::json_text;
 use rakazo_core::logging::current;
 use rakazo_db::error::Error;
 use rakazo_db::query::{Queries, Transaction};
-use rakazo_db::value::Timestamp;
+use rakazo_db::value::{Param, Timestamp};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -27,18 +27,47 @@ fn correlated(mut payload: Map<String, Value>) -> Value {
     payload.into()
 }
 
-/// Asks for a job at `at`, in place of the one that already waits with this key.
-pub async fn enqueue(
-    tx: &Transaction,
-    name: &str,
-    payload: Map<String, Value>,
-    key: &str,
-    at: Timestamp,
-) -> Result<(), Error> {
-    let sql = "SELECT graphile_worker.add_job($1::text, $2::text::json,
-        run_at => $3::text::timestamptz, job_key => $4::text)::text";
+/// A job to ask for.
+pub struct Job<'a> {
+    pub name: &'a str,
+    pub payload: Map<String, Value>,
+    pub key: &'a str,
+    pub at: Timestamp,
+    /// Jobs of one queue run one after another.
+    pub queue: Option<&'a str>,
+    /// How often it may be tried, where not as often as any other.
+    pub attempts: Option<i16>,
+}
+
+impl<'a> Job<'a> {
+    pub fn new(name: &'a str, payload: Map<String, Value>, key: &'a str, at: Timestamp) -> Self {
+        Self {
+            name,
+            payload,
+            key,
+            at,
+            queue: None,
+            attempts: None,
+        }
+    }
+}
+
+/// Asks for a job, in place of the one that already waits with its key.
+pub async fn enqueue(tx: &Transaction, job: Job<'_>) -> Result<(), Error> {
+    let Job {
+        name,
+        payload,
+        key,
+        at,
+        queue,
+        attempts,
+    } = job;
+    let sql = "SELECT graphile_worker.add_job($1::text, $2::text::json, queue_name => $5::text,
+        run_at => $3::text::timestamptz, max_attempts => $6::text::int, job_key => $4::text)::text";
     let payload = json_text(&correlated(payload));
-    tx.rows(sql, &[&name, &payload, &at.iso(), &key]).await?;
+    let attempts = attempts.map(|attempts| attempts.to_string());
+    let params: [&dyn Param; 6] = [&name, &payload, &at.iso(), &key, &queue, &attempts];
+    tx.rows(sql, &params).await?;
     Ok(())
 }
 

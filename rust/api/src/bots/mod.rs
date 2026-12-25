@@ -1,17 +1,31 @@
 //! Bots as their Space's members reach and change them. Mirrors `getBot` in
 //! `packages/db/src/bots/bot-repository.ts`, `bot-access.ts` and `member-threads.ts`.
 
+pub mod access;
+pub mod change;
+pub mod create;
+pub mod instructions;
+pub mod intro;
+mod intro_prompt;
+pub mod order;
+pub mod tools;
+pub mod update;
+
 use rakazo_contract::value::Value;
 use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_db::query::{Queries, Scoped, Transaction};
 use rakazo_db::row_id;
-use rakazo_db::value::Param;
+use rakazo_db::value::{Param, Timestamp};
 
 use crate::auth::session::Actor;
 use crate::routes::space_owner;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 use crate::spaces::{is_owner, owner_required};
+
+fn refused(kind: Kind, message: &str) -> Error {
+    ClientError::new(kind, message).into()
+}
 
 pub struct Bot {
     pub id: String,
@@ -138,9 +152,13 @@ pub struct Control {
     pub private: bool,
     selected: bool,
     editable: bool,
+    /// Whether it is getting another computer.
+    switching: bool,
+    updated: Timestamp,
 }
 
-const CONTROL: &str = r#"SELECT "userId", "conversationMode" = 'private', "access" = 'selected', "spaceRole" <> 'user'
+const CONTROL: &str = r#"SELECT "userId", "conversationMode" = 'private', "access" = 'selected', "spaceRole" <> 'user',
+        "computerSwitching", "updatedAt"
     FROM "bots" WHERE "id" = $1 AND "spaceId" = $2"#;
 
 impl Control {
@@ -165,7 +183,18 @@ impl Control {
             private: row.try_get(1)?,
             selected: row.try_get(2)?,
             editable: row.try_get(3)?,
+            switching: row.try_get(4)?,
+            updated: row.try_get(5)?,
         })
+    }
+
+    /// Whether somebody it is kept to may edit it. It is missing for everyone else.
+    async fn role_of(&self, db: &impl Queries, actor: &Actor, bot: &str) -> Result<bool, Error> {
+        let sql = r#"SELECT "role" = 'editor' FROM "bot_members"
+            WHERE "botId" = $1 AND "spaceId" = $2 AND "userId" = $3"#;
+        let params: [&dyn Param; 3] = [&bot, &actor.space_id, &actor.user_id];
+        let row = db.first(sql, &params).await?.ok_or(Error::Missing)?;
+        Ok(row.try_get(0)?)
     }
 
     /// Holds the bot, so nobody changes who may do what with it before the transaction ends.
@@ -187,11 +216,7 @@ pub async fn assert_can_change(
     }
     let mut editor = bot.editable;
     if bot.selected {
-        let sql = r#"SELECT "role" = 'editor' FROM "bot_members"
-            WHERE "botId" = $1 AND "spaceId" = $2 AND "userId" = $3"#;
-        let params: [&dyn Param; 3] = [&bot_id, &actor.space_id, &actor.user_id];
-        let row = db.first(sql, &params).await?.ok_or(Error::Missing)?;
-        editor = row.try_get(0)?;
+        editor = bot.role_of(db, actor, bot_id).await?;
     }
     let message = if bot.private {
         "Only this bot's creator or a Space owner can change this bot's settings."
@@ -200,7 +225,7 @@ pub async fn assert_can_change(
     } else {
         "You don't have permission to edit this bot."
     };
-    Err(ClientError::new(Kind::Forbidden, message).into())
+    Err(refused(Kind::Forbidden, message))
 }
 
 /// Holds the bot and refuses a member who may not change it.

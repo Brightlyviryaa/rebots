@@ -122,16 +122,23 @@ export class World {
 
   /** Seals columns of rows that were inserted: `[["message", "greeting", ["blocks"]]]`. */
   seal(rows) {
-    const input = JSON.stringify(
-      rows.map(([model, name, ...rest]) => [model, this.id(name), ...rest]),
-    );
+    this.content(rows.map(([model, name, ...rest]) => [model, this.id(name), ...rest]));
+  }
+
+  /** A sealed column of every row in this world's Spaces, oldest first. */
+  open(model, column) {
+    return JSON.parse(this.content([["open", model, column, this.tag]]));
+  }
+
+  content(rows) {
     const script = fileURLToPath(new URL("seal.mjs", import.meta.url));
-    const { status, stderr } = spawnSync("node", ["--import", "tsx", script], {
-      input,
+    const { status, stdout, stderr } = spawnSync("node", ["--import", "tsx", script], {
+      input: JSON.stringify(rows),
       encoding: "utf8",
       env: { ...process.env, ENCRYPTION_KEY },
     });
-    if (status !== 0) throw new Error(`the rows could not be sealed: ${stderr}`);
+    if (status !== 0) throw new Error(`the content could not be read or sealed: ${stderr}`);
+    return stdout;
   }
 
   /** The person behind a session proved who they are, until a moment. */

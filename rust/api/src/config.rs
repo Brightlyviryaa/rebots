@@ -104,10 +104,16 @@ pub struct Computers {
     pub in_settings: bool,
     /// Whether the desktop app started this server, whose computer bots can then use.
     pub on_desktop: bool,
+    /// What a new computer is set to run on, whether or not that is ready.
+    pub kind: String,
+    /// Whether a new bot gets a computer of its own unless its maker says otherwise.
+    pub dedicated: bool,
+    /// How many computers one person may have in use, where that is limited.
+    pub most: Option<i64>,
 }
 
 impl Computers {
-    fn from_env(env: Env) -> Self {
+    fn from_env(env: Env) -> Result<Self, String> {
         let chosen = env("SANDBOX_PROVIDER").map(|chosen| trim(&chosen).to_owned());
         let chosen = chosen.unwrap_or_else(|| "docker".into());
         let missing = computer(&chosen)
@@ -117,11 +123,26 @@ impl Computers {
             && env("NODE_ENV").as_deref() == Some("production")
             && !is_given(env, "SANDBOX_SUPERVISOR_TOKEN");
         let none = chosen.is_empty() || missing || alone;
-        Self {
+        let dedicated = match optional(env, "COMPUTER_DEFAULT_MODE").as_deref() {
+            None | Some("team") => false,
+            Some("dedicated") => true,
+            Some(_) => return Err("COMPUTER_DEFAULT_MODE must be team or dedicated".into()),
+        };
+        let most = optional(env, "SANDBOX_MAX_COMPUTERS_PER_USER").filter(|most| most != "0");
+        let whole = |most: String| parse_number(&most).and_then(safe_integer);
+        let most = most.map(|most| whole(most).filter(|most| *most > 0));
+        if most == Some(None) {
+            let message = "SANDBOX_MAX_COMPUTERS_PER_USER must be a positive integer, or 0 for no configured cap";
+            return Err(message.into());
+        }
+        Ok(Self {
             provider: if none { "none".into() } else { chosen },
             in_settings: env("COMPUTER_SETTINGS_ENABLED").as_deref() == Some("true"),
             on_desktop: is_given(env, "RAKAZO_DESKTOP_STACK_TOKEN"),
-        }
+            kind: env("SANDBOX_PROVIDER").unwrap_or_else(|| "docker".into()),
+            dedicated,
+            most: most.flatten(),
+        })
     }
 }
 
@@ -470,7 +491,7 @@ impl Settings {
                 "link" | "emulator"
             ),
             scripted: env("AGENT_RUNTIME").as_deref() == Some("scripted"),
-            computers: Computers::from_env(env),
+            computers: Computers::from_env(env)?,
             nav_links: nav_links(env, contract)?,
             object_storage: optional(env, "OBJECT_STORAGE_BUCKET").is_some(),
             upload_bytes: upload * MIB,

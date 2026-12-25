@@ -6,6 +6,7 @@ use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::dates::instant;
 use rakazo_core::routines::is_one_shot;
 use rakazo_core::sealed::digest;
+use rakazo_db::columns::Columns;
 use rakazo_db::query::{Options, Queries};
 use rakazo_db::text::stored_name;
 use rakazo_db::value::{Param, Timestamp};
@@ -28,22 +29,6 @@ use crate::threads::say;
 const NO_COMPUTER: &str = "This routine can't use your computer.";
 /// How long a watch that is turned on waits for its first look.
 const FIRST_LOOK_MS: i64 = 2_000;
-
-/// Columns with what they are to hold.
-#[derive(Default)]
-struct Columns(Vec<(&'static str, Box<dyn Param>)>);
-
-impl Columns {
-    fn set(&mut self, column: &'static str, value: impl Param + 'static) {
-        self.0.push((column, Box::new(value)));
-    }
-
-    fn set_given(&mut self, column: &'static str, value: Option<impl Param + 'static>) {
-        if let Some(value) = value {
-            self.set(column, value);
-        }
-    }
-}
 
 /// The model a change leaves, and how much it thinks.
 #[derive(PartialEq)]
@@ -382,30 +367,30 @@ pub async fn update(call: &Call, input: &Value) -> Result<Value, Error> {
     let mut to = Columns::default();
     let mut from = Columns::default();
     let name = given("name").map(|name| stored_name(&name).into_owned());
-    to.set_given(r#""name""#, name);
-    to.set_given(r#""prompt""#, given("prompt"));
-    to.set_given(r#""crons""#, texts(input.at("crons")));
-    to.set_given(r#""timezone""#, given("timezone"));
+    to.set_given("name", name);
+    to.set_given("prompt", given("prompt"));
+    to.set_given("crons", texts(input.at("crons")));
+    to.set_given("timezone", given("timezone"));
     if let Some(active) = flag("active") {
-        to.set(r#""active""#, active);
+        to.set("active", active);
         // It is the member's own choice, so a restored bot does not undo it.
-        to.set(r#""resumeOnRestore""#, false);
+        to.set("resumeOnRestore", false);
     }
-    to.set_given(r#""notify""#, flag("notify"));
+    to.set_given("notify", flag("notify"));
     // What a watch read is not its owner's words, so it never runs as a turn in the chat.
     let in_chat = if watch.is_some() {
         Some(false)
     } else {
         flag("inChat")
     };
-    to.set_given(r#""inChat""#, in_chat);
-    to.set_given(r#""sendToMessagingApp""#, flag("sendToMessagingApp"));
-    to.set_given(r#""rememberItems""#, flag("rememberItems"));
+    to.set_given("inChat", in_chat);
+    to.set_given("sendToMessagingApp", flag("sendToMessagingApp"));
+    to.set_given("rememberItems", flag("rememberItems"));
     let approves = matches!(computer, Some(Some(_)));
-    to.set_given(r#""computerPromptHash""#, computer);
+    to.set_given("computerPromptHash", computer);
     let json = serde_json::Value::from;
     if is_listed {
-        to.set(r#""subscriptions""#, json(subscriptions.clone()));
+        to.set("subscriptions", json(subscriptions.clone()));
     } else if columns.iter().any(is_said) || saved.is_some() {
         let own = saved.as_ref().unwrap_or(&known_filters);
         let own = Events {
@@ -413,37 +398,37 @@ pub async fn update(call: &Call, input: &Value) -> Result<Value, Error> {
             filters: own.clone(),
             ..events.clone()
         };
-        to.set(r#""subscriptions""#, json(own.subscriptions(before)));
+        to.set("subscriptions", json(own.subscriptions(before)));
     }
     let [webhook, git, chat, senders] = columns.map(|name| is_listed || is_said(&name));
-    to.set_given(r#""webhookEnabled""#, webhook.then_some(events.webhook));
-    to.set_given(r#""githubEnabled""#, git.then_some(events.git));
-    to.set_given(r#""messageProvider""#, chat.then_some(events.chat));
-    to.set_given(r#""emailSenders""#, senders.then_some(events.senders));
-    to.set_given(r#""eventFilters""#, saved.map(json));
+    to.set_given("webhookEnabled", webhook.then_some(events.webhook));
+    to.set_given("githubEnabled", git.then_some(events.git));
+    to.set_given("messageProvider", chat.then_some(events.chat));
+    to.set_given("emailSenders", senders.then_some(events.senders));
+    to.set_given("eventFilters", saved.map(json));
     if runs_on.any(is_said) {
-        to.set(r#""modelProvider""#, runs.provider);
-        to.set(r#""modelId""#, runs.model);
-        to.set(r#""thinkingLevel""#, runs.thinking);
-        from.set(r#""modelProvider""#, routine.provider.clone());
-        from.set(r#""modelId""#, routine.model.clone());
-        from.set(r#""thinkingLevel""#, routine.thinking.clone());
+        to.set("modelProvider", runs.provider);
+        to.set("modelId", runs.model);
+        to.set("thinkingLevel", runs.thinking);
+        from.set("modelProvider", routine.provider.clone());
+        from.set("modelId", routine.model.clone());
+        from.set("thinkingLevel", routine.thinking.clone());
     }
     if drops {
-        to.set(r#""watch""#, None::<serde_json::Value>);
+        to.set("watch", None::<serde_json::Value>);
     }
     if unwatches {
-        to.set(r#""watchState""#, None::<serde_json::Value>);
+        to.set("watchState", None::<serde_json::Value>);
     }
     if reschedules {
-        to.set(r#""nextRunAt""#, next_run);
-        from.set(r#""nextRunAt""#, routine.next_run);
+        to.set("nextRunAt", next_run);
+        from.set("nextRunAt", routine.next_run);
     }
     if other_end {
-        to.set(r#""endsAt""#, ends);
+        to.set("endsAt", ends);
     }
     if flag("active").is_some() || moved || unwatches || narrows {
-        from.set(r#""active""#, routine.active);
+        from.set("active", routine.active);
     }
     let row = write(call, &routine, to, from, approves).await?;
 
@@ -483,23 +468,14 @@ async fn write(
     from: Columns,
     approves: bool,
 ) -> Result<Routine, Error> {
-    if !to.0.is_empty() {
-        to.set(r#""updatedAt""#, Timestamp::now());
+    if !to.is_empty() {
+        to.set("updatedAt", Timestamp::now());
     }
     let mut params: Vec<&dyn Param> = vec![&routine.id, &routine.updated];
-    let sets = to.0.iter().enumerate();
-    let sets = sets.map(|(index, (column, _))| format!("{column} = ${}", index + 3));
-    let sets: Vec<String> = sets.collect();
-    params.extend(to.0.iter().map(|(_, value)| &**value as &dyn Param));
-    let first = params.len() + 1;
-    let same = from.0.iter().enumerate().map(|(index, (column, _))| {
-        format!(
-            " AND routine.{column} IS NOT DISTINCT FROM ${}",
-            first + index
-        )
-    });
-    let same: String = same.collect();
-    params.extend(from.0.iter().map(|(_, value)| &**value as &dyn Param));
+    let sets = to.assigned(params.len() + 1);
+    params.extend(to.params());
+    let same = from.held("routine", params.len() + 1);
+    params.extend(from.params());
     let own = format!(
         r#"WHERE routine."id" = $1 AND routine."updatedAt" = $2{same}
             AND EXISTS (SELECT 1 FROM "bots" WHERE "id" = routine."botId" AND "archivedAt" IS NULL)"#
@@ -507,7 +483,6 @@ async fn write(
     let sql = if sets.is_empty() {
         format!(r#"SELECT {COLUMNS} FROM "routines" AS routine {own}"#)
     } else {
-        let sets = sets.join(", ");
         format!(r#"UPDATE "routines" AS routine SET {sets} {own} RETURNING {COLUMNS}"#)
     };
     let row = if approves {

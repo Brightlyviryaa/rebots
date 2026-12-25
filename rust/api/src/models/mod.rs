@@ -3,6 +3,7 @@
 //! of `packages/adapters/src/models/{model-roles,model-selection}.ts`.
 
 pub mod access;
+pub mod bot;
 pub mod catalog;
 pub mod default;
 pub mod deployment;
@@ -24,6 +25,7 @@ pub mod roles;
 pub mod secret;
 pub mod server;
 pub mod settings;
+pub mod setup;
 
 use std::cmp::Reverse;
 use std::collections::HashMap;

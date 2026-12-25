@@ -145,7 +145,7 @@ A new part of the contract is a module in `api/src/routes` that names its proced
 `api/parity/domains` that calls them:
 
 ```bash
-cd rust && cargo build -p rakazo-api && cd .. && node rust/api/parity/compare.mjs rust/target/debug
+cd rust && cargo build -p rakazo-api && cd .. && node --import tsx rust/api/parity/compare.mjs rust/target/debug
 ```
 
 This runs both APIs on one migrated database, which `DATABASE_URL` and `DATABASE_MIGRATION_URL` name,
@@ -214,6 +214,10 @@ All deliberate:
 - An upload whose client leaves is logged with status 499 and no error of its own, and one that
   takes over five minutes to arrive is refused.
 - A schedule that is a date, as `Date` would read it, is refused as no schedule.
+- The computer of a private bot's chat that ended is deleted by a worker, which is told at once, not
+  by the API itself.
+- A name or a sign-up reason that is cut in the middle of an emoji ends before it. TypeScript
+  leaves half of the emoji there.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

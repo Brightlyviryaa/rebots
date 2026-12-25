@@ -22,10 +22,10 @@ use crate::rpc::Call;
 use crate::rpc::error::{Error, Refused};
 use crate::spaces::overrides::{Holder, Setting, lock_settings};
 
-const NOT_CONNECTED: &str = "Connect that model provider first";
+pub(super) const NOT_CONNECTED: &str = "Connect that model provider first";
 pub(super) const UNKNOWN: &str = "Unknown model for that provider";
 const NOT_HERE: &str = "That model is not available for this connection";
-const NOT_ALLOWED: &str = "This model provider is not allowed on this server.";
+pub(super) const NOT_ALLOWED: &str = "This model provider is not allowed on this server.";
 const TAKEN: &str = "This model is already in the list.";
 
 impl Choice {
@@ -336,7 +336,7 @@ pub async fn assert_runs(call: &Call, provider: &str, model: &str) -> Result<(),
 
 /// Whether the connection has the model, as a message for its member where not. `pinned` says that
 /// nothing else may run it, and `accounts` that a ChatGPT account may be asked.
-async fn lacks(
+pub(super) async fn lacks(
     reads: &Reads<'_>,
     connection: Option<&Connection>,
     choice: &Choice,

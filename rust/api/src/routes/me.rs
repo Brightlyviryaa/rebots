@@ -6,14 +6,14 @@ use std::sync::LazyLock;
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::failure::Failure;
+use rakazo_db::columns::Columns;
 use rakazo_db::query::{Options, Queries, THREAD_LOCK_TRANSACTION, Transaction};
 use rakazo_db::value::{Param, Timestamp};
 
 use super::{given, text};
 use crate::auth::admins;
-use crate::models::catalog::{canonical, changelog, computer, provider};
-use crate::models::deployment::Settings;
-use crate::models::{Choice, Connections};
+use crate::models::catalog::{changelog, computer, provider};
+use crate::models::setup::Setup;
 use crate::organizations::lock;
 use crate::roster::avatar_set;
 use crate::rpc::error::Error;
@@ -97,25 +97,19 @@ pub(super) async fn shown(call: &Call) -> Result<Value, Error> {
     let created: Timestamp = row.try_get(9)?;
     let picker: Option<String> = row.try_get(11)?;
 
-    let settings = Settings::load(&call.db).await?;
-    let main = Connections::new(call, &call.db).main(None).await?;
-    let main = main.filter(|main| main.connection.is_some() || main.organization);
+    let runs = Setup::of(call).await?;
+    let model = runs.model(call);
+    let needs_model = runs.missing(call);
+    let Setup {
+        settings,
+        main,
+        shared,
+    } = runs;
     let models = &site.models;
-    let shared = settings.shared(models).is_some();
-    let model = match &main {
-        Some(main) => Some(Choice::of(&main.provider, &main.model)),
-        None => settings.main(models),
-    };
-    let (provider_id, model_id) = model
-        .as_ref()
-        .map_or((models.provider.as_str(), models.model.as_str()), |model| {
-            (&model.provider, &model.model)
-        });
     let as_host =
         main.is_none() && !shared && !settings.names_provider() && models.host_credentials;
     let source = provider(&models.provider).and_then(|known| known.host_credentials.as_ref());
     let source = source.map_or("host", |credentials| credentials.source.as_str());
-    let connection = main.as_ref().and_then(|main| main.connection.as_ref());
 
     let computers = settings.computers(&site.computers.provider);
     let on_host = computer(computers).is_some_and(|known| known.offers_host_computer);
@@ -145,21 +139,15 @@ pub(super) async fn shown(call: &Call) -> Result<Value, Error> {
             setup(&email, verified, listed, admin, configured),
         ),
         ("email", email.into()),
-        (
-            "needsModel",
-            (!site.scripted && main.is_none() && !models.configured && !shared).into(),
-        ),
+        ("needsModel", needs_model.into()),
         ("starterCredits", false.into()),
         (
             "classicModelPicker",
             (site.compares_model_pickers && picker.as_deref() == Some("classic")).into(),
         ),
-        ("defaultProvider", canonical(provider_id).into()),
-        ("defaultModel", model_id.into()),
-        (
-            "defaultCredentialId",
-            connection.map(|connection| connection.id.as_str()).into(),
-        ),
+        ("defaultProvider", model.provider.into()),
+        ("defaultModel", model.model.into()),
+        ("defaultCredentialId", model.credential.into()),
         (
             "hostCredentialProvider",
             as_host.then_some(models.provider.as_str()).into(),
@@ -204,35 +192,23 @@ fn changed(call: &Call) {
     call.services.signals.space_changed(&scope, "preferences");
 }
 
-/// The columns a save writes together, on the person's own row.
-#[derive(Default)]
-struct Edits(Vec<(&'static str, Box<dyn Param>)>);
-
-impl Edits {
-    fn set(&mut self, column: &'static str, value: impl Param + 'static) {
-        self.0.push((column, Box::new(value)));
+/// Writes what a save changed together, on the person's own row.
+async fn write(mut edits: Columns, db: &impl Queries, user_id: &str) -> Result<(), Error> {
+    if edits.is_empty() {
+        return Ok(());
     }
-
-    async fn write(&self, db: &impl Queries, user_id: &str) -> Result<(), Error> {
-        if self.0.is_empty() {
-            return Ok(());
-        }
-        let now = Timestamp::now();
-        let mut params: Vec<&dyn Param> = vec![&user_id, &now];
-        let mut sql = r#"UPDATE "user" SET "updatedAt" = $2"#.to_owned();
-        for (column, value) in &self.0 {
-            params.push(&**value);
-            sql.push_str(&format!(r#", "{column}" = ${}"#, params.len()));
-        }
-        sql.push_str(r#" WHERE "id" = $1"#);
-        db.execute(&sql, &params).await?;
-        Ok(())
-    }
+    edits.set("updatedAt", Timestamp::now());
+    let mut params: Vec<&dyn Param> = vec![&user_id];
+    let sets = edits.assigned(2);
+    params.extend(edits.params());
+    let sql = format!(r#"UPDATE "user" SET {sets} WHERE "id" = $1"#);
+    db.execute(&sql, &params).await?;
+    Ok(())
 }
 
 /// What the input sets whatever is stored.
-fn plain(input: &Value) -> Edits {
-    let mut edits = Edits::default();
+fn plain(input: &Value) -> Columns {
+    let mut edits = Columns::default();
     for name in ["locale", "botAvatarSet"] {
         if let Some(value) = input.at(name).as_str() {
             edits.set(name, value.to_owned());
@@ -278,7 +254,7 @@ fn dismissed(input: &Value, mut stored: Vec<String>) -> Option<Vec<String>> {
 async fn save_lists(
     call: &Call,
     input: &Value,
-    mut edits: Edits,
+    mut edits: Columns,
     with_labs: bool,
 ) -> Result<(), Error> {
     let user = &call.actor.user_id;
@@ -292,7 +268,7 @@ async fn save_lists(
     if let Some(dismissed) = dismissed(input, row.try_get(1)?) {
         edits.set("dismissedChangelogIds", dismissed);
     }
-    edits.write(&tx, user).await?;
+    write(edits, &tx, user).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -307,16 +283,16 @@ async fn update(call: Call, input: Value) -> Result<Value, Error> {
             if let Some(labs) = toggled(&call, &input, labs) {
                 edits.set("labs", labs);
             }
-            edits.write(tx, user).await
+            write(edits, tx, user).await
         };
         time_zones::change(&call.services, user, zone.as_str(), also).await?;
         if dismisses {
-            save_lists(&call, &input, Edits::default(), false).await?;
+            save_lists(&call, &input, Columns::default(), false).await?;
         }
     } else if dismisses || !input.at("labToggle").is_undefined() {
         save_lists(&call, &input, edits, true).await?;
     } else {
-        edits.write(&call.db, user).await?;
+        write(edits, &call.db, user).await?;
     }
     changed(&call);
     let inbox = input.at("chatPreferences").at("unifiedInbox");

@@ -1,6 +1,8 @@
 //! Who belongs to a Space. Mirrors the reading and adding half of
 //! `packages/db/src/spaces/space-members.ts`.
 
+use std::collections::HashMap;
+
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_db::Row;
@@ -9,11 +11,11 @@ use rakazo_db::value::{Param, Timestamp};
 use uuid::Uuid;
 
 use super::{MAX_PER_MEMBER, limit_reached, not_found, owner_required, places, require_owner};
-use crate::organizations::{GUEST, Role, lock, role};
+use crate::organizations::{GUEST, Role, admin_required, lock, role};
 use crate::rpc::error::Error;
 
 /// The person in the columns from `first` on: their id, name, address and picture.
-fn person(row: &Row, first: usize) -> Result<Object, Error> {
+pub fn person(row: &Row, first: usize) -> Result<Object, Error> {
     let shown = [
         ("userId", Value::from(row.try_get::<_, String>(first)?)),
         ("name", row.try_get::<_, String>(first + 1)?.into()),
@@ -88,7 +90,11 @@ pub async fn listed(db: &Scoped, space_id: &str, viewer: &str) -> Result<Value, 
 }
 
 /// The organization's full members outside this Space who have room for another one.
-async fn addable(db: &Scoped, organization: &str, space_id: &str) -> Result<Vec<Object>, Error> {
+pub async fn addable(
+    db: &impl Queries,
+    organization: &str,
+    space_id: &str,
+) -> Result<Vec<Object>, Error> {
     let sql = r#"SELECT member."userId", person."name", person."email", person."image"
         FROM "member" JOIN "user" AS person ON person."id" = member."userId"
         WHERE member."organizationId" = $1 AND member."role" <> $2
@@ -107,9 +113,19 @@ async fn addable(db: &Scoped, organization: &str, space_id: &str) -> Result<Vec<
 /// when they belonged to the Space before.
 pub async fn add(db: &Scoped, space_id: &str, owner: &str, user_id: &str) -> Result<bool, Error> {
     let tx = db.begin(Options::default()).await?;
-    let added = add_in(&tx, space_id, owner, user_id).await?;
+    let added = add_in(&tx, space_id, owner, user_id, false).await?;
     tx.commit().await?;
     Ok(added)
+}
+
+/// The same as part of a change that only an owner who also runs the organization may make.
+pub async fn add_for_admin(
+    tx: &Transaction,
+    space_id: &str,
+    owner: &str,
+    user_id: &str,
+) -> Result<bool, Error> {
+    add_in(tx, space_id, owner, user_id, true).await
 }
 
 async fn add_in(
@@ -117,6 +133,7 @@ async fn add_in(
     space_id: &str,
     owner: &str,
     user_id: &str,
+    admin: bool,
 ) -> Result<bool, Error> {
     // Under the lock that a deletion and a handover take, so the owner and the Space are current.
     lock(tx, space_id).await?;
@@ -128,16 +145,17 @@ async fn add_in(
     let sql = r#"SELECT "userId", "role" FROM "member" WHERE "organizationId" = $1 AND "userId" IN ($2, $3)
         ORDER BY "userId" FOR UPDATE"#;
     let rows = tx.rows(sql, &[&organization, &user_id, &owner]).await?;
-    let mut full = Vec::with_capacity(2);
+    let mut full = HashMap::with_capacity(2);
     for row in &rows {
         if row.try_get::<_, &str>(1)? != GUEST {
-            full.push(row.try_get::<_, &str>(0)?);
+            full.insert(row.try_get::<_, &str>(0)?, role(row.try_get(1)?));
         }
     }
-    if !full.contains(&owner) {
-        return Err(owner_required());
+    let own = full.get(owner).ok_or_else(owner_required)?;
+    if admin && *own == Role::Member {
+        return Err(admin_required().into());
     }
-    if !full.contains(&user_id) {
+    if !full.contains_key(user_id) {
         return Err(ClientError::new(Kind::NotFound, "Member not found").into());
     }
     let sql = r#"SELECT 1 FROM "space_members" WHERE "spaceId" = $1 AND "userId" = $2"#;

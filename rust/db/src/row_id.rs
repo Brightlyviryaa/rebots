@@ -4,11 +4,11 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use rakazo_core::failure::Failure;
+use rakazo_core::js::base36;
 
 use crate::value::Timestamp;
 
 const BLOCK: u32 = 36 * 36 * 36 * 36;
-const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
 struct Process {
     counter: AtomicU32,
@@ -19,17 +19,6 @@ static PROCESS: OnceLock<Process> = OnceLock::new();
 
 fn no_randomness(error: getrandom::Error) -> Failure {
     Failure::new(format!("the system gives no random numbers: {error}"))
-}
-
-/// The last `width` base-36 digits of a number.
-fn push_digits(out: &mut String, mut value: u64, width: u32) {
-    let mut digits: Vec<u8> = Vec::new();
-    for _ in 0..width {
-        let digit = usize::try_from(value % 36).unwrap_or_default();
-        digits.push(DIGITS.get(digit).copied().unwrap_or(b'0'));
-        value /= 36;
-    }
-    out.extend(digits.iter().rev().copied().map(char::from));
 }
 
 fn process() -> Result<&'static Process, Failure> {
@@ -51,13 +40,11 @@ pub fn create() -> Result<String, Failure> {
     let process = process()?;
     let count = process.counter.fetch_add(1, Ordering::Relaxed) % BLOCK;
     let random = getrandom::u64().map_err(no_randomness)?;
-    let mut id = String::with_capacity(25);
-    id.push('c');
-    push_digits(&mut id, Timestamp::now().0.unsigned_abs(), 8);
-    push_digits(&mut id, count.into(), 4);
-    push_digits(&mut id, process.fingerprint.into(), 4);
-    push_digits(&mut id, random, 8);
-    Ok(id)
+    let time = base36(Timestamp::now().0.unsigned_abs(), 8);
+    let count = base36(count.into(), 4);
+    let fingerprint = base36(process.fingerprint.into(), 4);
+    let random = base36(random, 8);
+    Ok(format!("c{time}{count}{fingerprint}{random}"))
 }
 
 #[cfg(test)]
@@ -71,8 +58,6 @@ mod tests {
         assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len());
         assert!(ids.iter().all(|id| id.len() == 25 && id.starts_with('c')));
         assert!(ids[0][..9] <= ids[9_999][..9]);
-        let mut text = String::new();
-        push_digits(&mut text, 35 + 36 * 10, 4);
-        assert_eq!(text, "00az");
+        assert_eq!(base36(35 + 36 * 10, 4), "00az");
     }
 }

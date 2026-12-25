@@ -181,9 +181,9 @@ pub async fn snooze(db: &Scoped, reader: &Reader<'_>, until: &Value) -> Result<(
 /// Records whether the reader muted the chat. Saying what is so already records nothing: a chat
 /// that is silent on its own then stays as silent as it was.
 async fn record(tx: &Transaction, reader: &Reader<'_>, muted: bool) -> Result<bool, Error> {
-    let Some(latest) = latest(tx, reader).await? else {
+    if latest(tx, reader).await?.is_none() {
         return Ok(false);
-    };
+    }
     let sql = r#"SELECT COALESCE(
             (SELECT "muted" FROM "thread_reads" WHERE "threadId" = thread."id" AND "userId" = $2),
             thread."groupId" IS NULL AND COALESCE(NOT bot."notifyOnFinish", false)
@@ -195,18 +195,18 @@ async fn record(tx: &Transaction, reader: &Reader<'_>, muted: bool) -> Result<bo
     if now.is_none_or(|now| now == muted) {
         return Ok(true);
     }
-    let sql = r#"INSERT INTO "thread_reads" ("threadId", "userId", "spaceId", "lastReadSeq", "muted")
-        VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT ("threadId", "userId") DO UPDATE SET "muted" = EXCLUDED."muted""#;
-    let params: [&dyn Param; 5] = [
-        &reader.thread,
-        &reader.viewer,
-        &reader.space,
-        &latest,
-        &muted,
-    ];
-    tx.execute(sql, &params).await?;
+    put_mute(tx, reader, muted).await?;
     Ok(true)
+}
+
+/// Keeps the reader's choice, whatever it was. The caller holds the chat.
+pub async fn put_mute(tx: &Transaction, reader: &Reader<'_>, muted: bool) -> Result<(), Error> {
+    let sql = r#"INSERT INTO "thread_reads" ("threadId", "userId", "spaceId", "lastReadSeq", "muted")
+        SELECT "id", $2, $3, "nextMessageSeq" - 1, $4 FROM "threads" WHERE "id" = $1
+        ON CONFLICT ("threadId", "userId") DO UPDATE SET "muted" = EXCLUDED."muted""#;
+    let params: [&dyn Param; 4] = [&reader.thread, &reader.viewer, &reader.space, &muted];
+    tx.execute(sql, &params).await?;
+    Ok(())
 }
 
 /// Mutes a group for the reader alone, or lets it be heard again.

@@ -16,8 +16,6 @@ use rakazo_core::js::{length, trim};
 use rakazo_core::names::is_readable;
 use rakazo_db::Database;
 use rakazo_db::content::crypto::DataKey;
-use rakazo_db::content::models::MEMORY_DOCUMENT;
-use rakazo_db::content::{Content, RowRef, Write};
 use rakazo_db::query::{Isolation, Options, Queries, Scoped, Transaction, retry_conflicts};
 use rakazo_db::row_id;
 use rakazo_db::value::{Name, Param, Timestamp};
@@ -25,7 +23,7 @@ use uuid::Uuid;
 
 use crate::accounts;
 use crate::auth::session::Actor;
-use crate::memory::INDEX;
+use crate::memory;
 use crate::organizations::{GUEST, Role, lock, owned_by, role};
 use crate::rpc::Call;
 use crate::rpc::error::Error;
@@ -120,34 +118,7 @@ async fn seed_memory(
         Some(key) => db.vault().with_initial(key),
         None => db.vault().clone(),
     };
-    let id = row_id::create()?;
-    let at = RowRef {
-        id: &id,
-        owner: user_id,
-        space_id: Some(space_id),
-    };
-    let given = [("content", Content::Text(content.to_owned()))];
-    let sealed = vault.seal(&MEMORY_DOCUMENT, &at, Write::Create, &given);
-    let missing = || Failure::new("The memory was not sealed");
-    let content = sealed
-        .await?
-        .values
-        .into_iter()
-        .next()
-        .ok_or_else(missing)?;
-    let sql = r#"INSERT INTO "memory_documents"
-        ("id", "spaceId", "userId", "scope", "path", "content", "createdAt", "updatedAt")
-        VALUES ($1, $2, $3, 'user', $4, $5, $6, $6)"#;
-    let params: [&dyn Param; 6] = [
-        &id,
-        &space_id,
-        &user_id,
-        &INDEX,
-        &content,
-        &Timestamp::now(),
-    ];
-    tx.execute(sql, &params).await?;
-    Ok(())
+    memory::store::start(&vault, tx, space_id, user_id, None, content).await
 }
 
 /// A Space to make, with the person it is made for as its owner.

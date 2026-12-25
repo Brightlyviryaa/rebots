@@ -171,6 +171,8 @@ columns! {
     Vec<u8> => BYTEA,
     [i32] => INT4_ARRAY,
     Vec<i32> => INT4_ARRAY,
+    [Timestamp] => TIMESTAMP_ARRAY,
+    Vec<Timestamp> => TIMESTAMP_ARRAY,
 }
 
 impl Column for [String] {

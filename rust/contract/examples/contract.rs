@@ -13,14 +13,15 @@ fn answer(contract: &Contract, line: &str) -> String {
         "zones" => return zones(&body),
         _ => {}
     }
-    let procedure = contract.procedure(&path).expect("a procedure");
+    let procedure = || contract.procedure(&path).expect("a procedure");
     let Ok(value) = rpc::decode(&body) else {
         return "malformed".into();
     };
     let checked = match side.as_str() {
-        "input" => procedure.input(value),
-        "event" => procedure.event(value),
-        _ => procedure.output(value),
+        "shape" => contract.shape(&path, &value),
+        "input" => procedure().input(value),
+        "event" => procedure().event(value),
+        _ => procedure().output(value),
     };
     match checked {
         Ok(value) => rpc::encode(&value),

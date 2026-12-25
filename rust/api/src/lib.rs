@@ -2,8 +2,10 @@
 //! the TypeScript API behind it; `rust/README.md` says how the two are kept in step.
 
 pub mod auth;
+pub mod bots;
 pub mod config;
 pub mod http;
+mod jobs;
 mod organizations;
 pub mod realtime;
 mod routes;

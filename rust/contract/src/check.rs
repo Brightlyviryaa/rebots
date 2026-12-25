@@ -23,6 +23,14 @@ pub(crate) struct Checked {
 }
 
 impl Checked {
+    pub fn into_result(self) -> Result<Value, Vec<Issue>> {
+        if self.issues.is_empty() {
+            Ok(self.value)
+        } else {
+            Err(self.issues)
+        }
+    }
+
     fn new(value: Value, issues: Vec<Issue>) -> Self {
         Self {
             value,

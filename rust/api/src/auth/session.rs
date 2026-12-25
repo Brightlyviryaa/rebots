@@ -29,6 +29,7 @@ pub struct Actor {
 
 pub struct Member {
     pub actor: Actor,
+    pub session_id: String,
     pub space_paused: bool,
     /// The features this person turned on.
     pub labs: Vec<String>,
@@ -121,7 +122,7 @@ impl Sessions {
             .first(
                 r#"SELECT session."userId", session."expiresAt", session."activeOrganizationId",
                     person."email", person."emailVerified", person."deactivatedAt" IS NOT NULL,
-                    person."labs"
+                    person."labs", session."id"
                 FROM "session" JOIN "user" AS person ON person."id" = session."userId"
                 WHERE session."token" = $1"#,
                 &[&presented.token],
@@ -137,6 +138,7 @@ impl Sessions {
         let verified: bool = row.try_get(4)?;
         let deactivated: bool = row.try_get(5)?;
         let labs = row.try_get::<_, Option<_>>(6)?.unwrap_or_default();
+        let session_id: String = row.try_get(7)?;
         let refused = trim(&email).to_lowercase().ends_with(MESSAGING_SUFFIX)
             || deactivated
             || (self.verified_only && !verified);
@@ -183,6 +185,7 @@ impl Sessions {
                 user_id,
                 space_id: row.try_get(0)?,
             },
+            session_id,
             space_paused: row.try_get(1)?,
             labs,
         }))

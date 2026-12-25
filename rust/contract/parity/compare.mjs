@@ -12,6 +12,7 @@ const root = new URL("../../../", import.meta.url);
 const from = (folder) => createRequire(new URL(`${folder}/package.json`, root));
 const contracts = `${root.href}packages/contracts/src/`;
 const { appContract } = await import(`${contracts}index.ts`);
+const { rustShapes } = await import(`${contracts}rust-contract-shapes.ts`);
 const net = await import(`${contracts}clients/network-host.ts`);
 const { getEventIteratorSchemaDetails } = await import(
   from("packages/contracts").resolve("@orpc/contract")
@@ -290,6 +291,11 @@ function watch(schema, where, root, above = []) {
 }
 
 const schemas = [];
+function addSchema(side, path, schema) {
+  schemas.push([side, path, schema]);
+  watch(schema, `${side} ${path}`, { side, path, schema });
+}
+for (const [name, schema] of Object.entries(rustShapes)) addSchema("shape", name, schema);
 (function list(router, path) {
   const contract = router["~orpc"];
   if (!contract) {
@@ -299,8 +305,7 @@ const schemas = [];
   const add = (side, schema) => {
     if (!schema) return;
     if (!schema._zod) return add("event", getEventIteratorSchemaDetails(schema).yields);
-    schemas.push([side, path.join("/"), schema]);
-    watch(schema, `${side} ${path.join("/")}`, { side, path: path.join("/"), schema });
+    addSchema(side, path.join("/"), schema);
   };
   add("input", contract.inputSchema);
   add("output", contract.outputSchema);

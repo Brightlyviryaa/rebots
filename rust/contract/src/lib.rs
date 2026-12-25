@@ -40,6 +40,13 @@ impl Contract {
         })
     }
 
+    /// Checks a value no procedure carries, by the name `rust-contract-shapes.ts` gives its schema.
+    pub fn shape(&self, name: &str, value: &Value) -> Checked {
+        // A name nothing has accepts nothing.
+        let id = self.0.shapes.get(name).copied().unwrap_or(NodeId::MAX);
+        self.0.check(id, value, Vec::new()).into_result()
+    }
+
     pub fn procedures(&self) -> impl Iterator<Item = &str> {
         self.0.procedures.keys().map(String::as_str)
     }
@@ -47,12 +54,7 @@ impl Contract {
 
 impl Procedure<'_> {
     fn check(&self, id: NodeId, value: &Value) -> Checked {
-        let checked = self.contract.check(id, value, Vec::new());
-        if checked.issues.is_empty() {
-            Ok(checked.value)
-        } else {
-            Err(checked.issues)
-        }
+        self.contract.check(id, value, Vec::new()).into_result()
     }
 
     pub fn input(&self, value: Value) -> Checked {

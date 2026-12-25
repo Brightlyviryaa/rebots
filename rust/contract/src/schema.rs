@@ -37,6 +37,7 @@ type Pattern = (String, String);
 #[derive(Deserialize)]
 struct RawContract {
     procedures: HashMap<String, RawProcedure>,
+    shapes: HashMap<String, NodeId>,
     nodes: Vec<RawNode>,
 }
 
@@ -291,6 +292,8 @@ pub(crate) struct Procedure {
 
 pub(crate) struct Contract {
     pub procedures: HashMap<String, Procedure>,
+    /// Schemas no procedure names.
+    pub shapes: HashMap<String, NodeId>,
     pub nodes: Vec<Node>,
 }
 
@@ -467,6 +470,7 @@ impl Contract {
         });
         Ok(Self {
             procedures: procedures.collect(),
+            shapes: raw.shapes,
             nodes: nodes.collect::<Loaded<_>>()?,
         })
     }

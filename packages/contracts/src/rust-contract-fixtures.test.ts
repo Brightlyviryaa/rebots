@@ -5,6 +5,7 @@ import type { AnySchema } from "@orpc/contract";
 import { getEventIteratorSchemaDetails } from "@orpc/contract";
 import { expect, it } from "vitest";
 import { appContract } from "./index.js";
+import { rustShapes } from "./rust-contract-shapes.js";
 
 // The Rust backend checks every procedure's input and output against `rust/contract/generated`,
 // which this writes from the schemas here. Run `vitest -u` on this file after changing a contract;
@@ -357,11 +358,15 @@ const file = (name: string) =>
 it("matches the contract the Rust backend checks", async () => {
   inspector.connect();
   const all = procedures(appContract, [], {});
+  const shapes = Object.entries(rustShapes).map(([name, schema]) => [
+    name,
+    node(schema as unknown as Inner),
+  ]);
   inspector.disconnect();
   const lines = (entries: string[]) => entries.join(",\n");
   const contract = `{"procedures":{\n${lines(
     Object.entries(all).map(([path, sides]) => `${JSON.stringify(path)}:${JSON.stringify(sides)}`),
-  )}\n},"nodes":[\n${lines(nodes.map((one) => JSON.stringify(one)))}\n]}\n`;
+  )}\n},"shapes":${JSON.stringify(Object.fromEntries(shapes))},"nodes":[\n${lines(nodes.map((one) => JSON.stringify(one)))}\n]}\n`;
   await expect(contract).toMatchFileSnapshot(file("contract.json"));
   const named = Object.fromEntries(Object.entries(rules).sort(([a], [b]) => (a < b ? -1 : 1)));
   await expect(`${JSON.stringify(named, null, 2)}\n`).toMatchFileSnapshot(file("rules.json"));

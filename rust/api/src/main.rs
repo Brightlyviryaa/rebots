@@ -81,6 +81,7 @@ async fn run() -> Result<(), StartError> {
         outage,
         log: log.clone(),
         signals,
+        site: settings.site.clone(),
     };
     let app = App::new(settings, client, Arc::new(services), tasks.clone())?;
     let app = Arc::new(app);

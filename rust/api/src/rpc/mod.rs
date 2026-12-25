@@ -20,6 +20,7 @@ use rakazo_db::query::Scoped;
 
 use crate::auth::audit::{self, Caller, procedure_event};
 use crate::auth::session::{Actor, Member};
+use crate::config::Site;
 use crate::realtime::Signals;
 use crate::routes;
 use crate::stored::Warned;
@@ -44,12 +45,16 @@ pub struct Services {
     pub outage: Arc<Outage>,
     pub log: Logger,
     pub signals: Signals,
+    pub site: Site,
 }
 
 /// One procedure call of a signed-in member.
 pub struct Call {
     pub services: Arc<Services>,
     pub actor: Actor,
+    /// The sign-in the request presents.
+    pub session_id: String,
+    pub caller: Caller,
     /// The rows this member may see.
     pub db: Scoped,
 }
@@ -161,6 +166,8 @@ impl Rpc {
             services: self.services.clone(),
             db: self.services.db.tenant(&actor.space_id, &actor.user_id),
             actor: actor.clone(),
+            session_id: member.session_id,
+            caller: caller.clone(),
         };
         let output = handler(call, input).await?;
         let output = procedure.output(output).map_err(Error::Output)?;

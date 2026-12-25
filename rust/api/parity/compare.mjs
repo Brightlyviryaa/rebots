@@ -31,6 +31,8 @@ const env = {
   BETTER_AUTH_SECRET: AUTH_SECRET,
   ENCRYPTION_KEY: "parity-fixture-encryption-key-0123456789",
   API_URL: "http://127.0.0.1:3951",
+  WEB_ORIGIN: "https://app.example",
+  BETTER_AUTH_URL: "http://127.0.0.1:5173",
   RAKAZO_MIN_CLIENT_BUILD: "web=20260101000000",
   RAKAZO_EXTRA_AUTH_ORIGINS: "https://extra.example",
   TRUSTED_PROXIES: "127.0.0.1,::1",
@@ -197,7 +199,10 @@ function same(name, what, read) {
   const [typescript, rust] = sides.map((side) => JSON.stringify(read(side)));
   if (typescript === rust) return true;
   different += 1;
-  const cut = (text) => (text ?? "nothing").slice(0, 1_200);
+  let at = 0;
+  while (typescript?.[at] === rust?.[at] && at < typescript?.length) at += 1;
+  const from = at > 1_000 ? at - 200 : 0;
+  const cut = (text) => (from ? "…" : "") + (text ?? "nothing").slice(from, from + 1_200);
   console.log(
     `DIFFERENT ${name}: ${what}\n  typescript ${cut(typescript)}\n  rust       ${cut(rust)}`,
   );

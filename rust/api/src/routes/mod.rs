@@ -2,10 +2,14 @@
 
 mod availability;
 mod boards;
+mod bots;
 mod calendar;
 mod collections;
+mod devices;
 mod pins;
+mod site;
 mod spending_limit;
+mod usage;
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
@@ -26,10 +30,14 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
     availability::PROCEDURES
         .into_iter()
         .chain(boards::PROCEDURES)
+        .chain(bots::PROCEDURES)
         .chain(calendar::PROCEDURES)
         .chain(collections::PROCEDURES)
+        .chain(devices::PROCEDURES)
         .chain(pins::PROCEDURES)
+        .chain(site::PROCEDURES)
         .chain(spending_limit::PROCEDURES)
+        .chain(usage::PROCEDURES)
 }
 
 /// Refuses an actor who has left the Space since their session was read.
@@ -43,7 +51,7 @@ async fn member(call: &Call) -> Result<(), Error> {
 }
 
 /// Whether the member owns the Space.
-async fn space_owner(call: &Call) -> Result<bool, Error> {
+pub async fn space_owner(call: &Call) -> Result<bool, Error> {
     let Actor { user_id, space_id } = &call.actor;
     let sql = r#"SELECT "role" FROM "space_members" WHERE "spaceId" = $1 AND "userId" = $2"#;
     let row = call.db.first(sql, &[space_id, user_id]).await?;

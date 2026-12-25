@@ -24,9 +24,19 @@ const MIB: usize = 1024 * 1024;
 const UPLOAD_MIB: usize = 10;
 const MIN_REQUEST_BYTES: usize = 16 * MIB;
 
+/// What this deployment offers.
+#[derive(Clone)]
+pub struct Site {
+    /// Where the web app is.
+    pub web_origin: Url,
+    /// Whether websites can see a bot arrive from its owner's computer.
+    pub browser_egress: bool,
+}
+
 pub struct Settings {
     /// Where the TypeScript API answers what is not ported.
     pub upstream: Target,
+    pub site: Site,
     pub auth_url: String,
     pub auth_secret: Secret,
     /// Accounts have to prove their address before they may sign in.
@@ -91,6 +101,17 @@ fn extra_origins(value: Option<String>, log: &Logger) -> Vec<String> {
     origins.collect()
 }
 
+/// A setting that is on or off.
+fn flag(env: Env, name: &str, fallback: bool) -> Result<bool, String> {
+    let value = env(name).unwrap_or_default();
+    match trim(&value).to_lowercase().as_str() {
+        "" => Ok(fallback),
+        "true" | "1" => Ok(true),
+        "false" | "0" => Ok(false),
+        _ => Err(format!("{name} must be true or false")),
+    }
+}
+
 fn upload_mib(value: Option<String>) -> Result<usize, String> {
     let value = value.unwrap_or_default();
     let value = trim(&value);
@@ -128,7 +149,13 @@ impl Settings {
         // Room for base64 and the JSON around it.
         let request_bytes = (upload * MIB).div_ceil(3) * 4 + MIB;
         let allowlist = env("SIGNUP_ALLOWLIST").unwrap_or_default();
+        let web = Url::parse(&web_origin).map_err(|error| error.to_string())?;
+        let site = Site {
+            browser_egress: flag(env, "USER_DEVICES_ENABLED", true)? && web.scheme() == "https",
+            web_origin: web,
+        };
         Ok(Self {
+            site,
             upstream: Target::parse("API_UPSTREAM", &upstream)?,
             origins: Origins::new(&web_origin, &[&api_url, &auth_url], extra, production)?,
             auth_url,
@@ -178,6 +205,7 @@ mod tests {
             ("MAX_UPLOAD_SIZE_MB", "99999999999999"),
             ("CLIENT_IP_HEADER", "a b"),
             ("TRUSTED_PROXIES", "10.0.0.0/8, 10.0.0.0/40"),
+            ("USER_DEVICES_ENABLED", "maybe"),
             ("RAKAZO_MIN_CLIENT_BUILD", "web"),
         ] {
             assert!(load(name, value).is_err(), "{name}={value}");

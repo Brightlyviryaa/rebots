@@ -94,6 +94,31 @@ export class World {
     });
   }
 
+  thread(name, bot, extra = {}) {
+    return this.insert("threads", {
+      id: this.id(name),
+      spaceId: this.id("home"),
+      botId: this.id(bot),
+      userId: this.id("ann"),
+      ...extra,
+    });
+  }
+
+  /** A run in a bot's thread, with the task it does. */
+  async run(name, bot, thread, person, extra = {}) {
+    const of = {
+      spaceId: this.id("home"),
+      botId: this.id(bot),
+      threadId: this.id(thread),
+      userId: this.id(person),
+      status: "completed",
+      updatedAt: ago(1),
+    };
+    await this.insert("tasks", { id: this.id(`task-${name}`), prompt: "Hello", ...of });
+    const task = { id: this.id(name), taskId: this.id(`task-${name}`), trigger: "user" };
+    await this.insert("runs", { ...task, ...of, ...extra });
+  }
+
   async organization(name, members) {
     await this.insert("organization", {
       id: this.id(name),

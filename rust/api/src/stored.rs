@@ -6,6 +6,7 @@ use std::sync::Mutex;
 
 use rakazo_contract::value::Value;
 use rakazo_core::locks::hold;
+use rakazo_core::logging::Level;
 
 use crate::rpc::Services;
 
@@ -18,6 +19,35 @@ pub struct Column {
     pub procedure: &'static str,
     /// Where in the answer the column is, past any lists.
     pub path: &'static [&'static str],
+}
+
+/// A column whose shape no procedure names, by the name `rust-contract-shapes.ts` gives it.
+pub struct StoredShape<'a> {
+    pub table: &'static str,
+    pub name: &'static str,
+    pub shape: &'a str,
+}
+
+impl StoredShape<'_> {
+    pub fn read(&self, services: &Services, value: &Value) -> Option<Value> {
+        services.contract.shape(self.shape, value).ok()
+    }
+
+    /// Reports, once a row, a value its reader worked around: the row is left out so the work
+    /// around it goes on, and someone has to repair it.
+    pub fn report(&self, services: &Services, id: &str, message: &str) {
+        if services
+            .warned
+            .first(format!("{}.{}:{id}", self.table, self.name))
+        {
+            let fields = [
+                ("table", self.table.into()),
+                ("column", self.name.into()),
+                ("id", id.into()),
+            ];
+            services.log.emit(Level::Error, message, None, &fields);
+        }
+    }
 }
 
 #[derive(Default)]

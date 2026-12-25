@@ -15,7 +15,7 @@ use crate::rpc::error::Error;
 
 /// Runs that go on, and those that wait for a person.
 const ACTIVE: &str = "('queued', 'leased', 'running', 'waiting_input', 'waiting_takeover')";
-const AVATARS: [&str; 5] = ["organic", "graphic", "matte", "birds", "rakazo"];
+pub const AVATARS: [&str; 5] = ["organic", "graphic", "matte", "birds", "rakazo"];
 
 /// The avatar style, or the default for one this release does not know.
 fn avatar_set(stored: &str) -> &'static str {

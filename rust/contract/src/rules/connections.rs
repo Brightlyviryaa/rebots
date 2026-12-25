@@ -5,7 +5,6 @@ use std::collections::HashSet;
 use rakazo_core::{hosts, js};
 use url::{Url, form_urlencoded};
 
-use super::text::decode_component;
 use super::{Found, Scope, items, trimmed, truthy};
 use crate::value::{Object, Value};
 
@@ -151,7 +150,7 @@ pub(super) fn same_origin_path(value: &Value, scope: &Scope) -> bool {
         return false;
     };
     // The server decodes a path once more, so what it then names counts too.
-    let decoded = decode_component(&path)
+    let decoded = js::decode_component(&path)
         .and_then(|decoded| resolve(&decoded.to_lowercase().replace(' ', "%20")));
     let Some(decoded) = decoded else {
         return false;

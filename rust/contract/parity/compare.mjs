@@ -63,6 +63,15 @@ const TEXTS = [
   'connection-tool:{"connectionId":"c1","path":["a"],"connectionName":"b"}',
   "connection-tool:{",
   "connection-tool:null",
+  "JBSW Y3DP-ehpk3pxp",
+  "JBSWY3DPEHPK3PXPJBSWY3DPEE======",
+  "JBSWY3DPEHPK3PXPJBSWY3DPEE=",
+  "JBSWY3DPEHPK3PXPJ",
+  "otpauth://totp/a:b?secret=JBSWY3DPEHPK3PXP&digits=8&period=60&algorithm=SHA256",
+  "OTPAUTH://TOTP/a?SECRET=jbswy3dpehpk3pxp&secret=x&Digits=0x6",
+  "otpauth://totp/a?secret=JBSWY3DPEHPK3PXP&digits=7",
+  "otpauth://hotp/a?secret=JBSWY3DPEHPK3PXP",
+  "otpauth://totp/a",
 ];
 
 const LIMITS = new Map();

@@ -25,6 +25,7 @@ mod site;
 mod spaces;
 mod spending_limit;
 mod usage;
+mod vault;
 mod webhook_keys;
 
 use rakazo_contract::value::{Object, Value};
@@ -69,6 +70,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(spaces::PROCEDURES)
         .chain(spending_limit::PROCEDURES)
         .chain(usage::PROCEDURES)
+        .chain(vault::PROCEDURES)
         .chain(webhook_keys::PROCEDURES)
 }
 
@@ -88,7 +90,7 @@ pub async fn space_owner(call: &Call) -> Result<bool, Error> {
 }
 
 /// Text the contract says the input has.
-fn given<'a>(input: &'a Value, name: &str) -> &'a str {
+pub fn given<'a>(input: &'a Value, name: &str) -> &'a str {
     input.at(name).as_str().unwrap_or_default()
 }
 

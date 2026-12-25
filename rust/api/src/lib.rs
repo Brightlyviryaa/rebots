@@ -22,3 +22,4 @@ pub mod server;
 mod spaces;
 mod stored;
 mod updater;
+mod vault;

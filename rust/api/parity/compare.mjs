@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AUTH_SECRET, UPDATER, World } from "./world.mjs";
+import { AUTH_SECRET, ENCRYPTION_KEY, UPDATER, World } from "./world.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const { Client } = createRequire(`${root}packages/db/src/index.ts`)("pg");
@@ -37,7 +37,7 @@ const env = {
   HOME: process.env.HOME,
   DATABASE_URL: url,
   BETTER_AUTH_SECRET: AUTH_SECRET,
-  ENCRYPTION_KEY: "parity-fixture-encryption-key-0123456789",
+  ENCRYPTION_KEY,
   API_URL: "http://127.0.0.1:3951",
   WEB_ORIGIN: "https://app.example",
   BETTER_AUTH_URL: "http://127.0.0.1:5173",
@@ -196,8 +196,11 @@ function linesOf(world, events = []) {
     return JSON.parse(world.plain(JSON.stringify(line)));
   });
 }
+/** Announces sealed values to a cache of remote ones, which the Rust API does not have. */
+const announcesSecret = (payload) => JSON.parse(payload).topic === "secret-store-change";
 const signalsOf = (side) =>
   signals[side]
+    .filter((payload) => !announcesSecret(payload))
     .map((payload) => {
       const { id, ...rest } = JSON.parse(payload);
       return worlds[side].plain(JSON.stringify({ ...rest, id: typeof id }));
@@ -285,9 +288,12 @@ async function runStep(domain, step) {
     logs[side].get(answers[side].id)?.some((event) => event.message === "http.request.completed");
   if (native) {
     await until(() => sides.every(finished));
-    same(name, "log", (side) =>
-      shown(side, JSON.stringify(linesOf(worlds[side], logs[side].get(answers[side].id)))),
-    );
+    same(name, "log", (side) => {
+      const lines = linesOf(worlds[side], logs[side].get(answers[side].id));
+      // What a call reads side by side is logged in no order.
+      if (step.unorderedLog) lines.sort((one, two) => (one.itemId < two.itemId ? -1 : 1));
+      return shown(side, JSON.stringify(lines));
+    });
   }
   if (!step.crossed) checks += 1;
   const forwarded = !step.crossed && logs.typescript.has(answers.rust.id);

@@ -6,6 +6,7 @@ use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use rakazo_core::{js, zones};
 use regress::Regex;
+use url::Url;
 
 use super::{Found, Scope, trimmed};
 use crate::check;
@@ -201,28 +202,58 @@ fn is_wardrobe(avatar: &str, scope: &Scope) -> bool {
         && parts.next().is_none()
 }
 
-/// `decodeURIComponent`, or nothing where it throws.
-pub(super) fn decode_component(text: &str) -> Option<Cow<'_, str>> {
-    if !text.contains('%') {
+/// The secret of an authenticator key as people paste it, from a link whose settings authenticator
+/// apps know or typed with spaces and dashes.
+fn pasted_key(text: &str) -> Option<Cow<'_, str>> {
+    let link = js::trim(text);
+    if js::length(link) > 1024 {
+        return None;
+    }
+    if !link
+        .get(..8)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("otpauth:"))
+    {
         return Some(text.into());
     }
-    let mut bytes = Vec::with_capacity(text.len());
-    let mut rest = text.as_bytes();
-    while let [first, after @ ..] = rest {
-        rest = after;
-        if *first != b'%' {
-            bytes.push(*first);
-            continue;
-        }
-        let (digits, after) = rest.split_at_checked(2)?;
-        bytes.push(hex_byte(digits)?);
-        rest = after;
+    let url = Url::parse(link).ok()?;
+    if url.port().is_some() || !url.host_str()?.eq_ignore_ascii_case("totp") {
+        return None;
     }
-    String::from_utf8(bytes).ok().map(Cow::Owned)
+    let setting = |name: &str| {
+        let mut settings = url.query_pairs();
+        let found = settings.find(|(setting, _)| setting.to_lowercase() == name);
+        found.map(|(_, value)| value.into_owned())
+    };
+    let hash = setting("algorithm").map(|hash| hash.to_lowercase());
+    let known = |setting: Option<String>, allowed: [f64; 2]| {
+        setting.is_none_or(|value| {
+            js::finite_number(&value).is_some_and(|value| allowed.contains(&value))
+        })
+    };
+    let fits = matches!(hash.as_deref(), None | Some("sha1" | "sha256" | "sha512"))
+        && known(setting("digits"), [6.0, 8.0])
+        && known(setting("period"), [30.0, 60.0]);
+    fits.then(|| setting("secret").unwrap_or_default().into())
 }
 
-fn hex_byte(digits: &[u8]) -> Option<u8> {
-    let digits = std::str::from_utf8(digits).ok()?;
-    let hex = digits.bytes().all(|digit| digit.is_ascii_hexdigit());
-    u8::from_str_radix(digits, 16).ok().filter(|_| hex)
+/// Whether text is empty or an authenticator key: a base32 secret of whole bytes. Mirrors
+/// `authenticatorKey` in `packages/contracts/src/bots/bot-secrets.ts`.
+pub(super) fn is_authenticator_key_or_none(text: &str) -> bool {
+    if text.is_empty() {
+        return true;
+    }
+    let Some(key) = pasted_key(text) else {
+        return false;
+    };
+    let kept = key.chars().filter(|one| *one != '-' && !js::is_space(*one));
+    let key = kept.collect::<String>().to_uppercase();
+    let secret = key.trim_end_matches('=');
+    let padding = key.len() - secret.len();
+    let rest = secret.len() % 8;
+    !matches!(rest, 1 | 3 | 6)
+        && (padding == 0 || padding == (8 - rest) % 8)
+        && (16..=256).contains(&secret.len())
+        && secret
+            .bytes()
+            .all(|one| matches!(one, b'A'..=b'Z' | b'2'..=b'7'))
 }

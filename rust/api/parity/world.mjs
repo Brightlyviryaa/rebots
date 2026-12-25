@@ -3,6 +3,7 @@
 import { createHmac } from "node:crypto";
 
 export const AUTH_SECRET = "parity-auth-secret-0123456789abcdef";
+export const ENCRYPTION_KEY = "parity-fixture-encryption-key-0123456789";
 /** Where the `server` domain stands in for the updater. */
 export const UPDATER = {
   port: 3953,

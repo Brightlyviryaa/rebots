@@ -22,6 +22,23 @@ pub(super) fn json_fits(value: &Value, limit: f64) -> bool {
     js::json_text(value).len() as f64 <= limit
 }
 
+/// The value's length as JSON, as JavaScript counts it.
+#[allow(clippy::cast_precision_loss)]
+pub(super) fn json_length(value: &Value) -> f64 {
+    js::length(&js::json_text(value)) as f64
+}
+
+/// A login's field, without the space around a value people can see.
+pub(super) fn shown_value_trimmed(value: &Value, _: &Scope, _: &mut Found) -> Value {
+    let mut field = value.clone();
+    if !truthy(value, "hidden")
+        && let Value::Object(field) = &mut field
+    {
+        field.insert("value", trimmed(value.at("value")));
+    }
+    field
+}
+
 pub(super) fn or_nothing(value: &Value, _: &Scope, _: &mut Found) -> Value {
     if value.is_truthy() {
         value.clone()

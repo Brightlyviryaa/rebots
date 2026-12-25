@@ -128,6 +128,11 @@ const SEALED: [&str; 5] = [
     "pages/setVisibility",
 ];
 
+/// Parts of the contract that read or store such secrets in all they do.
+const SEALED_PARTS: [&str; 3] = ["agentSecrets/", "botSecrets/", "vault/"];
+/// Asks the services that keep logins what they hold first, which the TypeScript API still does.
+const PROVIDED: &str = "vault/list";
+
 pub struct Rpc {
     handlers: HashMap<&'static str, Handler>,
     pub services: Arc<Services>,
@@ -185,12 +190,17 @@ impl Rpc {
             let part = BILLED_PARTS.iter().any(|part| path.starts_with(part));
             part || BILLED.contains(&path)
         };
+        let sealed = || {
+            let part = SEALED_PARTS.iter().any(|part| path.starts_with(part));
+            part || SEALED.contains(&path)
+        };
         let elsewhere = site.billing && billed()
             || site.analytics && path.starts_with(TRACKED)
             || site.sends_email && EMAILED.contains(&path)
             || site.apns && PUSHED.contains(&path)
             || site.meetings && path == MEETING
-            || site.secrets_elsewhere && SEALED.contains(&path);
+            || site.login_providers && path == PROVIDED
+            || site.secrets_elsewhere && sealed();
         self.handlers.contains_key(path) && !elsewhere
     }
 

@@ -104,6 +104,7 @@ pub(crate) fn transform(id: &str) -> Option<Transform> {
         "00a06c54aa" => shapes::or_nothing,
         "0b21dc23ec" => connections::sync_host,
         "1a82caed71" => text::one_line,
+        "712bbdc37e" => shapes::shown_value_trimmed,
         "40cb75ddc3" => connections::other_site,
         "8f9e8677f8" => shapes::current_tool_names,
         "ca95e0c8ae" => shapes::trimmed_names,
@@ -116,9 +117,18 @@ pub(crate) fn transform(id: &str) -> Option<Transform> {
 
 pub(crate) fn refine(id: &str) -> Option<Refine> {
     Some(match id {
+        "006f0b631e" => |value, _| value.at("value").as_str() != Some(""),
         "0452d84f2a" => shapes::voip_app_has_token,
         "056c7eeea0" => shapes::windows_unless_unavailable,
         "0c9a61d1bb" => chat::answers_question,
+        "0dbb07c6aa" => |value, _| {
+            value
+                .as_str()
+                .is_some_and(text::is_authenticator_key_or_none)
+        },
+        "0f0693c6a2" => {
+            |value, scope| shapes::json_length(value) <= scope.number("BOT_SECRET_VALUE_MAX_LENGTH")
+        }
         "0fcedc5c9e" => shapes::event_ends_after_start,
         "16e882e302" => shapes::page_state_values,
         "1a1bcb0d6f" => connections::https_without_port,
@@ -177,6 +187,11 @@ pub(crate) fn refine(id: &str) -> Option<Refine> {
         "9c6d025633" => connections::oauth_parameters,
         "9fb67a4252" => |value, _| !value.as_str().is_some_and(|text| text.contains("..")),
         "9fd8312eb3" => text::plain_content,
+        "ad73942635" => |value, _| {
+            unique(value.at("fields"), |field| {
+                trimmed(field.at("label")).to_lowercase()
+            })
+        },
         "a8caaa6298" => |value, _| is_null(value, "credentialId") == is_null(value, "modelId"),
         "aa9b107668" => text::avatar,
         "aae686945b" => {
@@ -207,7 +222,7 @@ pub(crate) fn refine(id: &str) -> Option<Refine> {
         "ce56b59df6" => text::printable_path,
         "d3496054dd" => text::model_header,
         "d6cd8011a3" => |value, scope| shapes::at_most(value, scope.number("PAGE_STATE_MAX_KEYS")),
-        "d97fe3199b" => |value, _| {
+        "c05de05ad1" | "d97fe3199b" => |value, _| {
             value
                 .as_object()
                 .is_some_and(|value| value.values().any(Value::is_truthy))

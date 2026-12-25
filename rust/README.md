@@ -185,6 +185,9 @@ All deliberate:
   `_` and `%` for any characters, so the page could open for someone else.
 - A page list cursor nobody was given, with a date or a position that is none, is refused as invalid.
 - An updater or GitHub that sends the API elsewhere is not followed there.
+- A saved value is not announced to the other processes: only a cache of remote values listens, and a
+  deployment with one passes these calls on.
+- A stored vault value that is no JSON is logged as such. TypeScript logs its first characters.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

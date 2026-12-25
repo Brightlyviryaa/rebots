@@ -14,6 +14,8 @@ pub mod text;
 mod tls;
 pub mod value;
 
+pub use tokio_postgres::{Error as RowError, Row};
+
 use std::sync::Arc;
 use std::time::Duration;
 

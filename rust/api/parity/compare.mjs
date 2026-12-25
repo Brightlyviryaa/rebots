@@ -1,0 +1,279 @@
+// Sends the same requests to the TypeScript API and to the Rust one in front of it, and prints
+// every difference: answers, headers, log lines, signals to open apps and what is stored.
+//
+//   cargo build -p rakazo-api
+//   DATABASE_URL=… DATABASE_MIGRATION_URL=… node rust/api/parity/compare.mjs rust/target/debug [domain…]
+//
+// Use a migrated database made for this: it adds people, Spaces and content and leaves them.
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import http from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { AUTH_SECRET, World } from "./world.mjs";
+
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+const { Client } = createRequire(`${root}packages/db/src/index.ts`)("pg");
+const { DATABASE_URL: url, DATABASE_MIGRATION_URL: ownerUrl } = process.env;
+const [built, ...asked] = process.argv.slice(2);
+if (!url || !ownerUrl || !built)
+  throw new Error("set DATABASE_URL and DATABASE_MIGRATION_URL, and name cargo's target folder");
+
+const ports = { typescript: 3951, rust: 3952 };
+const data = mkdtempSync(join(tmpdir(), "rakazo-api-parity-"));
+const env = {
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  DATABASE_URL: url,
+  BETTER_AUTH_SECRET: AUTH_SECRET,
+  ENCRYPTION_KEY: "parity-fixture-encryption-key-0123456789",
+  API_URL: "http://127.0.0.1:3951",
+  RAKAZO_MIN_CLIENT_BUILD: "web=20260101000000",
+  RAKAZO_EXTRA_AUTH_ORIGINS: "https://extra.example",
+  TRUSTED_PROXIES: "127.0.0.1,::1",
+  LOG_FORMAT: "json",
+  NODE_ENV: "test",
+  DATA_DIR: data,
+};
+const logs = { typescript: new Map(), rust: new Map() };
+const children = [];
+
+function start(side, command, args, extra) {
+  const child = spawn(command, args, {
+    cwd: root,
+    env: { ...env, ...extra, API_PORT: String(ports[side]) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  children.push(child);
+  let rest = "";
+  let ready;
+  const started = new Promise((resolve, reject) => {
+    ready = resolve;
+    child.on("exit", (code) => reject(new Error(`the ${side} API ended with ${code}`)));
+  });
+  const read = (chunk) => {
+    const lines = (rest + chunk).split("\n");
+    rest = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith("{")) {
+        if (line) console.error(`${side}: ${line}`);
+        continue;
+      }
+      const event = JSON.parse(line);
+      if (event.message === "api listening") ready();
+      const id = event["request.id"];
+      if (!id && event.level === "error") console.error(`${side}: ${line}`);
+      if (!id) continue;
+      if (!logs[side].has(id)) logs[side].set(id, []);
+      logs[side].get(id).push(event);
+    }
+  };
+  child.stdout.setEncoding("utf8").on("data", read);
+  child.stderr.setEncoding("utf8").on("data", read);
+  return started;
+}
+process.on("exit", () => {
+  for (const child of children) child.kill("SIGKILL");
+  rmSync(data, { recursive: true, force: true });
+});
+
+const owner = new Client({ connectionString: ownerUrl });
+const listener = new Client({ connectionString: ownerUrl });
+await Promise.all([
+  owner.connect(),
+  listener.connect(),
+  start("typescript", "node", ["--import", "tsx", "apps/api/src/index.ts"]),
+  start("rust", join(built, "rakazo-api"), [], { API_UPSTREAM: "http://127.0.0.1:3951" }),
+]);
+const run = randomBytes(3).toString("hex");
+const worlds = { typescript: new World(`t${run}`, owner), rust: new World(`r${run}`, owner) };
+const sides = ["typescript", "rust"];
+const signals = { typescript: [], rust: [] };
+listener.on("notification", ({ payload }) => {
+  for (const side of sides) if (payload.includes(worlds[side].tag)) signals[side].push(payload);
+});
+await listener.query("LISTEN rakazo_events");
+
+function send(side, step) {
+  const world = worlds[side];
+  const input = typeof step.input === "function" ? step.input(world) : step.input;
+  const body = step.body ?? (input === undefined ? undefined : JSON.stringify({ json: input }));
+  const id = `parity-${run}-${step.number}-${side}`;
+  const given = typeof step.headers === "function" ? step.headers(world) : (step.headers ?? {});
+  const headers = { host: "api.example", "x-request-id": id, ...given };
+  if (step.as) headers.cookie ??= world.cookie(step.as);
+  if (body !== undefined) headers["content-type"] ??= "application/json";
+  for (const name of Object.keys(headers)) if (headers[name] === null) delete headers[name];
+  const path = step.url ?? `/rpc/${step.call}`;
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      {
+        host: "127.0.0.1",
+        port: ports[side],
+        method: step.method ?? "POST",
+        path,
+        headers,
+        agent: false,
+      },
+      (response) => {
+        const chunks = [];
+        const done = () =>
+          resolve({
+            id,
+            status: response.statusCode,
+            headers: response.headers,
+            body: Buffer.concat(chunks).toString("utf8"),
+          });
+        response.on("data", (chunk) => {
+          chunks.push(chunk);
+          // A stream has no end of its own; what it starts with is enough.
+          if (!String(response.headers["content-type"]).startsWith("text/event-stream")) return;
+          response.removeAllListeners("error");
+          response.on("error", () => {});
+          response.destroy();
+          done();
+        });
+        response.on("end", done);
+        response.on("error", reject);
+      },
+    );
+    request.on("error", (error) => resolve({ id, status: error.code, headers: {}, body: "" }));
+    if (step.chunked) request.setHeader("transfer-encoding", "chunked");
+    request.end(body);
+  });
+}
+
+const HOP = ["connection", "keep-alive", "date", "transfer-encoding", "content-length"];
+const OWN = ["traceparent", "x-request-id"];
+function headersOf(world, headers) {
+  const kept = Object.entries(headers).filter(([name]) => ![...HOP, ...OWN].includes(name));
+  // Each world's cookies are signed for its own token.
+  for (const pair of kept)
+    if (pair[0] === "set-cookie")
+      pair[1] = pair[1].map((cookie) => world.plain(cookie).replace(/\.[^.;]+;/, ".signature;"));
+  return Object.fromEntries(kept.sort(([one], [two]) => (one < two ? -1 : 1)));
+}
+const LOGGED_ONCE = [
+  "timestamp",
+  "request.id",
+  "trace.id",
+  "span.id",
+  "http.duration_ms",
+  "db.pool.wait_ms",
+  "outage.ms",
+  "outage.failures",
+];
+/** Lines without what differs by nature: moments, ids, and how each language shows a failure. */
+function linesOf(world, events = []) {
+  return events.map((event) => {
+    const kept = Object.entries(event).filter(([name]) => !LOGGED_ONCE.includes(name));
+    const line = Object.fromEntries(kept.sort(([one], [two]) => (one < two ? -1 : 1)));
+    if (line.error?.code?.startsWith("P20")) line.error = "refused by the database";
+    if (/^[0-9A-Z]{5}$/.test(line.error?.code)) line.error = "refused by the database";
+    if (line.error) line.error = line.error.message ?? line.error;
+    return JSON.parse(world.plain(JSON.stringify(line)));
+  });
+}
+const signalsOf = (side) =>
+  signals[side]
+    .map((payload) => {
+      const { id, ...rest } = JSON.parse(payload);
+      return worlds[side].plain(JSON.stringify({ ...rest, id: typeof id }));
+    })
+    .sort();
+
+let checks = 0;
+let different = 0;
+let heard = 0;
+function same(name, what, read) {
+  checks += 1;
+  const [typescript, rust] = sides.map((side) => JSON.stringify(read(side)));
+  if (typescript === rust) return true;
+  different += 1;
+  const cut = (text) => (text ?? "nothing").slice(0, 1_200);
+  console.log(
+    `DIFFERENT ${name}: ${what}\n  typescript ${cut(typescript)}\n  rust       ${cut(rust)}`,
+  );
+  return false;
+}
+async function until(ready, wait = 1_500) {
+  const end = Date.now() + wait;
+  while (!ready() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 5));
+}
+
+async function table(world, name) {
+  const { rows: columns } = await owner.query(
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
+    [name],
+  );
+  const scoped = ["spaceId", "userId"].filter((key) =>
+    columns.some((column) => column.column_name === key),
+  );
+  const { rows } = await owner.query(
+    `SELECT to_jsonb(t) AS row FROM "${name}" t WHERE ${scoped.map((key) => `"${key}" LIKE $1`).join(" OR ")}`,
+    [`${world.tag}%`],
+  );
+  return rows.map(({ row }) => world.plain(JSON.stringify(row), false)).sort();
+}
+
+let number = 0;
+async function runStep(domain, step) {
+  number += 1;
+  step.number = number;
+  const name = `${domain} ${step.name ?? step.call ?? step.url}`;
+  if (step.before) for (const side of sides) await step.before(worlds[side]);
+  const answers = {};
+  for (const side of sides) answers[side] = await send(side, step);
+  same(name, "status", (side) => answers[side].status);
+  same(name, "body", (side) => worlds[side].plain(answers[side].body));
+  same(name, "headers", (side) => headersOf(worlds[side], answers[side].headers));
+  for (const side of sides) step.save?.(worlds[side], JSON.parse(answers[side].body).json);
+  const native = step.native ?? true;
+  const finished = (side) =>
+    logs[side].get(answers[side].id)?.some((event) => event.message === "http.request.completed");
+  if (native) {
+    await until(() => sides.every(finished));
+    same(name, "log", (side) => linesOf(worlds[side], logs[side].get(answers[side].id)));
+  }
+  checks += 1;
+  const forwarded = logs.typescript.has(answers.rust.id);
+  if (typeof answers.rust.status === "number" && forwarded === native) {
+    different += 1;
+    console.log(`DIFFERENT ${name}: ${forwarded ? "passed on to" : "not passed on to"} Node`);
+  }
+  if (step.after) await step.after(worlds.rust);
+  await until(() => JSON.stringify(signalsOf("rust")) === JSON.stringify(signalsOf("typescript")));
+  same(name, "signals", signalsOf);
+  heard += signals.rust.length;
+  for (const side of sides) signals[side].length = 0;
+}
+
+// An outage takes most of a minute and everyone else's connections, so it is run by name.
+const files = readdirSync(new URL("domains/", import.meta.url))
+  .map((file) => file.slice(0, -4))
+  .filter((domain) => domain !== "outage");
+for (const side of sides) await worlds[side].seed();
+for (const domain of asked.length ? asked : files.sort()) {
+  const { seed, steps, tables } = await import(`./domains/${domain}.mjs`);
+  for (const side of sides) await seed?.(worlds[side]);
+  const before = checks;
+  heard = 0;
+  for (const step of steps) await runStep(domain, step);
+  const counted = [];
+  for (const name of tables ?? []) {
+    const rows = {};
+    for (const side of sides) rows[side] = await table(worlds[side], name);
+    same(domain, `rows of ${name}`, (side) => rows[side]);
+    counted.push(`${rows.rust.length} ${name}`);
+  }
+  counted.push(`${heard} signals`);
+  console.log(
+    `${domain}: ${steps.length} requests, ${checks - before} checks; ${counted.join(", ")}`,
+  );
+}
+console.log(`${checks} checks, ${different} different`);
+await Promise.all([owner.end(), listener.end()]);
+process.exit(different ? 1 : 0);

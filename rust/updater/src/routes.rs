@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use bytes::Bytes;
 use http::{HeaderValue, Method, Request, Response, StatusCode};
 use hyper::body::Incoming;
-use rakazo_core::answer::{json, read_body, refuse, text};
+use rakazo_core::answer::{TOO_LARGE, json, read_body, refuse, text};
 use rakazo_core::body::Body;
 use rakazo_core::failure::Failure;
 use rakazo_core::js::parse_json;
@@ -137,7 +137,9 @@ async fn routed(updater: Arc<Updater>, request: Request<Incoming>) -> Answer {
     };
     let template = Some(route.template());
     let body = match route {
-        Route::Plan | Route::Apply => read_body(&parts.headers, body, MAX_REQUEST_BYTES).await,
+        Route::Plan | Route::Apply => {
+            read_body(&parts.headers, body, MAX_REQUEST_BYTES, TOO_LARGE).await
+        }
         _ => Ok(Bytes::new()),
     };
     let body = match body {
@@ -145,7 +147,8 @@ async fn routed(updater: Arc<Updater>, request: Request<Incoming>) -> Answer {
         Err(response) => return answer(template, response),
     };
     let query = parts.uri.query().unwrap_or_default();
-    let handled = updater.handle(route, query, &body).await;
+    // An update holds a lot while it runs. On the heap, it does not fill the stack of every caller.
+    let handled = Box::pin(updater.handle(route, query, &body)).await;
     let response = handled.unwrap_or_else(|failure| {
         let status = if failure.is(REFUSED) {
             StatusCode::BAD_REQUEST

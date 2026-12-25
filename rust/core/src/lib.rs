@@ -2,8 +2,11 @@
 
 pub mod answer;
 pub mod body;
+pub mod client_error;
 pub mod environment;
 pub mod failure;
+pub mod forward;
+pub mod headers;
 pub mod hosts;
 pub mod js;
 pub mod locks;

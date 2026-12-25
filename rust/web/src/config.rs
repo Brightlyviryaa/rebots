@@ -7,12 +7,13 @@ use http::HeaderValue;
 use url::Url;
 
 use crate::policy::{self, Extensions};
+use rakazo_core::forward::Target;
 use rakazo_core::logging::Logger;
 use rakazo_core::secrets::{Secret, screen_proxy_secret};
 
 pub struct Settings {
     pub log: Logger,
-    pub api: ApiTarget,
+    pub api: Target,
     pub allowed_hosts: Vec<String>,
     pub screen_proxy_secret: Secret,
     pub asset_delay: Option<Duration>,
@@ -28,34 +29,6 @@ pub struct Policies {
     pub viewer: HeaderValue,
     pub screen: HeaderValue,
     pub runtime: HeaderValue,
-}
-
-/// Where the API is; only the origin of `API_PROXY_TARGET` counts.
-#[derive(Clone)]
-pub struct ApiTarget {
-    pub scheme: http::uri::Scheme,
-    pub authority: http::uri::Authority,
-}
-
-impl ApiTarget {
-    fn parse(value: &str) -> Result<Self, String> {
-        let invalid = || "API_PROXY_TARGET must be an http or https URL".to_owned();
-        let url = Url::parse(value).map_err(|_| invalid())?;
-        let scheme = match url.scheme() {
-            "http" => http::uri::Scheme::HTTP,
-            "https" => http::uri::Scheme::HTTPS,
-            _ => return Err(invalid()),
-        };
-        let host = url.host_str().ok_or_else(invalid)?;
-        let authority = match url.port() {
-            Some(port) => format!("{host}:{port}"),
-            None => host.to_owned(),
-        };
-        Ok(Self {
-            scheme,
-            authority: authority.parse().map_err(|_| invalid())?,
-        })
-    }
 }
 
 /// The address link crawlers reach the app at. A loopback host has none, and a public host is
@@ -93,7 +66,8 @@ impl Settings {
             |policy: &str| HeaderValue::from_str(policy).map_err(|error| error.to_string());
         Ok(Self {
             log,
-            api: ApiTarget::parse(
+            api: Target::parse(
+                "API_PROXY_TARGET",
                 &env("API_PROXY_TARGET").unwrap_or_else(|| "http://127.0.0.1:3100".into()),
             )?,
             allowed_hosts,

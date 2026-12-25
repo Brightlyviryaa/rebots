@@ -6,18 +6,20 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 
 ## Status
 
-| Piece                                         | TypeScript                              | Rust         |
-| --------------------------------------------- | --------------------------------------- | ------------ |
-| Logging, redaction, serving, outgoing HTTP    | `packages/logging`, `packages/core`     | `core`       |
-| Web server: files, API proxy, screen proxy    | `apps/web/server`                       | `web`        |
-| Computer supervisor                           | `infra/sandboxes/supervisor`            | `supervisor` |
-| Updater                                       | `infra/updater`                         | `updater`    |
-| API contract: validation, wire format         | `packages/contracts`, oRPC, Zod         | `contract`   |
-| Database connections, scopes, encryption      | `packages/db/src/{database,encryption}` | `db`         |
-| Sessions and sign-in                          | `packages/auth`                         | not started  |
-| API procedures, webhooks, bot API, MCP server | `apps/api`                              | not started  |
-| Jobs and sweeps                               | `apps/worker`                           | not started  |
-| Run engine, tools, computers, providers       | `packages/adapters`                     | not started  |
+| Piece                                      | TypeScript                              | Rust         |
+| ------------------------------------------ | --------------------------------------- | ------------ |
+| Logging, redaction, serving, outgoing HTTP | `packages/logging`, `packages/core`     | `core`       |
+| Web server: files, API proxy, screen proxy | `apps/web/server`                       | `web`        |
+| Computer supervisor                        | `infra/sandboxes/supervisor`            | `supervisor` |
+| Updater                                    | `infra/updater`                         | `updater`    |
+| API contract: validation, wire format      | `packages/contracts`, oRPC, Zod         | `contract`   |
+| Database connections, scopes, encryption   | `packages/db/src/{database,encryption}` | `db`         |
+| Sessions and the front of the API          | `apps/api/src/{auth,http}`              | `api`        |
+| API procedures: pins, spending limit       | `apps/api/src/routes`                   | `api`        |
+| Other procedures, webhooks, bot API, MCP   | `apps/api`                              | not started  |
+| Sign-in                                    | `packages/auth`                         | not started  |
+| Jobs and sweeps                            | `apps/worker`                           | not started  |
+| Run engine, tools, computers, providers    | `packages/adapters`                     | not started  |
 
 No deployment uses a Rust piece yet. Compose, Railway and the desktop app still start the
 TypeScript ones.
@@ -119,6 +121,29 @@ This makes up inputs and outputs for every procedure, sends them through both si
 every difference in what they read, refuse and say, and the rules the values never tried. It prints
 its seed too; `[rounds] [seed]` repeats a run.
 
+## API
+
+`rakazo-api` stands in front of the TypeScript API, which listens on another port that
+`API_UPSTREAM` names. It answers the procedures in `api/src/routes` itself and passes everything
+else on, streams and upgrades included. It takes the TypeScript API's settings.
+
+It also passes on a call whose session it cannot judge by reading alone: one to extend or end, one
+that opens no organization yet, or one of an account that may not sign in. The TypeScript API has to
+trust the address `rakazo-api` calls from (`TRUSTED_PROXIES`), because the caller's address arrives
+in `CLIENT_IP_HEADER`.
+
+A new part of the contract is a module in `api/src/routes` that names its procedures, and a file in
+`api/parity/domains` that calls them:
+
+```bash
+cd rust && cargo build -p rakazo-api && cd .. && node rust/api/parity/compare.mjs rust/target/debug
+```
+
+This runs both APIs on one migrated database, which `DATABASE_URL` and `DATABASE_MIGRATION_URL` name,
+and prints every difference in what they answer, log, signal and store. It adds people and Spaces and
+leaves them, so use a database made for this. Names after the folder run only those domains;
+`outage` runs only when named, because it closes the database to everyone.
+
 ## Logging
 
 `core/src/logging` writes the lines `packages/logging` writes and redacts them with the same
@@ -150,6 +175,11 @@ All deliberate:
 - A screen authority answer over 256 KiB and a request or response head over 64 KiB are refused.
 - The database password is not looked up in `~/.pgpass`, and a connection string has to start with
   `postgres://` or `postgresql://`.
+- A call that has begun is finished when its client leaves, but one that waits five minutes for its
+  own body is refused.
+- Apps may be told of a change just after the call that made it is answered, not just before.
+- A spending period that starts at a midnight the clock shows twice starts at the first. TypeScript
+  takes the one that suits the time of day.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

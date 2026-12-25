@@ -1,0 +1,194 @@
+//! The API's environment, read once. Anything invalid refuses to start. The variables are the
+//! TypeScript API's, plus `API_UPSTREAM`.
+
+use std::path::Path;
+
+use http::header::HeaderName;
+use rakazo_core::forward::Target;
+use rakazo_core::hosts::is_private_network_host;
+use rakazo_core::js::{is_space, parse_number, safe_integer, trim};
+use rakazo_core::logging::Logger;
+use rakazo_core::secrets::{Secret, auth_secret};
+use url::Url;
+
+use crate::http::client_build::{Minimums, deployed_web_build};
+use crate::http::client_ip::ClientIp;
+use crate::http::origins::Origins;
+
+type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
+
+const DEFAULT_WEB_ORIGIN: &str = "http://127.0.0.1:5173";
+const DEFAULT_API_URL: &str = "http://127.0.0.1:3100";
+const MIB: usize = 1024 * 1024;
+/// A file's default size limit, in MiB.
+const UPLOAD_MIB: usize = 10;
+const MIN_REQUEST_BYTES: usize = 16 * MIB;
+
+pub struct Settings {
+    /// Where the TypeScript API answers what is not ported.
+    pub upstream: Target,
+    pub auth_url: String,
+    pub auth_secret: Secret,
+    /// Accounts have to prove their address before they may sign in.
+    pub verified_only: bool,
+    pub origins: Origins,
+    pub client_ip: ClientIp,
+    pub minimums: Minimums,
+    pub web_build: Option<String>,
+    pub request_bytes: usize,
+    pub too_large: String,
+}
+
+/// An origin links are built from. Trailing slashes are dropped, because a provider treats
+/// `https://host//path` as another address.
+fn origin(value: Option<String>, fallback: &str, name: &str) -> Result<String, String> {
+    let value = value.unwrap_or_default();
+    let configured = match trim(&value) {
+        "" => fallback,
+        configured => configured,
+    };
+    let origin = configured.trim_end_matches('/');
+    let known = Url::parse(origin).is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+    if known {
+        Ok(origin.to_owned())
+    } else {
+        Err(format!("{name} must be an absolute http(s) URL"))
+    }
+}
+
+fn listed(value: Option<String>) -> Vec<String> {
+    let value = value.unwrap_or_default();
+    let entries = value.split(|character| character == ',' || is_space(character));
+    let entries = entries.filter(|entry| !entry.is_empty());
+    entries.map(str::to_owned).collect()
+}
+
+/// Extra origins trusted for sign-in, exactly as they are written.
+fn extra_origins(value: Option<String>, log: &Logger) -> Vec<String> {
+    let read = |entry: &String| {
+        let url = Url::parse(entry).ok()?;
+        let bare = url.path() == "/"
+            && url.query().unwrap_or_default().is_empty()
+            && url.fragment().unwrap_or_default().is_empty()
+            && url.username().is_empty()
+            && url.password().is_none();
+        let allowed = match url.scheme() {
+            "https" => true,
+            "http" => is_private_network_host(url.host_str()?),
+            _ => false,
+        };
+        (bare && allowed).then(|| url.origin().ascii_serialization())
+    };
+    let entries = listed(value);
+    let origins = entries.iter().filter_map(|entry| {
+        let origin = read(entry);
+        if origin.is_none() {
+            // The entry is not logged: it may carry credentials.
+            log.warn("ignoring invalid RAKAZO_EXTRA_AUTH_ORIGINS entry", &[]);
+        }
+        origin
+    });
+    origins.collect()
+}
+
+fn upload_mib(value: Option<String>) -> Result<usize, String> {
+    let value = value.unwrap_or_default();
+    let value = trim(&value);
+    if value.is_empty() {
+        return Ok(UPLOAD_MIB);
+    }
+    let digits = value.bytes().all(|byte| byte.is_ascii_digit());
+    let mib = parse_number(value).and_then(safe_integer);
+    let mib = mib.and_then(|mib| usize::try_from(mib).ok());
+    // The largest whose size in bytes, twice over, JavaScript can still count exactly.
+    let most = 9_007_199_254_740_991 / (2 * MIB);
+    mib.filter(|mib| digits && (1..=most).contains(mib))
+        .ok_or_else(|| {
+            "MAX_UPLOAD_SIZE_MB must be a positive integer number of MiB within the safe byte range"
+                .into()
+        })
+}
+
+impl Settings {
+    /// `root` is the folder the API runs in, where the built web app is.
+    pub fn load(env: Env, root: &Path, log: &Logger) -> Result<Self, String> {
+        let upstream = env("API_UPSTREAM").ok_or("API_UPSTREAM is not set")?;
+        let web_origin = origin(env("WEB_ORIGIN"), DEFAULT_WEB_ORIGIN, "WEB_ORIGIN")?;
+        let auth_url = origin(env("BETTER_AUTH_URL"), &web_origin, "BETTER_AUTH_URL")?;
+        let api_url = env("API_URL").unwrap_or_else(|| DEFAULT_API_URL.into());
+        let extra = extra_origins(env("RAKAZO_EXTRA_AUTH_ORIGINS"), log);
+        let production = env("NODE_ENV").as_deref() == Some("production");
+        let header = env("CLIENT_IP_HEADER").unwrap_or_default();
+        let header = match trim(&header) {
+            "" => HeaderName::from_static("x-forwarded-for"),
+            name => HeaderName::from_bytes(name.to_lowercase().as_bytes())
+                .map_err(|_| "CLIENT_IP_HEADER is not the name of a header")?,
+        };
+        let upload = upload_mib(env("MAX_UPLOAD_SIZE_MB"))?;
+        // Room for base64 and the JSON around it.
+        let request_bytes = (upload * MIB).div_ceil(3) * 4 + MIB;
+        let allowlist = env("SIGNUP_ALLOWLIST").unwrap_or_default();
+        Ok(Self {
+            upstream: Target::parse("API_UPSTREAM", &upstream)?,
+            origins: Origins::new(&web_origin, &[&api_url, &auth_url], extra, production)?,
+            auth_url,
+            auth_secret: auth_secret(env)?,
+            verified_only: !trim(&allowlist).is_empty(),
+            client_ip: ClientIp::new(listed(env("TRUSTED_PROXIES")), header)?,
+            minimums: Minimums::parse(&env("RAKAZO_MIN_CLIENT_BUILD").unwrap_or_default())?,
+            web_build: deployed_web_build(&root.join("apps/web/dist/build-id")),
+            request_bytes: request_bytes.max(MIN_REQUEST_BYTES),
+            too_large: format!("Request body is too large. Upload limit: {upload} MiB per file."),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load(name: &str, value: &str) -> Result<Settings, String> {
+        let env = |asked: &str| match asked {
+            _ if asked == name => Some(value.to_owned()),
+            "API_UPSTREAM" => Some("http://127.0.0.1:3101".into()),
+            "NODE_ENV" => Some("test".into()),
+            _ => None,
+        };
+        let log = Logger::to_sink("rakazo-test", |_| {});
+        Settings::load(&env, Path::new("."), &log)
+    }
+
+    #[test]
+    fn refuses_to_start_with_settings_it_cannot_read() {
+        assert_eq!(load("", "").unwrap().request_bytes, 16 * MIB);
+        assert_eq!(
+            load("MAX_UPLOAD_SIZE_MB", "30").unwrap().request_bytes,
+            41 * MIB
+        );
+        assert_eq!(
+            load("WEB_ORIGIN", " https://a.example// ")
+                .unwrap()
+                .auth_url,
+            "https://a.example"
+        );
+        for (name, value) in [
+            ("API_UPSTREAM", "ftp://a.example"),
+            ("WEB_ORIGIN", "a.example"),
+            ("MAX_UPLOAD_SIZE_MB", "1.5"),
+            ("MAX_UPLOAD_SIZE_MB", "99999999999999"),
+            ("CLIENT_IP_HEADER", "a b"),
+            ("TRUSTED_PROXIES", "10.0.0.0/8, 10.0.0.0/40"),
+            ("RAKAZO_MIN_CLIENT_BUILD", "web"),
+        ] {
+            assert!(load(name, value).is_err(), "{name}={value}");
+        }
+    }
+
+    #[test]
+    fn trusts_only_extra_origins_nobody_can_listen_in_on() {
+        let log = Logger::to_sink("rakazo-test", |_| {});
+        let given = "https://a.example/,http://10.0.0.5:8080 http://b.example https://c.example/x https://u:p@d.example";
+        let origins = extra_origins(Some(given.into()), &log);
+        assert_eq!(origins, ["https://a.example", "http://10.0.0.5:8080"]);
+    }
+}

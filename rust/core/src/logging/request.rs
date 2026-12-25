@@ -1,5 +1,6 @@
 //! One line per request, as `packages/logging/src/hono.ts` writes it.
 
+use std::convert::Infallible;
 use std::time::Instant;
 
 use http::{HeaderMap, HeaderValue, Method, Response};
@@ -27,18 +28,35 @@ pub async fn logged(
     gone: &CancellationToken,
     work: impl Future<Output = Answer>,
 ) -> Response<Body> {
+    let work = async { Ok::<_, Infallible>(work.await) };
+    match logged_unless(log, method, headers, gone, work).await {
+        Ok(response) => response,
+        Err(never) => match never {},
+    }
+}
+
+/// The same, unless the work hands the request to a service that logs it itself.
+pub async fn logged_unless<T>(
+    log: &Logger,
+    method: Method,
+    headers: &HeaderMap,
+    gone: &CancellationToken,
+    work: impl Future<Output = Result<Answer, T>>,
+) -> Result<Response<Body>, T> {
     let header = |name| headers.get(name).and_then(|value| value.to_str().ok());
     let correlation = Correlation::establish(header("x-request-id"), header("traceparent"));
     let started = Instant::now();
     let mut response = scope(correlation.fields(), async {
-        let answer = work.await;
-        if let Some(failure) = &answer.thrown {
+        let answer = work.await?;
+        // Answered on purpose and logged as what it is, such as a dependency that is down.
+        let expected = current().bindings.contains_key("error.expected");
+        if let Some(failure) = answer.thrown.as_ref().filter(|_| !expected) {
             log.error("http.request.failed", failure, &[]);
         }
         let context = current();
         let status = answer.response.status().as_u16();
         // A client that disconnected never sees the status, so its 5xx is not a server failure.
-        let level = if status >= 500 && !gone.is_cancelled() {
+        let level = if status >= 500 && !gone.is_cancelled() && !expected {
             Level::Error
         } else if status >= 400 || context.error.is_some() {
             Level::Warn
@@ -64,9 +82,9 @@ pub async fn logged(
                 ("http.duration_ms", duration.into()),
             ],
         );
-        answer.response
+        Ok(answer.response)
     })
-    .await;
+    .await?;
     let own = [
         ("x-request-id", correlation.request_id.clone()),
         ("traceparent", correlation.traceparent()),
@@ -76,5 +94,5 @@ pub async fn logged(
             response.headers_mut().insert(name, value);
         }
     }
-    response
+    Ok(response)
 }

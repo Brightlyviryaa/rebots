@@ -1,4 +1,8 @@
-//! Time zone names, read the way JavaScript reads them.
+//! Time zones, read the way JavaScript reads them.
+
+use jiff::Timestamp;
+use jiff::civil::DateTime;
+use jiff::tz::{Offset, TimeZone};
 
 /// Names of old systems that JavaScript still knows, with the zone each stands for.
 pub const OLD_NAMES: [(&str, &str); 43] = [
@@ -58,6 +62,50 @@ pub fn find(name: &str) -> Option<(&'static str, &'static [u8])> {
     jiff_tzdb::get(name).filter(|(name, _)| *name != "Factory")
 }
 
+/// Offsets such as `+02:00`, `+0200` and `+02`.
+fn fixed(name: &str) -> Option<TimeZone> {
+    let (sign, digits) = match name.split_at_checked(1)? {
+        ("+", digits) => (1, digits),
+        ("-", digits) => (-1, digits),
+        _ => return None,
+    };
+    let (hours, minutes) = match digits.split_at_checked(2)? {
+        (hours, "") => (hours, "00"),
+        (hours, minutes) => (hours, minutes.strip_prefix(':').unwrap_or(minutes)),
+    };
+    let number = |text: &str, most: i32| {
+        let digits = text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_digit());
+        let number = digits.then(|| text.parse::<i32>().ok()).flatten()?;
+        (number <= most).then_some(number)
+    };
+    let seconds = number(hours, 23)? * 3_600 + number(minutes, 59)? * 60;
+    Some(TimeZone::fixed(Offset::from_seconds(sign * seconds).ok()?))
+}
+
+/// The clock of one time zone.
+pub struct Zone(TimeZone);
+
+impl Zone {
+    /// UTC for a name nothing knows.
+    pub fn or_utc(name: &str) -> Self {
+        let named = find(name).and_then(|(name, rules)| TimeZone::tzif(name, rules).ok());
+        Self(named.or_else(|| fixed(name)).unwrap_or(TimeZone::UTC))
+    }
+
+    /// What the clock shows at a moment, in milliseconds since 1970.
+    pub fn local(&self, millis: i64) -> DateTime {
+        let moment = Timestamp::from_millisecond(millis).unwrap_or(Timestamp::UNIX_EPOCH);
+        self.0.to_datetime(moment)
+    }
+
+    /// The moment the clock shows this. A time it skips is as much later as the skip is long, and
+    /// one it shows twice is the first.
+    pub fn instant(&self, local: DateTime) -> i64 {
+        let moment = self.0.to_ambiguous_timestamp(local).compatible();
+        moment.map_or(0, Timestamp::as_millisecond)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,5 +117,16 @@ mod tests {
         }
         assert!(find("factory").is_none());
         assert!(find("+02:00").is_none());
+    }
+
+    #[test]
+    fn reads_offsets_and_falls_back_to_utc() {
+        let hour = |name: &str| Zone::or_utc(name).local(0).time().hour();
+        assert_eq!(hour("asia/jakarta"), 7);
+        assert_eq!(hour("+05:30"), 5);
+        assert_eq!(hour("-01"), 23);
+        for unknown in ["", "Mars/Base", "+24:00", "+1:00", "+05:3", "UTC+3"] {
+            assert_eq!(hour(unknown), 0, "{unknown}");
+        }
     }
 }

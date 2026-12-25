@@ -46,16 +46,26 @@ fn dev_secret_allowed(env: Env) -> bool {
 }
 
 const DEV_ENCRYPTION_KEY: &str = "dev-encryption-key";
+const DEV_AUTH_SECRET: &str = "dev-secret-change-me-please-32chars";
 
-/// The key stored credentials are encrypted with. It is used as written, spaces included.
-pub fn encryption_key(env: Env) -> Result<Secret, String> {
-    let value = env("ENCRYPTION_KEY").unwrap_or_default();
+/// A secret that is used as written, spaces included.
+fn runtime_secret(env: Env, name: &str, development: &str) -> Result<Secret, String> {
+    let value = env(name).unwrap_or_default();
     match trim(&value) {
-        "" if dev_secret_allowed(env) => Ok(Secret::new(DEV_ENCRYPTION_KEY)),
-        DEV_ENCRYPTION_KEY if dev_secret_allowed(env) => Ok(Secret::new(value)),
-        "" | DEV_ENCRYPTION_KEY => Err("Set BETTER_AUTH_SECRET and ENCRYPTION_KEY to long random strings before starting Rakazo outside local development or tests.".into()),
+        "" if dev_secret_allowed(env) => Ok(Secret::new(development)),
+        known if (known.is_empty() || known == development) && !dev_secret_allowed(env) => Err("Set BETTER_AUTH_SECRET and ENCRYPTION_KEY to long random strings before starting Rakazo outside local development or tests.".into()),
         _ => Ok(Secret::new(value)),
     }
+}
+
+/// The key stored credentials are encrypted with.
+pub fn encryption_key(env: Env) -> Result<Secret, String> {
+    runtime_secret(env, "ENCRYPTION_KEY", DEV_ENCRYPTION_KEY)
+}
+
+/// The key sessions are signed with.
+pub fn auth_secret(env: Env) -> Result<Secret, String> {
+    runtime_secret(env, "BETTER_AUTH_SECRET", DEV_AUTH_SECRET)
 }
 
 /// Whether new content is encrypted at rest. Existing ciphertext is decrypted either way, so

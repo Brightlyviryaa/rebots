@@ -4,7 +4,6 @@
 
 pub mod archive;
 pub mod config;
-pub mod headers;
 pub mod host;
 pub mod policy;
 pub mod proxy;

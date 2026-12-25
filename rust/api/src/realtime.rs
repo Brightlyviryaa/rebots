@@ -1,0 +1,128 @@
+//! Signals to open apps and the other processes. Mirrors the publishing half of
+//! `packages/adapters/src/notifications/realtime.ts` and `space-changes.ts`.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use rakazo_core::failure::Failure;
+use rakazo_core::logging::{Level, Logger, inherit};
+use rakazo_db::Database;
+use rakazo_db::error::Error;
+use rakazo_db::outage::Outage;
+use rakazo_db::query::Queries;
+use serde_json::json;
+use tokio_util::task::TaskTracker;
+use uuid::Uuid;
+
+const CHANNEL: &str = "rakazo_events";
+/// Postgres refuses a notification of 8,000 bytes.
+const MAX_BYTES: usize = 7_900;
+/// How long a signal rides out a database outage. Past that apps catch up when they reconnect.
+const RETRY: Duration = Duration::from_secs(15);
+
+fn envelope(topic: &str, payload: &str) -> String {
+    // Changes have an id, so a stream that reconnects can say which it saw last.
+    let numbered =
+        topic.starts_with("space-changes:") || topic.starts_with("organization-changes:");
+    if numbered {
+        json!({ "topic": topic, "payload": payload, "id": Uuid::new_v4().to_string() }).to_string()
+    } else {
+        json!({ "topic": topic, "payload": payload }).to_string()
+    }
+}
+
+#[derive(Clone)]
+pub struct Signals {
+    pub db: Database,
+    pub outage: Arc<Outage>,
+    pub log: Logger,
+    pub tasks: TaskTracker,
+}
+
+impl Signals {
+    async fn publish(&self, topic: &str, payload: &str) -> Result<(), Error> {
+        let envelope = envelope(topic, payload);
+        if envelope.len() > MAX_BYTES {
+            let reason = "Realtime signal exceeds the PostgreSQL NOTIFY payload limit";
+            return Err(Error::Mismatch(reason.into()));
+        }
+        let system = self.db.system("signal a change to open apps");
+        system
+            .execute("SELECT pg_notify($1, $2)", &[&CHANNEL, &envelope])
+            .await?;
+        Ok(())
+    }
+
+    /// Tells a Space's open apps to read `kind` again, once the change is committed. It works on
+    /// after the request that made the change is answered.
+    pub fn space_changed(&self, space_id: &str, kind: &'static str) {
+        let signals = self.clone();
+        let topic = format!("space-changes:{space_id}");
+        self.tasks
+            .spawn(inherit(async move { signals.tell(&topic, kind).await }));
+    }
+
+    async fn tell(&self, topic: &str, kind: &'static str) {
+        let source = format!("{kind} signal");
+        let publish = || self.publish(topic, kind);
+        if let Err(error) = self.outage.wait_out(&source, RETRY, publish).await {
+            let message = "space change signal not published";
+            self.log
+                .emit(Level::Warn, message, Some(&Failure::from(error)), &[]);
+        }
+    }
+
+    /// Tells these people's open apps that a page they can open changed.
+    pub fn page_changed_for(&self, users: impl IntoIterator<Item = String>) {
+        for user in users {
+            self.space_changed(&format!("pages:{user}"), "pages");
+        }
+    }
+
+    /// Tells everyone who may open a page now: its owner, the people it was shared with and, when
+    /// its Space was too, that Space.
+    pub fn page_changed(&self, page_id: &str) {
+        let signals = self.clone();
+        let page_id = page_id.to_owned();
+        self.tasks.spawn(inherit(async move {
+            let system = signals.db.system("find recipients of a page change");
+            let readers = async || {
+                let sql = r#"SELECT "userId" FROM "pages" WHERE "id" = $1
+                    UNION SELECT access."userId" FROM "page_grants" AS access
+                        JOIN "pages" AS page ON page."id" = access."pageId"
+                        JOIN "user" AS person ON person."id" = access."userId"
+                        WHERE page."id" = $1 AND page."visibility" = 'people'
+                            AND person."deactivatedAt" IS NULL AND person."emailVerified"
+                    UNION SELECT member."userId" FROM "space_members" AS member
+                        JOIN "pages" AS page ON page."spaceId" = member."spaceId"
+                        WHERE page."id" = $1 AND page."visibility" = 'people' AND page."spaceAccess" <> ''"#;
+                let rows = system.rows(sql, &[&page_id]).await?;
+                let users = rows.iter().map(|row| Ok(row.try_get(0)?));
+                users.collect::<Result<Vec<String>, Error>>()
+            };
+            let found = signals.outage.wait_out("page signal", RETRY, readers).await;
+            let found = found.map_err(Failure::from);
+            let label = "signal page reviewers";
+            if let Some(users) = signals.log.best_effort(label, async { found }).await {
+                signals.page_changed_for(users);
+            }
+        }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_changes_carry_an_id() {
+        let change: serde_json::Value =
+            serde_json::from_str(&envelope("space-changes:s", "pins")).unwrap();
+        assert_eq!(change["payload"], "pins");
+        assert_eq!(change["id"].as_str().unwrap().len(), 36);
+        assert_eq!(
+            envelope("thread:t", ""),
+            r#"{"topic":"thread:t","payload":""}"#
+        );
+    }
+}

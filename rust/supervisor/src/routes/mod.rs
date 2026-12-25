@@ -10,7 +10,7 @@ use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode};
 use hyper::body::Incoming;
 use percent_encoding::percent_decode_str;
-use rakazo_core::answer::{json, read_body, refuse, text};
+use rakazo_core::answer::{TOO_LARGE, json, read_body, refuse, text};
 use rakazo_core::body::{Body, empty};
 use rakazo_core::failure::Failure;
 use rakazo_core::js::{length, parse_json, prefix};
@@ -282,7 +282,7 @@ async fn routed(app: Arc<App>, request: Request<Incoming>, gone: CancellationTok
     let has_body = parts.method != Method::GET && parts.method != Method::HEAD;
     let body = if limited && has_body {
         let limit = app.body_limit(&parts.method, path);
-        match read_body(&parts.headers, body, limit).await {
+        match read_body(&parts.headers, body, limit, TOO_LARGE).await {
             Ok(body) => body,
             Err(response) => return answer(near, response),
         }

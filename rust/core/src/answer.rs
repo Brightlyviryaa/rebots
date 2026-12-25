@@ -37,16 +37,16 @@ pub fn refuse(status: StatusCode, error: &str) -> Response<Body> {
     json(status, &json!({ "error": error }))
 }
 
-fn too_large() -> Response<Body> {
-    refuse(StatusCode::PAYLOAD_TOO_LARGE, "Request body is too large.")
-}
+pub const TOO_LARGE: &str = "Request body is too large.";
 
-/// The whole body, before anything is done for it.
+/// The whole body, before anything is done for it. A longer one is refused with `too_large`.
 pub async fn read_body(
     headers: &HeaderMap,
     body: Incoming,
     limit: usize,
+    too_large: &str,
 ) -> Result<Bytes, Response<Body>> {
+    let too_large = || refuse(StatusCode::PAYLOAD_TOO_LARGE, too_large);
     let declared = headers.get(CONTENT_LENGTH);
     let declared = declared.and_then(|length| length.to_str().ok()?.parse::<u64>().ok());
     if declared.is_some_and(|declared| declared > limit as u64) {

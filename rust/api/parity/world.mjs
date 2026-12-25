@@ -1,0 +1,151 @@
+// Two copies of the same people, Spaces and content. One is used through the TypeScript API, the
+// other through the Rust one, so each may change its own; the tag in every id is the difference.
+import { createHmac } from "node:crypto";
+
+export const AUTH_SECRET = "parity-auth-secret-0123456789abcdef";
+export const DAY = 86_400_000;
+/** The run's one present, so both worlds are as old. */
+export const NOW = Date.now();
+export const ago = (days) => new Date(NOW - days * DAY);
+
+export class World {
+  constructor(tag, owner) {
+    this.tag = tag;
+    this.owner = owner;
+    this.saved = {};
+    this.known = new Map();
+  }
+
+  id(name) {
+    return `${this.tag}-${name}`;
+  }
+
+  async insert(table, row) {
+    const names = Object.keys(row);
+    const values = names.map((name) => {
+      const value = row[name];
+      const json = value && typeof value === "object" && !(value instanceof Date);
+      return json && !Array.isArray(value) ? JSON.stringify(value) : value;
+    });
+    const list = names.map((name) => `"${name}"`).join(", ");
+    const marks = names.map((_, index) => `$${index + 1}`).join(", ");
+    await this.owner.query(`INSERT INTO "${table}" (${list}) VALUES (${marks})`, values);
+  }
+
+  token(name) {
+    const token = this.id(name);
+    const signature = createHmac("sha256", AUTH_SECRET).update(token).digest("base64");
+    return `${token}.${signature}`;
+  }
+
+  cookie(name) {
+    return `better-auth.session_token=${encodeURIComponent(this.token(name))}`;
+  }
+
+  async person(name, extra = {}) {
+    await this.insert("user", {
+      id: this.id(name),
+      name,
+      email: `${this.id(name)}@example.com`,
+      emailVerified: true,
+      updatedAt: new Date(),
+      ...extra,
+    });
+  }
+
+  async session(name, person, organization, extra = {}) {
+    await this.insert("session", {
+      id: this.id(`session-${name}`),
+      token: this.id(name),
+      userId: this.id(person),
+      activeOrganizationId: organization && this.id(organization),
+      expiresAt: new Date(NOW + 7 * DAY - 60_000),
+      updatedAt: new Date(),
+      ...extra,
+    });
+  }
+
+  async space(name, organization, members, extra = {}) {
+    await this.insert("spaces", {
+      id: this.id(name),
+      organizationId: this.id(organization),
+      name: `Space ${name}`,
+      ...extra,
+    });
+    for (const [index, person] of members.entries())
+      await this.insert("space_members", {
+        id: this.id(`${name}-${person}`),
+        spaceId: this.id(name),
+        organizationId: this.id(organization),
+        userId: this.id(person),
+        createdAt: new Date(NOW - DAY + index),
+      });
+  }
+
+  async organization(name, members) {
+    await this.insert("organization", {
+      id: this.id(name),
+      name,
+      slug: this.id(name),
+      createdAt: ago(2),
+    });
+    for (const [person, role] of Object.entries(members))
+      await this.insert("member", {
+        id: this.id(`${name}-${person}`),
+        organizationId: this.id(name),
+        userId: this.id(person),
+        role,
+        createdAt: ago(2),
+      });
+  }
+
+  /** What every domain starts from. */
+  async seed() {
+    for (const person of ["ann", "bob", "cat"]) await this.person(person);
+    await this.person("gone", { deactivatedAt: new Date() });
+    await this.person("phone", { email: `${this.id("phone")}@messaging.invalid` });
+    await this.organization("org", {
+      ann: "owner",
+      bob: "member",
+      gone: "member",
+      phone: "member",
+    });
+    await this.organization("other", { cat: "owner", ann: "guest" });
+    await this.space("home", "org", ["ann", "bob", "gone", "phone"], { isDefault: true });
+    await this.space("paused", "org", ["ann"], { pausedAt: new Date() });
+    await this.space("away", "other", ["cat", "ann"], { isDefault: true });
+    await this.space("private", "other", ["cat"]);
+    await this.session("ann", "ann", "org");
+    await this.session("bob", "bob", "org");
+    await this.session("cat", "cat", "other");
+    await this.session("gone", "gone", "org");
+    await this.session("phone", "phone", "org");
+    await this.session("unpinned", "ann", null);
+    await this.session("elsewhere", "bob", "other");
+    await this.session("old", "ann", "org", { expiresAt: ago(-5) });
+    await this.session("brief", "ann", "org", { expiresAt: ago(-5) });
+    await this.session("expired", "ann", "org", { expiresAt: ago(1) });
+  }
+
+  /**
+   * The same text in both worlds: ids and moments of this run get names. Rows come in no order, so
+   * an id first seen in one gets none of its own.
+   */
+  plain(text, naming = true) {
+    const named = (value, kind) => {
+      if (!this.known.has(value) && !naming) return `<new ${kind}>`;
+      if (!this.known.has(value)) this.known.set(value, `<${kind} ${this.known.size}>`);
+      return this.known.get(value);
+    };
+    return text
+      .replaceAll(this.tag, "world")
+      .replace(/\bc[a-z0-9]{24}\b/g, (id) => named(id, "id"))
+      .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/g, (id) =>
+        named(id, "id"),
+      )
+      .replace(/\b20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z?/g, (at) => {
+        const past = Date.now() - Date.parse(at.endsWith("Z") ? at : `${at}Z`);
+        return Math.abs(past) < 120_000 ? "<now>" : at;
+      });
+  }
+}

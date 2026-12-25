@@ -13,7 +13,6 @@ use tokio_util::task::TaskTracker;
 
 use crate::archive::archive_assets;
 use crate::config::Settings;
-use crate::headers::{joined, overlay, wants_upgrade};
 use crate::host::host_allowed;
 use crate::policy::{PolicyKind, REPORTING_ENDPOINTS, SCREEN_RUNTIME_PATH, policy_for};
 use crate::screen::{self, Authority, Rewriter};
@@ -21,6 +20,8 @@ use crate::site::{Site, path_of};
 use crate::theme::ThemeFiles;
 use crate::{proxy, stack_probe};
 use rakazo_core::body::{Body, BoxError, empty, full};
+use rakazo_core::forward::Forwarder;
+use rakazo_core::headers::{joined, overlay, wants_upgrade};
 use rakazo_core::logging::error_code;
 use rakazo_core::serve::OnStop;
 pub use rakazo_core::serve::{Aborted, Peer};
@@ -28,7 +29,7 @@ use rakazo_core::upstream::{self, Connector, HttpClient};
 
 pub struct App {
     pub settings: Settings,
-    pub api: HttpClient,
+    pub api: Forwarder,
     pub screens: HttpClient,
     pub connector: Connector,
     pub authority: Authority,
@@ -79,7 +80,11 @@ impl App {
             screens: upstream::client(connector.clone()),
             rewriter: Rewriter::new()?,
             tasks: TaskTracker::new(),
-            api,
+            api: Forwarder {
+                client: api,
+                target: settings.api.clone(),
+                keep_host: false,
+            },
             connector,
             theme,
             settings,

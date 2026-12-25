@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 
 pub use context::{Fields, current, enrich, inherit, mark_request_failure, scope};
 pub use correlation::Correlation;
-pub use redaction::redact_text;
+pub use redaction::{redact_map, redact_text};
 pub use time::iso_timestamp;
 
 use crate::failure::{Failure, Kind};

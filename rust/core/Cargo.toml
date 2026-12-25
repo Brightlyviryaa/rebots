@@ -12,13 +12,14 @@ workspace = true
 bytes.workspace = true
 flate2.workspace = true
 hex.workspace = true
-hmac = "0.13.0"
+hmac.workspace = true
 http.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-rustls = { version = "0.27.11", default-features = false, features = ["http1", "aws-lc-rs", "tls12"] }
 hyper-util.workspace = true
+jiff.workspace = true
 jiff-tzdb = "0.1.8"
 regress.workspace = true
 rustix.workspace = true

@@ -1,0 +1,179 @@
+//! Procedures: finding one, checking what it is given and answers, and telling clients what went
+//! wrong. Mirrors `apps/api/src/http/rpc-route.ts`, `rpc-errors.ts` and the shared middleware of
+//! `router.ts`.
+
+pub mod error;
+
+use std::collections::HashMap;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use rakazo_contract::rpc::{Refusal, decode_body, encode, public_issues};
+use rakazo_contract::value::Value;
+use rakazo_contract::{Contract, Procedure};
+use rakazo_core::client_error::{ClientError, Kind};
+use rakazo_core::logging::Logger;
+use rakazo_db::Database;
+use rakazo_db::outage::Outage;
+use rakazo_db::query::Scoped;
+
+use crate::auth::audit::{self, Caller, procedure_event};
+use crate::auth::session::{Actor, Member};
+use crate::realtime::Signals;
+use crate::routes;
+use error::{Error, Refused};
+
+/// What a paused Space's members can still do: find their other Spaces and hear of changes.
+const WHILE_PAUSED: [&str; 5] = [
+    "spaces/list",
+    "organizations/list",
+    "notifications/subscribe",
+    "notifications/subscribeCalls",
+    "notifications/declineIncomingCall",
+];
+
+/// What handlers share.
+pub struct Services {
+    pub db: Database,
+    pub outage: Arc<Outage>,
+    pub log: Logger,
+    pub signals: Signals,
+}
+
+/// One procedure call of a signed-in member.
+pub struct Call {
+    pub services: Arc<Services>,
+    pub actor: Actor,
+    /// The rows this member may see.
+    pub db: Scoped,
+}
+
+pub type Handled = Pin<Box<dyn Future<Output = Result<Value, Error>> + Send>>;
+pub type Handler = fn(Call, Value) -> Handled;
+
+/// Names handlers by the procedure they answer.
+macro_rules! procedures {
+    ($($path:literal => $handler:path),* $(,)?) => {
+        [$(($path, (|call, input| Box::pin($handler(call, input))) as $crate::rpc::Handler)),*]
+    };
+}
+pub(crate) use procedures;
+
+pub struct Rpc {
+    contract: Contract,
+    handlers: HashMap<&'static str, Handler>,
+    pub services: Arc<Services>,
+}
+
+pub struct Reply {
+    pub status: u16,
+    pub body: String,
+}
+
+impl Reply {
+    fn value(value: &Value) -> Self {
+        Self {
+            status: 200,
+            body: encode(value),
+        }
+    }
+
+    fn refused(refused: Refused) -> Self {
+        Self {
+            status: refused.status,
+            body: Refusal {
+                code: refused.code,
+                status: refused.status,
+                message: &refused.message,
+                data: refused.data,
+            }
+            .encode(),
+        }
+    }
+}
+
+/// The request's body and the headers that say how to read it.
+pub struct Sent<'a> {
+    pub content_type: Option<&'a str>,
+    pub disposition: bool,
+    pub body: &'a [u8],
+}
+
+impl Rpc {
+    pub fn new(services: Arc<Services>) -> Result<Self, String> {
+        let contract = Contract::load()?;
+        let handlers: HashMap<_, _> = routes::all().collect();
+        if let Some(path) = handlers
+            .keys()
+            .find(|path| contract.procedure(path).is_none())
+        {
+            return Err(format!("the contract has no procedure {path}"));
+        }
+        Ok(Self {
+            contract,
+            handlers,
+            services,
+        })
+    }
+
+    pub fn is_ported(&self, path: &str) -> bool {
+        self.handlers.contains_key(path)
+    }
+
+    /// The answer to a request nobody is signed in for.
+    pub fn stranger() -> Reply {
+        Reply::refused(Refused::new("UNAUTHORIZED", 401, "Unauthorized"))
+    }
+
+    pub async fn call(&self, path: &str, member: Member, caller: &Caller, sent: Sent<'_>) -> Reply {
+        match self.run(path, member, caller, sent).await {
+            Ok(value) => Reply::value(&value),
+            Err(error) => Reply::refused(error.answer(&self.services, path)),
+        }
+    }
+
+    async fn run(
+        &self,
+        path: &str,
+        member: Member,
+        caller: &Caller,
+        sent: Sent<'_>,
+    ) -> Result<Value, Error> {
+        let (Some(procedure), Some(handler)) =
+            (self.contract.procedure(path), self.handlers.get(path))
+        else {
+            return Err(Refused::new("NOT_FOUND", 404, "Not Found").into());
+        };
+        let text = String::from_utf8_lossy(sent.body);
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let given = decode_body(sent.content_type, sent.disposition, text).map_err(|_| {
+            Refused::new("BAD_REQUEST", 400, "Malformed request. Ensure the request body is properly formatted and the 'Content-Type' header is set correctly.")
+        })?;
+        if member.space_paused && !WHILE_PAUSED.contains(&path) {
+            let paused = ClientError::new(Kind::Forbidden, "This space is paused");
+            return Err(paused.with_code("SPACE_PAUSED").into());
+        }
+        let input = checked_input(&procedure, given.clone())?;
+        let actor = member.actor;
+        let call = Call {
+            services: self.services.clone(),
+            db: self.services.db.tenant(&actor.space_id, &actor.user_id),
+            actor: actor.clone(),
+        };
+        let output = handler(call, input).await?;
+        let output = procedure.output(output).map_err(Error::Output)?;
+        if let Some(event) = procedure_event(path, &given, &output) {
+            let Services { db, log, .. } = &*self.services;
+            audit::record(db, log, &actor, caller, &event).await;
+        }
+        Ok(output)
+    }
+}
+
+fn checked_input(procedure: &Procedure<'_>, given: Value) -> Result<Value, Error> {
+    procedure.input(given).map_err(|issues| {
+        let mut refused = Refused::new("BAD_REQUEST", 400, "Input validation failed");
+        refused.data = public_issues(issues);
+        refused.into()
+    })
+}

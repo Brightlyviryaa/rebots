@@ -8,9 +8,9 @@ use std::net::IpAddr;
 use subtle::ConstantTimeEq;
 
 use crate::config::Settings;
-use crate::headers::joined;
 use crate::host::{loopback, normalize_host, without_port};
 use rakazo_core::body::{Body, full};
+use rakazo_core::headers::joined;
 
 pub const PATH: &str = "/.well-known/rakazo-desktop-stack";
 const TOKEN_HEADER: &str = "x-rakazo-desktop-stack-token";

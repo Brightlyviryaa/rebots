@@ -1,27 +1,14 @@
 //! Forwards the API's routes. Mirrors `apps/web/server/api-proxy.ts` and the forwarding half of
 //! `standalone-server.ts`.
 
-use std::sync::atomic::Ordering;
-use std::time::Duration;
-
-use http::header::{CONNECTION, CONTENT_TYPE, HOST};
-use http::{HeaderMap, HeaderValue, Request, Response, StatusCode, Uri};
-use http_body_util::BodyExt;
+use http::{HeaderMap, HeaderName, Request, Response};
 use hyper::body::Incoming;
-use hyper::upgrade::Upgraded;
-use hyper_util::rt::TokioIo;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
-use tokio_util::sync::CancellationToken;
+use rakazo_core::body::Body;
+use rakazo_core::forward::{CalledBy, Unanswered};
+use rakazo_core::headers::{forwarded_for, overlay};
 
-use crate::headers::{forwarded_for, overlay, without_hop_by_hop};
 use crate::server::{Aborted, App, Peer};
 use crate::site::path_of;
-use rakazo_core::body::{Body, Deadline, empty};
-
-/// Node's `requestTimeout`: how long a client may take to send one whole request.
-const REQUEST_BODY_LIMIT: Duration = Duration::from_secs(300);
-/// How long the other direction of a tunnel may outlive the first one to end.
-const HALF_CLOSED_GRACE: Duration = Duration::from_secs(30);
 
 /// Prefixes of the request's path and query the API takes.
 const API_PREFIXES: [&str; 6] = [
@@ -48,29 +35,12 @@ pub fn forwards_socket(url: &str) -> bool {
     API_SOCKETS.contains(&path_of(url))
 }
 
-fn api_request(
-    app: &App,
-    peer: &Peer,
-    url: &str,
-    method: http::Method,
-    headers: &HeaderMap,
-    body: Body,
-) -> Option<Request<Body>> {
-    let target = &app.settings.api;
-    let uri = Uri::builder()
-        .scheme(target.scheme.clone())
-        .authority(target.authority.clone())
-        .path_and_query(url)
-        .build()
-        .ok()?;
-    let mut request = Request::new(body);
-    *request.method_mut() = method;
-    *request.uri_mut() = uri;
-    let mut forwarded = without_hop_by_hop(headers);
-    forwarded.insert("x-forwarded-for", forwarded_for(headers, peer.remote)?);
-    forwarded.insert(HOST, HeaderValue::from_str(target.authority.as_str()).ok()?);
-    *request.headers_mut() = forwarded;
-    Some(request)
+/// The caller's chain plus the hop this proxy saw.
+fn called_by(headers: &HeaderMap, peer: &Peer) -> Option<CalledBy> {
+    Some(CalledBy {
+        header: HeaderName::from_static("x-forwarded-for"),
+        value: forwarded_for(headers, peer.remote)?,
+    })
 }
 
 pub async fn forward(
@@ -78,42 +48,15 @@ pub async fn forward(
     peer: &Peer,
     url: &str,
     request: Request<Incoming>,
-    base: HeaderMap,
+    mut base: HeaderMap,
 ) -> Response<Body> {
-    let (head, body) = request.into_parts();
-    let (body, expired) = Deadline::new(body, REQUEST_BODY_LIMIT);
-    let sent = match api_request(
-        app,
-        peer,
-        url,
-        head.method,
-        &head.headers,
-        body.boxed_unsync(),
-    ) {
-        Some(request) => app.api.request(request).await.ok(),
-        None => None,
+    let answered = match called_by(request.headers(), peer) {
+        Some(called_by) => app.api.forward(url, request, called_by).await,
+        None => Err(Unanswered::Unreachable),
     };
-    let mut response = Response::new(empty());
+    let mut response = answered.unwrap_or_else(Unanswered::respond);
+    overlay(&mut base, std::mem::take(response.headers_mut()));
     *response.headers_mut() = base;
-    match sent {
-        Some(upstream) => {
-            let (head, body) = upstream.into_parts();
-            *response.status_mut() = head.status;
-            overlay(response.headers_mut(), without_hop_by_hop(&head.headers));
-            // An API that drops mid-stream ends this body with an error, which closes the
-            // client's connection instead of leaving it waiting.
-            *response.body_mut() = body.map_err(Into::into).boxed_unsync();
-        }
-        None if expired.load(Ordering::Acquire) => {
-            *response.status_mut() = StatusCode::REQUEST_TIMEOUT;
-        }
-        None => {
-            *response.status_mut() = StatusCode::BAD_GATEWAY;
-            response
-                .headers_mut()
-                .insert(CONTENT_TYPE, HeaderValue::from_static("text/plain"));
-        }
-    }
     response
 }
 
@@ -121,84 +64,12 @@ pub async fn forward_socket(
     app: &App,
     peer: &Peer,
     url: &str,
-    mut request: Request<Incoming>,
+    request: Request<Incoming>,
 ) -> Result<Response<Body>, Aborted> {
-    let client = hyper::upgrade::on(&mut request);
-    let mut forwarded = api_request(
-        app,
-        peer,
-        url,
-        request.method().clone(),
-        request.headers(),
-        empty(),
-    )
-    .ok_or(Aborted)?;
-    forwarded
-        .headers_mut()
-        .insert(CONNECTION, HeaderValue::from_static("Upgrade"));
-    let mut upstream = app.api.request(forwarded).await.map_err(|_| Aborted)?;
-    if upstream.status() == StatusCode::SWITCHING_PROTOCOLS {
-        let api = hyper::upgrade::on(&mut upstream);
-        let kill = peer.kill.clone();
-        app.tasks.spawn(async move {
-            if let Ok((client, api)) = tokio::try_join!(client, api) {
-                relay(client, TokioIo::new(api), &kill).await;
-            }
-        });
-        let (head, _) = upstream.into_parts();
-        return Ok(Response::from_parts(head, empty()));
-    }
-    // A refused upgrade is an ordinary response, and the last one on this connection.
-    let (head, body) = upstream.into_parts();
-    let mut response = Response::new(body.map_err(Into::into).boxed_unsync());
-    *response.status_mut() = head.status;
-    *response.headers_mut() = without_hop_by_hop(&head.headers);
-    response
-        .headers_mut()
-        .insert(CONNECTION, HeaderValue::from_static("close"));
-    Ok(response)
-}
-
-/// Which side ended a relayed socket.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Closed {
-    Client,
-    Upstream,
-    Killed,
-}
-
-/// Carries bytes both ways until a side ends or `kill` fires, holding one fixed buffer each way.
-pub async fn relay<U>(client: Upgraded, upstream: U, kill: &CancellationToken) -> Closed
-where
-    U: AsyncRead + AsyncWrite,
-{
-    let (mut client_read, mut client_write) = tokio::io::split(TokioIo::new(client));
-    let (mut upstream_read, mut upstream_write) = tokio::io::split(upstream);
-    let up = async {
-        let _ = tokio::io::copy(&mut client_read, &mut upstream_write).await;
-        let _ = upstream_write.shutdown().await;
-    };
-    let down = async {
-        let _ = tokio::io::copy(&mut upstream_read, &mut client_write).await;
-        let _ = client_write.shutdown().await;
-    };
-    let carry = async {
-        tokio::pin!(up, down);
-        tokio::select! {
-            () = &mut up => {
-                let _ = tokio::time::timeout(HALF_CLOSED_GRACE, down).await;
-                Closed::Client
-            }
-            () = &mut down => {
-                let _ = tokio::time::timeout(HALF_CLOSED_GRACE, up).await;
-                Closed::Upstream
-            }
-        }
-    };
-    tokio::select! {
-        closed = carry => closed,
-        () = kill.cancelled() => Closed::Killed,
-    }
+    let called_by = called_by(request.headers(), peer).ok_or(Aborted)?;
+    app.api
+        .forward_socket(url, request, called_by, &app.tasks, &peer.kill)
+        .await
 }
 
 #[cfg(test)]

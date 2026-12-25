@@ -1,0 +1,145 @@
+//! What a failed procedure tells its caller and the log.
+
+use rakazo_contract::issue::{Issue, Segment};
+use rakazo_contract::value::Value;
+use rakazo_core::client_error::ClientError;
+use rakazo_core::failure::Failure;
+use rakazo_core::logging::{current, enrich};
+use rakazo_db::error::Error as DatabaseError;
+
+use super::Services;
+
+const DATABASE_UNAVAILABLE: &str = "db.unavailable";
+/// Issues of one failed check that are logged.
+const LOGGED_ISSUES: usize = 10;
+
+/// An error as the caller reads it.
+#[derive(Debug)]
+pub struct Refused {
+    pub code: &'static str,
+    pub status: u16,
+    pub message: String,
+    pub data: Value,
+}
+
+impl Refused {
+    pub fn new(code: &'static str, status: u16, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            status,
+            message: message.into(),
+            data: Value::Undefined,
+        }
+    }
+
+    fn internal() -> Self {
+        Self::new("INTERNAL_SERVER_ERROR", 500, "Internal server error")
+    }
+}
+
+#[derive(Debug)]
+pub enum Error {
+    /// The caller can act on it.
+    Client(ClientError),
+    /// Already in the words the caller reads.
+    Refused(Box<Refused>),
+    Database(DatabaseError),
+    /// A handler answered what the contract does not allow.
+    Output(Vec<Issue>),
+    /// Anything else. Only the log says what it was.
+    Other(Box<Failure>),
+}
+
+impl From<ClientError> for Error {
+    fn from(error: ClientError) -> Self {
+        Self::Client(error)
+    }
+}
+
+impl From<Refused> for Error {
+    fn from(refused: Refused) -> Self {
+        Self::Refused(refused.into())
+    }
+}
+
+impl From<DatabaseError> for Error {
+    fn from(error: DatabaseError) -> Self {
+        Self::Database(error)
+    }
+}
+
+impl From<rakazo_db::RowError> for Error {
+    fn from(error: rakazo_db::RowError) -> Self {
+        Self::Database(error.into())
+    }
+}
+
+impl From<Failure> for Error {
+    fn from(failure: Failure) -> Self {
+        Self::Other(failure.into())
+    }
+}
+
+/// Whether a request failed because the database is unavailable. The outage logs it once for every
+/// request it fails, and the request's 503 is expected rather than a report.
+pub fn is_outage(services: &Services, error: &DatabaseError) -> bool {
+    let failed = services.outage.failed(error, "api request");
+    if failed {
+        enrich("error.expected", true);
+        enrich(DATABASE_UNAVAILABLE, true);
+    }
+    failed
+}
+
+/// Whether this request failed on a database outage, so its 503 asks the client to retry soon.
+pub fn hit_outage() -> bool {
+    current().bindings.contains_key(DATABASE_UNAVAILABLE)
+}
+
+impl Error {
+    pub(super) fn answer(self, services: &Services, path: &str) -> Refused {
+        let log = &services.log;
+        let failed = format!("rpc {path} failed");
+        match self {
+            Self::Refused(refused) => *refused,
+            Self::Client(error) => {
+                let status = error.kind.status();
+                // An outage the caller is told to wait out is still reported.
+                if status >= 500 && !current().bindings.contains_key("error.expected") {
+                    let failure = Failure::new(&error.message).with_code(error.code);
+                    log.error(&failed, &failure.with_status(status), &[]);
+                }
+                Refused::new(error.code, status, error.message)
+            }
+            Self::Database(error) if is_outage(services, &error) => {
+                Refused::new("SERVICE_UNAVAILABLE", 503, "Service Unavailable")
+            }
+            Self::Database(error) => {
+                log.error(&failed, &error.into(), &[]);
+                Refused::internal()
+            }
+            Self::Other(failure) => {
+                log.error(&failed, &failure, &[]);
+                Refused::internal()
+            }
+            Self::Output(issues) => {
+                // Paths and schema messages only: the refused data can hold message content.
+                let issues = issues.iter().take(LOGGED_ISSUES).map(|issue| {
+                    let keys = issue.path().map(|segment| match segment {
+                        Segment::Key(key) => key.clone(),
+                        Segment::Index(index) => index.to_string(),
+                    });
+                    let keys = keys.collect::<Vec<_>>().join(".");
+                    format!("{keys}: {}", issue.message())
+                });
+                let issues = issues.collect::<Vec<_>>().join("; ");
+                let refused =
+                    Refused::new("INTERNAL_SERVER_ERROR", 500, "Output validation failed");
+                let failure = Failure::new(&refused.message).with_code(refused.code);
+                let fields = [("validation.issues", issues.into())];
+                log.error(&failed, &failure.with_status(500), &fields);
+                refused
+            }
+        }
+    }
+}

@@ -4,7 +4,7 @@
 use http::header::{self, HeaderMap, HeaderValue};
 use regex::Regex;
 
-use crate::headers::joined;
+use rakazo_core::headers::joined;
 
 pub const MAX_HTML_BYTES: usize = 1024 * 1024;
 const VIEW_SHIM: &str = include_str!("../../generated/novnc-shim.view.html");

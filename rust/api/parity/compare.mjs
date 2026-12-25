@@ -221,6 +221,11 @@ function same(name, what, read) {
   );
   return false;
 }
+const sorted = (value) => {
+  if (Array.isArray(value)) return value.map((part) => JSON.stringify(sorted(part))).sort();
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([key, part]) => [key, sorted(part)]));
+};
 async function until(ready, wait = 1_500) {
   const end = Date.now() + wait;
   while (!ready() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -260,15 +265,18 @@ async function runStep(domain, step) {
   step.number = number;
   const name = `${domain} ${step.name ?? step.call ?? step.url}`;
   if (step.before) for (const side of sides) await step.before(worlds[side]);
+  // What a whole server lists has both worlds in it.
+  const shown = (side, text) =>
+    worlds[side].plain(step.serverWide ? text.replaceAll(worlds[other[side]].tag, "world") : text);
   const answers = {};
   for (const side of sides) answers[side] = await send(side, step);
   same(name, "status", (side) => answers[side].status);
   same(name, "body", (side) => {
-    const body = worlds[side].plain(answers[side].body);
+    const body = shown(side, answers[side].body);
     if (!step.unordered) return body;
-    const { json } = JSON.parse(body);
-    const parts = Array.isArray(json) ? json.map((row) => JSON.stringify(row)) : json.split(/\n+/);
-    return parts.filter(Boolean).sort();
+    // An id is named by where it first showed up, so rows in another order name theirs otherwise.
+    const { json } = JSON.parse(body.replace(/<id \d+>/g, "<id>"));
+    return typeof json === "string" ? json.split(/\n+/).filter(Boolean).sort() : sorted(json);
   });
   same(name, "headers", (side) => headersOf(worlds[side], answers[side].headers));
   for (const side of sides) step.save?.(worlds[side], JSON.parse(answers[side].body).json);
@@ -277,7 +285,9 @@ async function runStep(domain, step) {
     logs[side].get(answers[side].id)?.some((event) => event.message === "http.request.completed");
   if (native) {
     await until(() => sides.every(finished));
-    same(name, "log", (side) => linesOf(worlds[side], logs[side].get(answers[side].id)));
+    same(name, "log", (side) =>
+      shown(side, JSON.stringify(linesOf(worlds[side], logs[side].get(answers[side].id)))),
+    );
   }
   if (!step.crossed) checks += 1;
   const forwarded = !step.crossed && logs.typescript.has(answers.rust.id);

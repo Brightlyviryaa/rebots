@@ -6,13 +6,16 @@ use rakazo_db::query::Queries;
 use rakazo_db::value::Timestamp;
 use uuid::Uuid;
 
+use super::{given, text};
 use crate::bots;
+use crate::inbox::GROUP_MIN;
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 
-pub const PROCEDURES: [(&str, Handler); 2] = procedures![
+pub const PROCEDURES: [(&str, Handler); 3] = procedures![
     "bots/browserEgress" => browser_egress,
     "bots/clearBrowserEgress" => clear_browser_egress,
+    "bots/removePreview" => remove_preview,
 ];
 
 /// Whether the bot's websites can go through its owner's computer, and how they are set to.
@@ -76,4 +79,22 @@ async fn clear_browser_egress(call: Call, input: Value) -> Result<Value, Error> 
     }
     call.services.signals.space_changed(space, "browserRouting");
     Ok(Value::Null)
+}
+
+/// The groups that would go with the bot, as they would be left with too few others.
+async fn remove_preview(call: Call, input: Value) -> Result<Value, Error> {
+    let bot = bots::removable(&call, given(&input, "botId")).await?;
+    let sql = r#"SELECT chat."id", chat."name" FROM "chat_groups" AS chat
+        WHERE EXISTS (SELECT 1 FROM "chat_group_members" WHERE "groupId" = chat."id" AND "botId" = $1)
+            AND (SELECT count(*) FROM "chat_group_members" AS member JOIN "bots" AS bot ON bot."id" = member."botId"
+                WHERE member."groupId" = chat."id" AND member."botId" <> $1 AND bot."archivedAt" IS NULL) < $2
+        ORDER BY chat."name", chat."id""#;
+    let rows = call.db.rows(sql, &[&bot.id, &GROUP_MIN]).await?;
+    let groups = rows.iter().map(|row| {
+        let group: Object = [("id", text(row, 0)?), ("name", text(row, 1)?)]
+            .into_iter()
+            .collect();
+        Ok(group.into())
+    });
+    Ok(Value::Array(groups.collect::<Result<_, Error>>()?))
 }

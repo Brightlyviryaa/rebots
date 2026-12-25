@@ -102,8 +102,10 @@ const seen = (step) => ({
 });
 const remove = (as, id, extra = {}, step = {}) =>
   seen(at("approvalRules/remove", as, { id, ...extra }, step));
-const list = (as, scope, step) => at("approvalRules/list", as, scope && { scope }, step);
-const effective = (as, step) => at("approvalRules/effective", as, {}, step);
+// Neither API asks the database for an order.
+const listing = (step) => ({ unordered: true, ...step });
+const list = (as, scope, step) => at("approvalRules/list", as, scope && { scope }, listing(step));
+const effective = (as, step) => at("approvalRules/effective", as, {}, listing(step));
 const override = (enabled) =>
   at("spaceSettings/setOverride", "ann", { setting: "confirmations", enabled });
 const policy = (text) => sql(`UPDATE "organization" SET ${text} WHERE "id" = $1`, "org");

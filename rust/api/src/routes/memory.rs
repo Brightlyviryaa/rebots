@@ -125,7 +125,7 @@ async fn editable(call: &Call, id: &str) -> Result<Document, Error> {
     let found = store::shared(call, r#"AND "id" = $2"#, &[&id]).await?;
     if let Some(document) = found.into_iter().next() {
         if let (Scope::Bot, Some(bot)) = (document.scope, &document.bot_id) {
-            bots::assert_changeable(call, bot).await?;
+            bots::assert_changeable(&call.db, &call.actor, bot).await?;
         }
         return Ok(document);
     }

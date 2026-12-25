@@ -8,8 +8,8 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
-use rakazo_core::failure::Failure;
 use rakazo_core::js::trim;
+use rakazo_core::random;
 use rakazo_db::query::{Options, Queries, Scoped, Transaction, retry_conflicts};
 use rakazo_db::row_id;
 use rakazo_db::value::{Param, Timestamp};
@@ -64,10 +64,7 @@ pub async fn create(
     owner: &str,
     email: Option<&str>,
 ) -> Result<Link, Error> {
-    let mut token = [0; 32];
-    getrandom::fill(&mut token)
-        .map_err(|error| Failure::new(format!("the system gives no random numbers: {error}")))?;
-    let token = URL_SAFE_NO_PAD.encode(token);
+    let token = URL_SAFE_NO_PAD.encode(random::bytes::<32>()?);
     let now = Timestamp::now();
     let expires_at = Timestamp(now.0 + LASTS);
     let tx = db.begin(Options::default()).await?;

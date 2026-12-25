@@ -6,8 +6,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::dates::instant;
-use rakazo_core::failure::Failure;
 use rakazo_core::js::{json_text, parse_json};
+use rakazo_core::random;
 use rakazo_core::sealed::digest;
 use rakazo_db::query::{Options, Queries};
 use rakazo_db::value::{Name, Param, Timestamp};
@@ -437,9 +437,7 @@ async fn pin_in_chat(call: &Call, page: Object, id: &str, pinned: bool) -> Resul
 async fn install(call: Call, input: Value) -> Result<Value, Error> {
     let id = given(&input, "pageId");
     let Actor { user_id, space_id } = &call.actor;
-    let mut random = [0; 32];
-    getrandom::fill(&mut random).map_err(|error| Failure::new(error.to_string()))?;
-    let token = format!("rkpa_{}", URL_SAFE_NO_PAD.encode(random));
+    let token = format!("rkpa_{}", URL_SAFE_NO_PAD.encode(random::bytes::<32>()?));
     let db = call.services.db.system("install a page app");
     let tx = db.begin(Options::default()).await?;
     // One install of a person at a time. Other work may go on naming them meanwhile.

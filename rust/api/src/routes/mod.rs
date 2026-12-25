@@ -1,25 +1,30 @@
 //! The procedures ported so far, one module for each part of the contract.
 
 mod account;
+mod api_keys;
 mod approvals;
 mod availability;
 mod billing;
 mod boards;
+mod bot_templates;
 mod bots;
 mod calendar;
 pub mod collections;
 mod devices;
 mod memory;
+mod onboarding;
 mod organizations;
 mod page_reviews;
 mod pages;
 mod pins;
 mod scratchpad;
+mod sections;
 mod server;
 mod site;
 mod spaces;
 mod spending_limit;
 mod usage;
+mod webhook_keys;
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
@@ -39,25 +44,30 @@ const ICON_COLORS: [&str; 10] = [
 pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
     account::PROCEDURES
         .into_iter()
+        .chain(api_keys::PROCEDURES)
         .chain(approvals::PROCEDURES)
         .chain(availability::PROCEDURES)
         .chain(billing::PROCEDURES)
+        .chain(bot_templates::PROCEDURES)
         .chain(boards::PROCEDURES)
         .chain(bots::PROCEDURES)
         .chain(calendar::PROCEDURES)
         .chain(collections::PROCEDURES)
         .chain(devices::PROCEDURES)
         .chain(memory::PROCEDURES)
+        .chain(onboarding::PROCEDURES)
         .chain(organizations::PROCEDURES)
         .chain(page_reviews::PROCEDURES)
         .chain(pages::PROCEDURES)
         .chain(pins::PROCEDURES)
         .chain(scratchpad::PROCEDURES)
+        .chain(sections::PROCEDURES)
         .chain(server::PROCEDURES)
         .chain(site::PROCEDURES)
         .chain(spaces::PROCEDURES)
         .chain(spending_limit::PROCEDURES)
         .chain(usage::PROCEDURES)
+        .chain(webhook_keys::PROCEDURES)
 }
 
 /// Refuses an actor who has left the Space since their session was read.

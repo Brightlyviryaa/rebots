@@ -59,6 +59,26 @@ export async function seed(world) {
   });
   await bot("team", "ann", "alone", { computerId: world.id("bots-computer-team") });
   await bot("of-bob", "ann", "alone", { computerId: world.id("bots-computer-bob") });
+  const group = async (name, ...bots) => {
+    await world.insert("chat_groups", {
+      id: world.id(`bots-group-${name}`),
+      ...home,
+      userId: world.id("ann"),
+      name: name === "same" ? "pair" : name,
+      updatedAt: new Date(),
+    });
+    for (const member of bots)
+      await world.insert("chat_group_members", {
+        id: world.id(`${name}-${member}`),
+        groupId: world.id(`bots-group-${name}`),
+        botId: world.id(`bots-${member}`),
+      });
+  };
+  await group("same", "plain", "shared");
+  await group("pair", "plain", "selected");
+  await group("mostly", "plain", "shared", "archived");
+  await group("full", "plain", "shared", "selected");
+  await group("others", "shared", "selected");
 }
 
 const step = (call, bot, as = "ann", space = undefined) => ({
@@ -80,5 +100,8 @@ export const steps = [
   ...["shared", "plain", "private", "archived"].map((bot) => step("clearBrowserEgress", bot)),
   step("browserEgress", "shared"),
   { call: "bots/browserEgress", as: "ann", input: {} },
+  ...["plain", "archived", "selected", "missing", "alone"].map((bot) => step("removePreview", bot)),
+  ...["plain", "hidden", "selected"].map((bot) => step("removePreview", bot, "bob")),
+  step("removePreview", "plain", "cat"),
 ];
 export const tables = ["bots", "threads"];

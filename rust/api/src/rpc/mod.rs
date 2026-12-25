@@ -90,8 +90,14 @@ macro_rules! procedures {
 }
 pub(crate) use procedures;
 
-/// Procedures that also change what an organization pays, which the TypeScript API still does.
-const BILLED: [&str; 2] = ["organizations/invitations/accept", "feedback/submit"];
+/// Procedures that depend on or change what an organization pays, which the TypeScript API still does.
+const BILLED: [&str; 5] = [
+    "apiKeys/create",
+    "feedback/submit",
+    "onboarding/checklist",
+    "onboarding/signupSurvey",
+    "organizations/invitations/accept",
+];
 /// Parts of the contract the TypeScript API still answers wherever organizations pay.
 const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
 /// Events for a product analytics provider, which the TypeScript API still sends.
@@ -112,7 +118,13 @@ const PUSHED: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 2] = ["pages/get", "pages/setVisibility"];
+const SEALED: [&str; 5] = [
+    "bots/ensureWebhookSecret",
+    "bots/revealWebhookSecret",
+    "bots/rotateWebhookSecret",
+    "pages/get",
+    "pages/setVisibility",
+];
 
 pub struct Rpc {
     handlers: HashMap<&'static str, Handler>,

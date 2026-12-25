@@ -28,6 +28,17 @@ fn live(id: &str) -> String {
     LIVE.replace('$', id)
 }
 
+/// Holds for a row of `item` that an organization shares with every member of its Spaces. Guests
+/// never reach it. The parameters hold the Space and the member.
+pub fn item_in(item: &str, space: &str, user: &str) -> String {
+    let live = live(&format!(r#"{item}."organizationId""#));
+    format!(
+        r#"(EXISTS (SELECT 1 FROM "spaces" WHERE "id" = {space} AND "organizationId" = {item}."organizationId")
+        AND EXISTS (SELECT 1 FROM "member" WHERE "organizationId" = {item}."organizationId"
+            AND "userId" = {user} AND "role" <> 'guest') AND {live})"#
+    )
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Owner,

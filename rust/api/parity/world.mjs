@@ -110,6 +110,18 @@ export class World {
     });
   }
 
+  /** The person behind a session proved who they are, until a moment. */
+  confirm(session, person, until, extra = {}) {
+    const key = `identity-confirmed-${this.id(`session-${session}`)}`;
+    return this.insert("verification", {
+      id: `${key}-${until.getTime()}`,
+      identifier: key,
+      value: this.id(person),
+      expiresAt: until,
+      ...extra,
+    });
+  }
+
   /** A run in a bot's thread, with the task it does. */
   async run(name, bot, thread, person, extra = {}) {
     const of = {
@@ -188,8 +200,12 @@ export class World {
       .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/g, (id) =>
         named(id, "id"),
       )
-      .replace(/(?<=\/invite\/|\/p\/([a-z0-9-]*-)?|\brkpa_)[\w-]{43}(?=\W|$)/g, "<token>")
+      .replace(/(?<=\/invite\/|\/p\/([a-z0-9-]*-)?|\brkpa_)[\w-]{43}(?![\w-])/g, "<token>")
       .replace(/\b[0-9a-f]{64}\b/g, (hash) => named(hash, "hash"))
+      .replace(/(?<="secret":")[\w-]{43}(?=")/g, "<secret>")
+      .replace(/\brkz_[A-Za-z]{64}\b/g, "<key>")
+      .replace(/\brkz_[A-Za-z]{2}\b/g, "<start of a key>")
+      .replace(/\b(?=\w*[A-Z])[A-Za-z0-9]{32}\b/g, (id) => named(id, "id"))
       .replace(/\b20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z?/g, (at) => {
         const moment = Date.parse(at.endsWith("Z") ? at : `${at}Z`);
         if (Math.abs(Date.now() - moment) < 120_000) return "<now>";

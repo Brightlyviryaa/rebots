@@ -15,6 +15,7 @@ pub mod locks;
 pub mod logging;
 pub mod names;
 pub mod paths;
+pub mod random;
 pub mod routines;
 pub mod sealed;
 pub mod secrets;

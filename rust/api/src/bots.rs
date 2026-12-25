@@ -11,7 +11,7 @@ use crate::auth::session::Actor;
 use crate::routes::space_owner;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
-use crate::spaces::is_owner;
+use crate::spaces::{is_owner, owner_required};
 
 pub struct Bot {
     pub id: String,
@@ -22,15 +22,29 @@ pub struct Bot {
     pub browser_egress: Value,
 }
 
-/// A bot of the actor's Space that they may use and that is not archived. A private bot gets its
-/// chat with them here, as every read of it does.
+/// A bot of the actor's Space that they may use and that is not archived.
 pub async fn get(call: &Call, bot_id: &str) -> Result<Bot, Error> {
+    find(call, bot_id, false).await
+}
+
+/// The bot, for a member who may delete it for good: its creator or an owner of the Space.
+pub async fn removable(call: &Call, bot_id: &str) -> Result<Bot, Error> {
+    let bot = find(call, bot_id, true).await?;
+    if bot.user_id == call.actor.user_id || space_owner(call).await? {
+        return Ok(bot);
+    }
+    Err(owner_required())
+}
+
+/// A private bot gets its chat with the member here, as every read of it does.
+async fn find(call: &Call, bot_id: &str, archived: bool) -> Result<Bot, Error> {
     let (space, user) = (&call.actor.space_id, &call.actor.user_id);
     let sql = r#"SELECT bot."userId", bot."browserEgress", bot."conversationMode" = 'private',
             bot."access" <> 'selected' OR bot."userId" = $3 OR EXISTS (SELECT 1 FROM "bot_members" AS member
                 WHERE member."botId" = bot."id" AND member."userId" = $3)
-        FROM "bots" AS bot WHERE bot."id" = $1 AND bot."spaceId" = $2 AND bot."archivedAt" IS NULL"#;
-    let row = call.db.first(sql, &[&bot_id, space, user]).await?;
+        FROM "bots" AS bot WHERE bot."id" = $1 AND bot."spaceId" = $2 AND ($4 OR bot."archivedAt" IS NULL)"#;
+    let params: [&dyn Param; 4] = [&bot_id, space, user, &archived];
+    let row = call.db.first(sql, &params).await?;
     let row = row.ok_or(Error::Missing)?;
     let open: bool = row.try_get(3)?;
     if !open && !space_owner(call).await? {
@@ -153,9 +167,13 @@ pub async fn changeable(tx: &Transaction, actor: &Actor, bot_id: &str) -> Result
 }
 
 /// Refuses a member who may not change the bot now.
-pub async fn assert_changeable(call: &Call, bot_id: &str) -> Result<(), Error> {
-    let bot = Control::of(&call.db, &call.actor, bot_id, "").await?;
-    assert_can_change(&call.db, &call.actor, bot_id, &bot).await
+pub async fn assert_changeable(
+    db: &impl Queries,
+    actor: &Actor,
+    bot_id: &str,
+) -> Result<(), Error> {
+    let bot = Control::of(db, actor, bot_id, "").await?;
+    assert_can_change(db, actor, bot_id, &bot).await
 }
 
 /// The bot switched between one shared chat and private chats after its caller read it.

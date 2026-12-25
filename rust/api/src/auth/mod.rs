@@ -4,5 +4,6 @@ pub mod admins;
 pub mod audit;
 pub mod audit_log;
 mod audited;
+pub mod confirmation;
 mod cookies;
 pub mod session;

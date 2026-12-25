@@ -9,7 +9,7 @@ use rakazo_db::value::Param;
 use crate::rpc::error::Error;
 
 /// A group needs this many bots that are not archived to be listed.
-const GROUP_MIN: i64 = 2;
+pub const GROUP_MIN: i64 = 2;
 
 /// Holds for a thread, with its reader's state and Space membership, that the inbox lists as
 /// unread. A snoozed chat leaves the inbox until it wakes. `$2` is `GROUP_MIN`.

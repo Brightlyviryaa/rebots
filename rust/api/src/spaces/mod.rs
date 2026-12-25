@@ -256,6 +256,24 @@ async fn places(tx: &Transaction, organization: &str, user_id: &str) -> Result<u
     Ok(tx.rows(sql, &[&organization, &user_id]).await?.len())
 }
 
+/// Waits for whoever changes the Space's list of content, and holds it until the transaction ends.
+/// A Space that is going or paused takes nothing new.
+pub async fn lock_for_content(tx: &Transaction, actor: &Actor) -> Result<(), Error> {
+    lock(tx, &actor.space_id).await?;
+    let sql = r#"SELECT space."deletingAt" IS NOT NULL, space."pausedAt" IS NOT NULL
+        FROM "space_members" AS placed JOIN "spaces" AS space ON space."id" = placed."spaceId"
+        WHERE placed."spaceId" = $1 AND placed."userId" = $2"#;
+    let row = tx.first(sql, &[&actor.space_id, &actor.user_id]).await?;
+    let row = row.ok_or(Error::Missing)?;
+    if row.try_get(0)? {
+        return Err(being_deleted());
+    }
+    if row.try_get(1)? {
+        return Err(paused());
+    }
+    Ok(())
+}
+
 /// Names a Space anew, for its owner and from another Space of the same organization.
 pub async fn rename(call: &Call, db: &Scoped, space_id: &str, name: &str) -> Result<(), Error> {
     let user_id = &call.actor.user_id;
@@ -304,6 +322,6 @@ async fn require_owner(db: &impl Queries, space_id: &str, user_id: &str) -> Resu
     }
 }
 
-fn owner_required() -> Error {
+pub fn owner_required() -> Error {
     ClientError::new(Kind::Forbidden, "Only the space owner can do that").into()
 }

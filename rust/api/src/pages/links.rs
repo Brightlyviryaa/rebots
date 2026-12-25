@@ -6,6 +6,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::failure::Failure;
+use rakazo_core::random;
 use rakazo_core::sealed::digest;
 use rakazo_db::error::Error as DatabaseError;
 use rakazo_db::query::{Options, Queries, Transaction};
@@ -219,12 +220,6 @@ async fn share(
     Ok(Some(told))
 }
 
-fn random<const N: usize>() -> Result<[u8; N], Failure> {
-    let mut random = [0; N];
-    getrandom::fill(&mut random).map_err(|error| Failure::new(error.to_string()))?;
-    Ok(random)
-}
-
 /// Stops the page's link, and opens it to the people it names where `visibility` says so.
 pub async fn close(
     call: &Call,
@@ -257,8 +252,8 @@ pub async fn open(call: &Call, page: &str) -> Result<String, Error> {
             Err(()) => unreadable = now.secret.as_deref(),
         }
     }
-    let token = URL_SAFE_NO_PAD.encode(random::<32>()?);
-    let secret = hex::encode(random::<12>()?);
+    let token = URL_SAFE_NO_PAD.encode(random::bytes::<32>()?);
+    let secret = hex::encode(random::bytes::<12>()?);
     let link = Link {
         sealed: call.services.sealer.seal(&token, &secret).await?,
         token_hash: digest(&token),

@@ -51,6 +51,15 @@ pub struct Site {
     pub updater: Option<Updater>,
     /// Whether another store than the database keeps members' secrets.
     pub secrets_elsewhere: bool,
+    /// The public origin that other services post to, where the deployment publishes one.
+    pub inbound_origin: Option<String>,
+    pub api_keys: KeyLimits,
+}
+
+#[derive(Clone, Copy)]
+pub struct KeyLimits {
+    pub per_account: i64,
+    pub requests_per_minute: i32,
 }
 
 /// Where the updater listens, and what it knows this server by.
@@ -159,6 +168,44 @@ fn optional(env: Env, name: &str) -> Option<String> {
     Some(trim(&value).to_owned()).filter(|value| !value.is_empty())
 }
 
+fn positive(env: Env, name: &str, fallback: i32) -> Result<i32, String> {
+    let Some(value) = optional(env, name) else {
+        return Ok(fallback);
+    };
+    let digits = value.bytes().all(|byte| byte.is_ascii_digit());
+    let number = value.parse().ok().filter(|number| digits && *number >= 1);
+    number.ok_or_else(|| format!("{name} must be an integer from 1 to {}", i32::MAX))
+}
+
+/// Where the provider that publishes this deployment's inbound routes serves them.
+fn inbound_origin(env: Env) -> Result<Option<String>, String> {
+    let lowercase = |name: &str| optional(env, name).map(|value| value.to_lowercase());
+    match lowercase("INGRESS_PROVIDER").as_deref() {
+        None | Some("none") => Ok(None),
+        Some("manual") => {
+            let given = optional(env, "INGRESS_PUBLIC_URL")
+                .ok_or("INGRESS_PROVIDER=manual needs INGRESS_PUBLIC_URL")?;
+            let url = Url::parse(&given).ok().filter(|url| {
+                let bare = format!("{}/", url.origin().ascii_serialization());
+                url.scheme() == "https" && url.as_str() == bare
+            });
+            let url = url.ok_or("INGRESS_PUBLIC_URL must be an HTTPS origin, with no path")?;
+            Ok(Some(url.origin().ascii_serialization()))
+        }
+        Some("tailscale") => {
+            let tailnet = lowercase("TAILSCALE_INGRESS_TAILNET");
+            let tailnet = tailnet
+                .map(|name| name.strip_suffix('.').unwrap_or(&name).to_owned())
+                .filter(|name| !name.is_empty());
+            let (hostname, tailnet) = lowercase("TAILSCALE_INGRESS_HOSTNAME")
+                .zip(tailnet)
+                .ok_or("This ingress provider needs TAILSCALE_INGRESS_HOSTNAME and _TAILNET")?;
+            Ok(Some(format!("https://{hostname}.{tailnet}")))
+        }
+        Some(kind) => Err(format!("Unknown ingress provider \"{kind}\"")),
+    }
+}
+
 fn updater(env: Env) -> Result<Option<Updater>, String> {
     let Some(url) = optional(env, "RAKAZO_UPDATER_URL") else {
         return Ok(None);
@@ -265,6 +312,11 @@ impl Settings {
                 trim(&env("SECRET_STORE").unwrap_or_default()),
                 "" | "encrypted"
             ),
+            inbound_origin: inbound_origin(env)?,
+            api_keys: KeyLimits {
+                per_account: positive(env, "MAX_API_KEYS_PER_ACCOUNT", 50)?.into(),
+                requests_per_minute: positive(env, "API_KEY_REQUESTS_PER_MINUTE", 60)?,
+            },
             apns: APNS
                 .iter()
                 .any(|name| env(name).is_some_and(|value| !value.is_empty())),
@@ -324,6 +376,9 @@ mod tests {
             ("EMAIL_PROVIDER", "pigeon"),
             ("RAKAZO_UPDATER_URL", "updater:3400"),
             ("RAKAZO_MIN_CLIENT_BUILD", "web"),
+            ("INGRESS_PROVIDER", "manual"),
+            ("API_KEY_REQUESTS_PER_MINUTE", "0"),
+            ("MAX_API_KEYS_PER_ACCOUNT", "2147483648"),
         ] {
             assert!(load(name, value).is_err(), "{name}={value}");
         }

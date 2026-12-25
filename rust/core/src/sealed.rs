@@ -14,6 +14,7 @@ use zeroize::Zeroizing;
 
 use crate::failure::Failure;
 use crate::locks::hold;
+use crate::random;
 use crate::secrets::Secret;
 
 /// Node reads base64 with or without its padding.
@@ -117,8 +118,7 @@ impl Sealer {
 
     /// Encrypts `text` so that it opens only as the record it was sealed for.
     pub async fn seal(self: &Arc<Self>, text: &str, record: &str) -> Result<String, Failure> {
-        let mut random = [0; SALT + IV];
-        getrandom::fill(&mut random).map_err(|error| Failure::new(error.to_string()))?;
+        let random = random::bytes::<{ SALT + IV }>()?;
         let (salt, iv) = random.split_at(SALT);
         let key = self.key(salt.try_into().map_err(|_| malformed())?).await?;
         let nonce = Nonce::try_assume_unique_for_key(iv).map_err(|_| malformed())?;

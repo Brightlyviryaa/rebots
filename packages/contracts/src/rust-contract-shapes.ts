@@ -4,6 +4,7 @@ import { PageCollectionBindingSchema } from "./artifacts/page-collections.js";
 import { PageLiveBindingSchema } from "./artifacts/page-live.js";
 import { PageStateSchema } from "./artifacts/page-reader-state.js";
 import { WidgetLayoutSchema } from "./artifacts/pages.js";
+import { BotTemplateContentSchema } from "./bots/bot-template.js";
 import { ServerUpdateRunSchema } from "./clients/server-updates.js";
 import { DeviceActionId, DeviceActions } from "./devices/device-actions.js";
 import { ScopedBatchAction } from "./integrations/approvals.js";
@@ -15,6 +16,7 @@ import { ScopedBatchAction } from "./integrations/approvals.js";
 export const rustShapes: Record<string, ZodType> = {
   "approval/action": ScopedBatchAction,
   "audit/value": AuditEventMetadataSchema.valueType,
+  "bot/template": BotTemplateContentSchema,
   "page/collection": PageCollectionBindingSchema,
   "page/live": PageLiveBindingSchema,
   "page/state": PageStateSchema,

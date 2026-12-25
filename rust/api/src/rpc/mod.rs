@@ -3,6 +3,7 @@
 //! `router.ts`.
 
 pub mod error;
+pub mod labs;
 
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -21,7 +22,9 @@ use crate::auth::audit::{self, Caller, procedure_event};
 use crate::auth::session::{Actor, Member};
 use crate::realtime::Signals;
 use crate::routes;
+use crate::stored::Warned;
 use error::{Error, Refused};
+use labs::Deployment;
 
 /// What a paused Space's members can still do: find their other Spaces and hear of changes.
 const WHILE_PAUSED: [&str; 5] = [
@@ -34,6 +37,9 @@ const WHILE_PAUSED: [&str; 5] = [
 
 /// What handlers share.
 pub struct Services {
+    pub contract: Contract,
+    pub warned: Warned,
+    pub labs: Deployment,
     pub db: Database,
     pub outage: Arc<Outage>,
     pub log: Logger,
@@ -60,7 +66,6 @@ macro_rules! procedures {
 pub(crate) use procedures;
 
 pub struct Rpc {
-    contract: Contract,
     handlers: HashMap<&'static str, Handler>,
     pub services: Arc<Services>,
 }
@@ -101,19 +106,14 @@ pub struct Sent<'a> {
 
 impl Rpc {
     pub fn new(services: Arc<Services>) -> Result<Self, String> {
-        let contract = Contract::load()?;
         let handlers: HashMap<_, _> = routes::all().collect();
         if let Some(path) = handlers
             .keys()
-            .find(|path| contract.procedure(path).is_none())
+            .find(|path| services.contract.procedure(path).is_none())
         {
             return Err(format!("the contract has no procedure {path}"));
         }
-        Ok(Self {
-            contract,
-            handlers,
-            services,
-        })
+        Ok(Self { handlers, services })
     }
 
     pub fn is_ported(&self, path: &str) -> bool {
@@ -139,9 +139,10 @@ impl Rpc {
         caller: &Caller,
         sent: Sent<'_>,
     ) -> Result<Value, Error> {
-        let (Some(procedure), Some(handler)) =
-            (self.contract.procedure(path), self.handlers.get(path))
-        else {
+        let (Some(procedure), Some(handler)) = (
+            self.services.contract.procedure(path),
+            self.handlers.get(path),
+        ) else {
             return Err(Refused::new("NOT_FOUND", 404, "Not Found").into());
         };
         let text = String::from_utf8_lossy(sent.body);
@@ -153,6 +154,7 @@ impl Rpc {
             let paused = ClientError::new(Kind::Forbidden, "This space is paused");
             return Err(paused.with_code("SPACE_PAUSED").into());
         }
+        self.services.labs.require(path, &member.labs)?;
         let input = checked_input(&procedure, given.clone())?;
         let actor = member.actor;
         let call = Call {

@@ -7,7 +7,7 @@ use rakazo_db::query::{Options, Queries};
 use rakazo_db::value::Timestamp;
 use rakazo_db::{Row, row_id};
 
-use super::member;
+use super::{icon_color, member};
 use crate::auth::session::Actor;
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
@@ -21,9 +21,6 @@ pub const PROCEDURES: [(&str, Handler); 4] = procedures![
 
 const POSITION_STEP: f64 = 1024.0;
 const MAX_PINS: i64 = 200;
-const ICON_COLORS: [&str; 10] = [
-    "blue", "indigo", "purple", "pink", "red", "orange", "yellow", "green", "teal", "gray",
-];
 
 const PIN: &str = r#"SELECT pin."id", pin."pageId", pin."collectionId", pin."position", pin."createdAt",
         page."id", page."title", page."icon", page."iconColor", page."botId", page."groupId",
@@ -34,14 +31,6 @@ const PIN: &str = r#"SELECT pin."id", pin."pageId", pin."collectionId", pin."pos
         ON collection."id" = pin."collectionId" AND collection."archivedAt" IS NULL"#;
 const MINE: &str = r#"WHERE pin."spaceId" = $1 AND pin."userId" = $2"#;
 const IN_ORDER: &str = r#"ORDER BY pin."position", pin."createdAt""#;
-
-/// A colour this release still knows.
-fn icon_color(row: &Row, index: usize) -> Result<Value, Error> {
-    let color: Option<String> = row.try_get(index)?;
-    Ok(color
-        .filter(|color| ICON_COLORS.contains(&color.as_str()))
-        .into())
-}
 
 /// Nothing for a pin whose target is gone or archived.
 fn shown(row: &Row) -> Result<Option<Value>, Error> {

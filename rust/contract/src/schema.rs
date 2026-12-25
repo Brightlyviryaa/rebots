@@ -479,6 +479,20 @@ impl Contract {
         }
     }
 
+    /// What an object says a property is, also of the objects in a list.
+    pub fn property_of(&self, id: NodeId, key: &str) -> Option<NodeId> {
+        match &self.node(id).schema {
+            Schema::Object { shape, .. } => {
+                let property = shape.iter().find(|(name, _)| name == key)?;
+                Some(property.1)
+            }
+            Schema::Array(inner) | Schema::Optional(inner) | Schema::Nullable(inner) => {
+                self.property_of(*inner, key)
+            }
+            _ => None,
+        }
+    }
+
     /// A schema by its number; a number only the generated file could get wrong accepts nothing.
     pub fn node(&self, id: NodeId) -> &Node {
         static NOTHING: Node = Node {

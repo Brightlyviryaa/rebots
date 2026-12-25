@@ -56,6 +56,24 @@ pub fn parse_number(text: &str) -> Option<f64> {
     text.parse().ok()
 }
 
+/// `Number(text)` when it is finite.
+pub fn finite_number(text: &str) -> Option<f64> {
+    let text = trim(text);
+    let radix = match text.get(..2).unwrap_or_default() {
+        "0x" | "0X" => 16,
+        "0o" | "0O" => 8,
+        "0b" | "0B" => 2,
+        _ => return parse_number(text).filter(|number| number.is_finite()),
+    };
+    let digits = text.get(2..).filter(|digits| !digits.is_empty())?;
+    // Exact up to 2^53; past that the last digits round one after another.
+    let read = |number: f64, digit: char| {
+        Some(number * f64::from(radix) + f64::from(digit.to_digit(radix)?))
+    };
+    let number = digits.chars().try_fold(0.0, read)?;
+    number.is_finite().then_some(number)
+}
+
 /// `Number.isSafeInteger`, giving the integer.
 pub fn safe_integer(value: f64) -> Option<i64> {
     #[allow(clippy::cast_possible_truncation)]

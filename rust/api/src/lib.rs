@@ -9,3 +9,4 @@ pub mod realtime;
 mod routes;
 pub mod rpc;
 pub mod server;
+mod stored;

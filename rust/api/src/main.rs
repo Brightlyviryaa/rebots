@@ -5,7 +5,9 @@ use std::time::Duration;
 use rakazo_api::config::Settings;
 use rakazo_api::realtime::Signals;
 use rakazo_api::rpc::Services;
+use rakazo_api::rpc::labs::Deployment;
 use rakazo_api::server::{App, answer};
+use rakazo_contract::Contract;
 use rakazo_core::environment::Environment;
 use rakazo_core::js::{parse_number, safe_integer};
 use rakazo_core::logging::Logger;
@@ -72,6 +74,9 @@ async fn run() -> Result<(), StartError> {
         tasks: tasks.clone(),
     };
     let services = Services {
+        contract: Contract::load()?,
+        warned: Default::default(),
+        labs: Deployment::from_env(&env),
         db: db.clone(),
         outage,
         log: log.clone(),

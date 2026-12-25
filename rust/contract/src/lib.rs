@@ -70,6 +70,17 @@ impl Procedure<'_> {
         }
     }
 
+    /// Checks a value against one part of the answer, which lists and optional values on the way
+    /// do not count for. Nothing when it does not match.
+    pub fn part(&self, path: &[&str], value: &Value) -> Option<Value> {
+        let Output::Value(answer) = self.sides.output else {
+            return None;
+        };
+        let step = |id, key: &&str| self.contract.property_of(id, key);
+        let id = path.iter().try_fold(answer, step)?;
+        self.check(id, value).ok()
+    }
+
     /// One event of a stream.
     pub fn event(&self, value: Value) -> Checked {
         match self.sides.output {

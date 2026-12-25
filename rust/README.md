@@ -15,7 +15,7 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 | API contract: validation, wire format      | `packages/contracts`, oRPC, Zod         | `contract`   |
 | Database connections, scopes, encryption   | `packages/db/src/{database,encryption}` | `db`         |
 | Sessions and the front of the API          | `apps/api/src/{auth,http}`              | `api`        |
-| API procedures: pins, spending limit       | `apps/api/src/routes`                   | `api`        |
+| Procedures named in `api/src/routes`       | `apps/api/src/routes`                   | `api`        |
 | Other procedures, webhooks, bot API, MCP   | `apps/api`                              | not started  |
 | Sign-in                                    | `packages/auth`                         | not started  |
 | Jobs and sweeps                            | `apps/worker`                           | not started  |

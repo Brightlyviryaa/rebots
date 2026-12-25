@@ -97,6 +97,9 @@ listener.on("notification", ({ payload }) => {
 });
 await listener.query("LISTEN rakazo_events");
 
+/** `crossed` steps read what the other API wrote. */
+const other = { typescript: "rust", rust: "typescript" };
+
 function send(side, step) {
   const world = worlds[side];
   const input = typeof step.input === "function" ? step.input(world) : step.input;
@@ -112,7 +115,7 @@ function send(side, step) {
     const request = http.request(
       {
         host: "127.0.0.1",
-        port: ports[side],
+        port: ports[step.crossed ? other[side] : side],
         method: step.method ?? "POST",
         path,
         headers,
@@ -216,7 +219,13 @@ async function table(world, name) {
     `SELECT to_jsonb(t) AS row FROM "${name}" t WHERE ${scoped.map((key) => `"${key}" LIKE $1`).join(" OR ")}`,
     [`${world.tag}%`],
   );
-  return rows.map(({ row }) => world.plain(JSON.stringify(row), false)).sort();
+  return rows
+    .map(({ row }) => {
+      // Each Space has its own key, so only how much was indexed can be compared.
+      if (row.searchTokens) row.searchTokens = row.searchTokens.length;
+      return world.plain(JSON.stringify(row), false).replace(/rkz1:[^"]*/g, "<sealed>");
+    })
+    .sort();
 }
 
 let number = 0;
@@ -231,16 +240,16 @@ async function runStep(domain, step) {
   same(name, "body", (side) => worlds[side].plain(answers[side].body));
   same(name, "headers", (side) => headersOf(worlds[side], answers[side].headers));
   for (const side of sides) step.save?.(worlds[side], JSON.parse(answers[side].body).json);
-  const native = step.native ?? true;
+  const native = !step.crossed && (step.native ?? true);
   const finished = (side) =>
     logs[side].get(answers[side].id)?.some((event) => event.message === "http.request.completed");
   if (native) {
     await until(() => sides.every(finished));
     same(name, "log", (side) => linesOf(worlds[side], logs[side].get(answers[side].id)));
   }
-  checks += 1;
-  const forwarded = logs.typescript.has(answers.rust.id);
-  if (typeof answers.rust.status === "number" && forwarded === native) {
+  if (!step.crossed) checks += 1;
+  const forwarded = !step.crossed && logs.typescript.has(answers.rust.id);
+  if (!step.crossed && typeof answers.rust.status === "number" && forwarded === native) {
     different += 1;
     console.log(`DIFFERENT ${name}: ${forwarded ? "passed on to" : "not passed on to"} Node`);
   }

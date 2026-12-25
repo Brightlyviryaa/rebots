@@ -30,6 +30,8 @@ pub struct Actor {
 pub struct Member {
     pub actor: Actor,
     pub space_paused: bool,
+    /// The features this person turned on.
+    pub labs: Vec<String>,
 }
 
 /// Who sent a request.
@@ -118,7 +120,8 @@ impl Sessions {
         let found = system
             .first(
                 r#"SELECT session."userId", session."expiresAt", session."activeOrganizationId",
-                    person."email", person."emailVerified", person."deactivatedAt" IS NOT NULL
+                    person."email", person."emailVerified", person."deactivatedAt" IS NOT NULL,
+                    person."labs"
                 FROM "session" JOIN "user" AS person ON person."id" = session."userId"
                 WHERE session."token" = $1"#,
                 &[&presented.token],
@@ -133,6 +136,7 @@ impl Sessions {
         let email: String = row.try_get(3)?;
         let verified: bool = row.try_get(4)?;
         let deactivated: bool = row.try_get(5)?;
+        let labs = row.try_get::<_, Option<_>>(6)?.unwrap_or_default();
         let refused = trim(&email).to_lowercase().ends_with(MESSAGING_SUFFIX)
             || deactivated
             || (self.verified_only && !verified);
@@ -180,6 +184,7 @@ impl Sessions {
                 space_id: row.try_get(0)?,
             },
             space_paused: row.try_get(1)?,
+            labs,
         }))
     }
 }

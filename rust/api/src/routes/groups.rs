@@ -40,11 +40,10 @@ async fn get(call: Call, input: Value) -> Result<Value, Error> {
         viewer: &call.actor.user_id,
     };
     let page = pages::load(&call.db, &reader, Asked::default(), pages::SIZE).await?;
-    let messages = page.at("messages").clone();
     let Value::Object(mut group) = group else {
         return Err(Error::Missing);
     };
-    group.insert("messages", messages);
+    group.insert("messages", page.messages);
     Ok(group.into())
 }
 

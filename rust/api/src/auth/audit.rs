@@ -15,6 +15,7 @@ use rakazo_db::{Database, row_id};
 use serde_json::Map;
 
 use super::audited::PROCEDURES;
+use super::native_app::NativeApp;
 use super::session::Actor;
 use crate::organizations::{GUEST, owned_by};
 use crate::rpc::{Services, error as rpc};
@@ -55,6 +56,7 @@ const FIELDS_FOR_OTHERS: [&str; 4] = ["procedure", "kind", "scope", "tool"];
 pub struct Caller {
     pub ip: IpAddr,
     pub user_agent: Option<String>,
+    pub app: Option<NativeApp>,
 }
 
 /// Something a signed-in person did to a credential or a security setting.

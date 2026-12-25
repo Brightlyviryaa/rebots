@@ -187,6 +187,12 @@ impl serde_json::ser::Formatter for NumbersAsWritten {
     }
 }
 
+/// The text with one space between its words and none around them.
+pub fn one_line(text: &str) -> String {
+    let words = text.split(is_space).filter(|word| !word.is_empty());
+    words.collect::<Vec<_>>().join(" ")
+}
+
 /// `JSON.stringify`: `serde_json` keeps the fraction of `1.0` and digits a double cannot hold.
 pub fn json_text<T: serde::Serialize>(value: &T) -> String {
     let mut text = Vec::new();

@@ -6,15 +6,18 @@ mod approvals;
 mod availability;
 mod billing;
 mod boards;
+mod bootstrap;
 mod bot_templates;
 mod bots;
 mod calendar;
 pub mod collections;
 mod devices;
+mod external_conversations;
 mod groups;
 mod me;
 mod memory;
 mod models;
+mod native_device;
 mod onboarding;
 mod organization_models;
 mod organizations;
@@ -22,6 +25,7 @@ mod page_reviews;
 mod pages;
 mod pins;
 mod routines;
+mod runs;
 mod scratchpad;
 pub mod sections;
 mod server;
@@ -61,10 +65,12 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(calendar::PROCEDURES)
         .chain(collections::PROCEDURES)
         .chain(devices::PROCEDURES)
+        .chain(external_conversations::PROCEDURES)
         .chain(groups::PROCEDURES)
         .chain(me::PROCEDURES)
         .chain(memory::PROCEDURES)
         .chain(models::PROCEDURES)
+        .chain(native_device::PROCEDURES)
         .chain(onboarding::PROCEDURES)
         .chain(organization_models::PROCEDURES)
         .chain(organizations::PROCEDURES)
@@ -72,6 +78,8 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(pages::PROCEDURES)
         .chain(pins::PROCEDURES)
         .chain(routines::PROCEDURES)
+        .chain(runs::PROCEDURES)
+        .chain(bootstrap::PROCEDURES)
         .chain(threads::PROCEDURES)
         .chain(scratchpad::PROCEDURES)
         .chain(sections::PROCEDURES)

@@ -160,7 +160,7 @@ fn avatar_file(space: &str, bot: &str, color: &str) -> Option<String> {
 }
 
 /// Names the files of the photos of a Space's bots, wherever the roster shows them.
-fn name_files(space: &str, bots: &mut [Value], groups: &mut [Value]) {
+pub fn name_files(space: &str, bots: &mut [Value], groups: &mut [Value]) {
     let name = |bot: &mut Object, id: &str| {
         let id = bot.get(id).and_then(Value::as_str).unwrap_or_default();
         let color = bot.get("color").and_then(Value::as_str).unwrap_or_default();

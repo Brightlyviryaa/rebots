@@ -20,6 +20,8 @@ export const ago = (days) => new Date(NOW - days * DAY);
 export class World {
   constructor(tag, owner) {
     this.tag = tag;
+    /** What tells the signals of this world: its tag, and topics that hide it. */
+    this.marks = [tag];
     /** How many bots there are, so that each is newer than the one before. */
     this.bots = 0;
     this.owner = owner;
@@ -145,7 +147,7 @@ export class World {
   /** A run in a bot's thread, with the task it does. */
   async run(name, bot, thread, person, extra = {}) {
     const of = {
-      spaceId: this.id("home"),
+      spaceId: extra.spaceId ?? this.id("home"),
       botId: this.id(bot),
       threadId: this.id(thread),
       userId: this.id(person),

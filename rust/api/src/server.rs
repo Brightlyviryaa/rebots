@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::auth::audit::Caller;
+use crate::auth::native_app::NativeApp;
 use crate::auth::session::{Identity, Member, Sessions};
 use crate::config::Settings;
 use crate::http::client_build::{Minimums, SERVER_BUILD_HEADER, describe};
@@ -246,6 +247,7 @@ pub async fn answer(
     let caller = Caller {
         ip: app.client_ip.resolve(peer.remote, headers).await,
         user_agent: joined(headers, USER_AGENT),
+        app: NativeApp::of(headers),
     };
     if wants_upgrade(headers) {
         let url = request.uri().path_and_query();

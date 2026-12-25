@@ -66,6 +66,7 @@ async fn try_to_say(call: &Call, routine: &Routine, change: &str) -> Result<(), 
         space_id: &routine.space_id,
         thread_id: &thread,
         bot_id: &routine.bot_id,
+        run_id: None,
         kind: "thread.message.created",
         payload: payload.into_iter().collect(),
     };

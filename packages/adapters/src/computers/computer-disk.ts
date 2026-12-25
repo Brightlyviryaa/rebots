@@ -5,12 +5,11 @@ import type {
   SandboxProvider,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
-import { BackupGroupSchema } from "@rakazo/contracts";
+import { ComputerSaveLimitSchema } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
 import type { Computer, Prisma, PrismaClient } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { z } from "zod";
 import { DISK_NOTE_INSTRUCTION } from "./computer-disk.prompt.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 
@@ -140,26 +139,6 @@ export function diskNoteInstruction(disk: StoredDisk): string | undefined {
   return DISK_NOTE_INSTRUCTION;
 }
 
-const saveLimitSchema = z.object({
-  limit: z.enum(["files", "bytes"]),
-  selected: z
-    .object({
-      bytes: z.number().int().nonnegative(),
-      files: z.number().int().nonnegative(),
-      groups: z.array(BackupGroupSchema).max(4).optional(),
-    })
-    .optional(),
-  maxBytes: z.number(),
-  maxFiles: z.number(),
-  generation: z.number(),
-  disk: z.string().optional(),
-  revision: z.string(),
-  savedAt: z.number().nullable(),
-  diskUsedBytes: z.number().nullable(),
-  attemptedAt: z.number(),
-  retryAt: z.number(),
-});
-
 export function saveLimitDisk(kind: string, providerRef: string) {
   return createHash("sha256")
     .update(JSON.stringify([kind, providerRef]))
@@ -180,7 +159,7 @@ type SaveLimitState = {
 function refusalForRevision(computer: SaveLimitState) {
   if (!computer.id || !computer.homeSaveLimit) return;
   const last = readJsonColumn(
-    saveLimitSchema.nullable(),
+    ComputerSaveLimitSchema.nullable(),
     computer.homeSaveLimit,
     { table: "computers", column: "homeSaveLimit", id: computer.id },
     { fallback: null },

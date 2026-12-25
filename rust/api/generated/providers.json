@@ -12,17 +12,44 @@
   "computers": {
     "none": {
       "required": [],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": true,
+      "terminal": false,
+      "inPlaceUpdate": false,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "docker": {
       "required": [],
-      "offersHostComputer": true
+      "offersHostComputer": true,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": true,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "boat": {
       "required": [
         "BOAT_API_KEY"
       ],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": true,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1920,
+        "height": 1080
+      }
     },
     "wuying": {
       "required": [
@@ -33,60 +60,150 @@
         "WUYING_MCP_URL",
         "WUYING_MCP_TOKEN"
       ],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": false,
+      "inPlaceUpdate": false,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "e2b": {
       "required": [
         "E2B_API_KEY"
       ],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "novita": {
       "required": [
         "NOVITA_API_KEY"
       ],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "daytona": {
       "required": [
         "DAYTONA_API_KEY"
       ],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": true,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "createos": {
       "required": [
         "CREATEOS_SANDBOX_API_KEY"
       ],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": false,
+      "inPlaceUpdate": true,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "boxd": {
       "required": [
         "BOXD_API_KEY"
       ],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "instabox": {
       "required": [
         "INSTABOX_API_KEY"
       ],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "railway": {
       "required": [
         "RAILWAY_API_TOKEN",
         "RAILWAY_ENVIRONMENT_ID"
       ],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "digitalocean": {
       "required": [
         "DIGITALOCEAN_TOKEN"
       ],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "kubernetes": {
       "required": [],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "incus": {
       "required": [
@@ -94,25 +211,70 @@
         "INCUS_SANDBOX_CLIENT_CERT",
         "INCUS_SANDBOX_CLIENT_KEY"
       ],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "exe": {
       "required": [
         "EXE_SANDBOX_KEY"
       ],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "local-vm": {
       "required": [],
-      "offersHostComputer": true
+      "offersHostComputer": true,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": false,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "desktop": {
       "required": [],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": false,
+      "inPlaceUpdate": false,
+      "forceRestart": false,
+      "runsOnUserMachine": true,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     },
     "fake": {
       "required": [],
-      "offersHostComputer": false
+      "offersHostComputer": false,
+      "unavailable": false,
+      "terminal": true,
+      "inPlaceUpdate": true,
+      "forceRestart": true,
+      "runsOnUserMachine": false,
+      "screen": {
+        "width": 1280,
+        "height": 800
+      }
     }
   },
   "agents": [

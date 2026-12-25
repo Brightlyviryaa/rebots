@@ -7,7 +7,7 @@ use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::dates::compact;
 use rakazo_core::failure::Failure;
-use rakazo_core::js::{is_space, json_text, prefix, trim, trim_end};
+use rakazo_core::js::{is_space, json_text, one_line, prefix, trim, trim_end};
 use rakazo_db::content::history_text::{message_text, product_text};
 use rakazo_db::query::Queries;
 use rakazo_db::value::Param;
@@ -179,11 +179,6 @@ fn file_name(name: &str) -> String {
         "" => "chat.md".to_owned(),
         words => format!("{words}-chat.md"),
     }
-}
-
-fn one_line(text: &str) -> String {
-    let words = text.split(is_space).filter(|word| !word.is_empty());
-    words.collect::<Vec<_>>().join(" ")
 }
 
 /// A message's sender, its time and what its blocks show, then its files.

@@ -125,7 +125,39 @@ pub struct Computer {
     /// The settings without which it cannot be used.
     pub required: Vec<String>,
     pub offers_host_computer: bool,
+    /// Whether no host backs it, so that nothing can be done with it.
+    pub unavailable: bool,
+    /// Whether a person can open a shell on it.
+    pub terminal: bool,
+    /// Whether one on the current image can take its place, keeping its files.
+    pub in_place_update: bool,
+    /// Whether stopping it without a save clears what it was running.
+    pub force_restart: bool,
+    /// Whether it is the person's own machine.
+    pub runs_on_user_machine: bool,
+    pub screen: Screen,
 }
+
+#[derive(Clone, Copy, Deserialize)]
+pub struct Screen {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A stored kind no provider declares any more reads as a plain remote Linux computer.
+static UNDECLARED: Computer = Computer {
+    required: Vec::new(),
+    offers_host_computer: false,
+    unavailable: false,
+    terminal: false,
+    in_place_update: true,
+    force_restart: false,
+    runs_on_user_machine: false,
+    screen: Screen {
+        width: 1280,
+        height: 800,
+    },
+};
 
 /// A model that only decides, which checks actions for a fraction of the price.
 #[derive(Deserialize)]
@@ -251,6 +283,11 @@ pub fn providers() -> impl Iterator<Item = (&'static str, &'static Provider)> {
 
 pub fn computer(kind: &str) -> Option<&'static Computer> {
     facts()?.computers.get(kind)
+}
+
+/// What a computer of the kind it was stored with can do.
+pub fn stored_computer(kind: &str) -> &'static Computer {
+    computer(kind).unwrap_or(&UNDECLARED)
 }
 
 pub fn changelog() -> Option<&'static Changelog> {

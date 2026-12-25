@@ -128,7 +128,12 @@ const PUSHED: [&str; 4] = [
 const MEETING: &str = "bots/get";
 /// Procedures that answer what this server offers the person. The TypeScript API still knows it
 /// where members pay, or where a provider of meetings or of purchases is on.
-const OFFERS: [&str; 3] = ["me", "preferences/adoptTimezone", "preferences/update"];
+const OFFERS: [&str; 4] = [
+    "bootstrap",
+    "me",
+    "preferences/adoptTimezone",
+    "preferences/update",
+];
 /// Parts of the contract about which model runs for whom, which the TypeScript API still knows
 /// where members pay for models.
 const SOLD: [&str; 5] = [
@@ -148,7 +153,8 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 23] = [
+const SEALED: [&str; 24] = [
+    "bootstrap",
     "bots/ensureWebhookSecret",
     "bots/revealWebhookSecret",
     "bots/rotateWebhookSecret",

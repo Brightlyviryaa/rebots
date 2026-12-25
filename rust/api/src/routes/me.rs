@@ -68,7 +68,7 @@ fn setup(email: &str, verified: bool, listed: bool, admin: bool, configured: boo
     setup.into()
 }
 
-async fn shown(call: &Call) -> Result<Value, Error> {
+pub(super) async fn shown(call: &Call) -> Result<Value, Error> {
     let (services, actor) = (&call.services, &call.actor);
     let site = &services.site;
     let sql = r#"SELECT "email", "name", "emailVerified", "serverAdmin",
@@ -403,6 +403,7 @@ async fn restyle_bot(
             space_id: space,
             thread_id,
             bot_id: bot,
+            run_id: None,
             kind: "bot.updated",
             payload: payload.into_iter().collect(),
         };

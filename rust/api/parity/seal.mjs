@@ -2,8 +2,9 @@
 //
 //   echo '[["message", "id", ["blocks"]]]' | node --import tsx rust/api/parity/seal.mjs
 import { text } from "node:stream/consumers";
+import { workspace } from "./workspace.mjs";
 
-const db = await import(new URL("../../../packages/db/src/index.ts", import.meta.url).href);
+const db = await workspace("@rakazo/db");
 const { prisma, pool } = db.createDb(process.env.DATABASE_URL, { encryptContent: true });
 const rows = JSON.parse(await text(process.stdin));
 await db.runAsSystem("parity fixtures", async () => {

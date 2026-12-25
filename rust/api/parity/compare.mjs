@@ -116,7 +116,8 @@ await Promise.all([
 const worlds = {};
 const signals = { typescript: [], rust: [] };
 listener.on("notification", ({ payload }) => {
-  for (const side of sides) if (payload.includes(worlds[side]?.tag)) signals[side].push(payload);
+  for (const side of sides)
+    if (worlds[side]?.marks.some((mark) => payload.includes(mark))) signals[side].push(payload);
 });
 await listener.query("LISTEN rakazo_events");
 
@@ -284,7 +285,9 @@ async function runStep(domain, step) {
   if (step.before) for (const side of sides) await step.before(worlds[side]);
   // What a whole server lists has both worlds in it.
   const shown = (side, text) =>
-    worlds[side].plain(step.serverWide ? text.replaceAll(worlds[other[side]].tag, "world") : text);
+    worlds[side]
+      .plain(step.serverWide ? text.replaceAll(worlds[other[side]].tag, "world") : text)
+      .replace(/(?<="remainingMs":)[1-9]\d*/g, (left) => `<${Math.ceil(left / 10_000)}0 s>`);
   const answers = {};
   for (const side of sides) answers[side] = await send(side, step);
   same(name, "status", (side) => answers[side].status);

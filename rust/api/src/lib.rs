@@ -5,6 +5,7 @@ mod accounts;
 mod approvals;
 pub mod auth;
 pub mod bots;
+mod computers;
 pub mod config;
 pub mod http;
 mod inbox;

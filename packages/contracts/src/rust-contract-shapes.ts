@@ -17,6 +17,7 @@ import { BotTemplateContentSchema } from "./bots/bot-template.js";
 import { BuiltinToolNameSchema } from "./bots/builtin-tools.js";
 import { NavLinkSchema } from "./clients/nav-links.js";
 import { ServerUpdateRunSchema } from "./clients/server-updates.js";
+import { ComputerHomeInventorySchema, ComputerSaveLimitSchema } from "./computers/computer.js";
 import { DeviceActionId, DeviceActions } from "./devices/device-actions.js";
 import { RunStatus } from "./ids.js";
 import { ScopedBatchAction } from "./integrations/approvals.js";
@@ -27,6 +28,7 @@ import {
 } from "./models/model-connections.js";
 import { ListedModelDetailsSchema, ModelDisplaySchema } from "./models/model-display.js";
 import { ModelHeadersSchema } from "./models/model-headers.js";
+import { NativeDeviceOperation, NativeDeviceResults } from "./native-device/native-device.js";
 
 /**
  * Schemas the Rust backend checks values against that no procedure names, such as what a column
@@ -36,6 +38,8 @@ export const rustShapes: Record<string, ZodType> = {
   "approval/action": ScopedBatchAction,
   "audit/value": AuditEventMetadataSchema.valueType,
   "bot/template": BotTemplateContentSchema,
+  "computer/inventory": ComputerHomeInventorySchema.nullable(),
+  "computer/save-limit": ComputerSaveLimitSchema.nullable(),
   "model/cache": ModelContextLimitsSchema.shape.cacheCapabilities,
   "model/display": ModelDisplaySchema.nullable(),
   "model/listed": ListedModelDetailsSchema,
@@ -44,6 +48,7 @@ export const rustShapes: Record<string, ZodType> = {
     headers: ModelHeadersSchema.optional(),
   }),
   "model/settings": ModelSettingsSchema,
+  "native-device/operation": NativeDeviceOperation,
   "page/collection": PageCollectionBindingSchema,
   "page/live": PageLiveBindingSchema,
   "page/state": PageStateSchema,
@@ -63,6 +68,12 @@ export const rustShapes: Record<string, ZodType> = {
     DeviceActionId.options.flatMap((action) => [
       [`device/${action}/input`, DeviceActions[action].input],
       [`device/${action}/result`, DeviceActions[action].result],
+    ]),
+  ),
+  ...Object.fromEntries(
+    Object.entries(NativeDeviceResults).map(([action, result]) => [
+      `native-device/${action}/result`,
+      result,
     ]),
   ),
 };

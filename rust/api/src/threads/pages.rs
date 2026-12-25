@@ -24,13 +24,19 @@ pub struct Asked {
     pub receipts: bool,
 }
 
+pub struct Page {
+    pub messages: Vec<Value>,
+    /// Where the messages before these end, when there are any.
+    pub older: Option<i32>,
+}
+
 /// The newest messages of the chat, or those before a place in it.
 pub async fn load(
     db: &impl Queries,
     reader: &Reader<'_>,
     asked: Asked,
     size: usize,
-) -> Result<Value, Error> {
+) -> Result<Page, Error> {
     let sql = format!(
         r#"SELECT {COLUMNS} FROM "messages" AS m WHERE m."threadId" = $1 AND ($2::float8 IS NULL OR m."seq" < $2)
         ORDER BY m."seq" DESC LIMIT $3"#
@@ -73,12 +79,10 @@ pub async fn load(
             };
             let cursor = consumed.filter(|_| older || start > 0);
             let messages = kept.into_iter().chain(carried).collect();
-            let page = present([
-                ("threadId", reader.thread.into()),
-                ("messages", shown(db, reader, messages).await?.into()),
-                ("olderCursor", cursor.into()),
-            ]);
-            return Ok(page.into());
+            return Ok(Page {
+                messages: shown(db, reader, messages).await?,
+                older: cursor,
+            });
         }
         for message in kept.into_iter().rev() {
             carried.push_front(message);

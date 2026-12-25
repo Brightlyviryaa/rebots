@@ -6,12 +6,16 @@ pub mod blocks;
 pub mod cart;
 pub mod diagnosis;
 pub mod export;
+pub mod live;
 pub mod messages;
 pub mod pages;
 pub mod pins;
 pub mod reads;
 pub mod replies;
+pub mod retry;
+pub mod snapshot;
 pub mod target;
+pub mod tool_questions;
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::failure::Failure;
@@ -29,17 +33,20 @@ pub struct Event<'a> {
     pub space_id: &'a str,
     pub thread_id: &'a str,
     pub bot_id: &'a str,
+    /// The run it is of, which the caller found in this transaction.
+    pub run_id: Option<&'a str>,
     pub kind: &'a str,
     pub payload: Object,
 }
 
-/// Adds an event that belongs to no run, and answers its place in the chat. The chat stays locked
-/// until the transaction ends, so that events commit in their order.
+/// Adds an event, and answers its place in the chat. The chat stays locked until the transaction
+/// ends, so that events commit in their order.
 pub async fn append(db: &Database, tx: &Transaction, event: Event<'_>) -> Result<i32, Error> {
     let Event {
         space_id,
         thread_id,
         bot_id,
+        run_id,
         kind,
         payload,
     } = event;
@@ -57,11 +64,11 @@ pub async fn append(db: &Database, tx: &Transaction, event: Event<'_>) -> Result
     let sealed = db.vault().seal(&EVENT, &at, Write::Create, &given).await?;
     let [(_, plain)] = given;
     let payload = sealed.values.into_iter().next().unwrap_or(plain);
-    let sql = r#"INSERT INTO "events" ("id", "spaceId", "threadId", "botId", "seq", "type", "payload", "createdAt")
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"#;
+    let sql = r#"INSERT INTO "events" ("id", "spaceId", "threadId", "botId", "seq", "type", "payload", "createdAt", "runId")
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"#;
     let now = Timestamp::now();
-    let params: [&dyn Param; 8] = [
-        &id, &space_id, &thread_id, &bot_id, &seq, &kind, &payload, &now,
+    let params: [&dyn Param; 9] = [
+        &id, &space_id, &thread_id, &bot_id, &seq, &kind, &payload, &now, &run_id,
     ];
     tx.execute(sql, &params).await?;
     Ok(seq)
@@ -84,6 +91,7 @@ pub async fn say(
         space_id: &call.actor.space_id,
         thread_id,
         bot_id,
+        run_id: None,
         kind,
         payload,
     };

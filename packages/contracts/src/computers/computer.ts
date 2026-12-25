@@ -66,7 +66,7 @@ export type ComputerHomeVersion = z.infer<typeof ComputerHomeVersionSchema>;
 export const AWAKE_HOURS = [0, 1, 4, 8, 24] as const;
 export type AwakeHours = (typeof AWAKE_HOURS)[number];
 
-export const BackupGroupSchema = z.object({
+const BackupGroupSchema = z.object({
   kind: z.enum(["archives", "git", "browser", "other"]),
   files: z.number().int().positive(),
   bytes: z.number().int().nonnegative(),
@@ -82,6 +82,27 @@ export const ComputerBackupSchema = z.object({
 
 export const ComputerHomeInventorySchema = ComputerBackupSchema.extend({ revision: Id });
 export type ComputerBackup = z.infer<typeof ComputerBackupSchema>;
+
+/** Why the last save of a computer was refused, and for which disk. Only the server reads it. */
+export const ComputerSaveLimitSchema = z.object({
+  limit: z.enum(["files", "bytes"]),
+  selected: z
+    .object({
+      bytes: z.number().int().nonnegative(),
+      files: z.number().int().nonnegative(),
+      groups: z.array(BackupGroupSchema).max(4).optional(),
+    })
+    .optional(),
+  maxBytes: z.number(),
+  maxFiles: z.number(),
+  generation: z.number(),
+  disk: z.string().optional(),
+  revision: z.string(),
+  savedAt: z.number().nullable(),
+  diskUsedBytes: z.number().nullable(),
+  attemptedAt: z.number(),
+  retryAt: z.number(),
+});
 
 export const ComputerStatusSchema = z.object({
   /** Omitted when a timed hold isn't available. Null means automatic sleep. */

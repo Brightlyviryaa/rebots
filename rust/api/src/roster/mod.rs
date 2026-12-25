@@ -10,7 +10,7 @@ mod previews;
 use std::collections::HashMap;
 
 use rakazo_db::Row;
-use rakazo_db::query::{Queries, Scoped};
+use rakazo_db::query::Queries;
 
 use crate::rpc::error::Error;
 
@@ -24,15 +24,15 @@ pub fn avatar_set(stored: &str) -> &'static str {
     known.unwrap_or(AVATARS[0])
 }
 
-struct Run {
+pub struct Run {
     status: String,
     thread: String,
 }
 
 /// Each bot's runs that show it as busy, newest first. Background work leaves its bot free.
 /// `viewer` leaves out runs in the private chats of anyone else.
-async fn active_runs(
-    db: &Scoped,
+pub async fn active_runs(
+    db: &impl Queries,
     bots: &[String],
     viewer: Option<&str>,
 ) -> Result<HashMap<String, Vec<Run>>, Error> {

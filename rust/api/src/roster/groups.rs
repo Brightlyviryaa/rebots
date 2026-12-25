@@ -29,12 +29,13 @@ pub enum Which<'a> {
     One(&'a str),
 }
 
-struct Member {
-    bot: String,
-    name: String,
-    color: String,
-    avatar_set: &'static str,
-    archived: bool,
+/// A bot of a group.
+pub struct Member {
+    pub bot: String,
+    pub name: String,
+    pub color: String,
+    pub avatar_set: &'static str,
+    pub archived: bool,
 }
 
 /// Each group's bots in the order they were given.
@@ -56,7 +57,8 @@ async fn members(db: &Scoped, groups: &[String]) -> Result<HashMap<String, Vec<M
     Ok(members)
 }
 
-fn shown_members(members: &[Member], runs: &HashMap<String, Vec<Run>>) -> Value {
+/// The bots of a group, with what each is doing.
+pub fn shown_members(members: &[Member], runs: &HashMap<String, Vec<Run>>) -> Value {
     let shown = members.iter().map(|member| {
         let status = runs.get(&member.bot).and_then(busy).unwrap_or("idle");
         let shown = [

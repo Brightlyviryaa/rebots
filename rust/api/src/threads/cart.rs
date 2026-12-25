@@ -168,7 +168,7 @@ pub async fn assert_checkout(
     let bot = match &target.chat {
         Chat::Bot(bot) => Some(bot.id.as_str()),
         Chat::Group { members, .. } => {
-            asked.filter(|bot| members.iter().any(|member| member == bot))
+            asked.filter(|bot| members.iter().any(|member| member.bot == *bot))
         }
     };
     let bot = bot.ok_or_else(|| conflict("Mention one bot in the group before checking out."))?;

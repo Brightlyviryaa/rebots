@@ -31,11 +31,26 @@ async fn history(call: Call, input: Value) -> Result<Value, Error> {
     history::read(&call, &input).await
 }
 
+/// The bot's routines, and as they are shown.
+async fn shown(call: &Call, bot: &Owner) -> Result<(Vec<Routine>, Vec<Object>), Error> {
+    let routines = Routine::of(call, std::slice::from_ref(&bot.id)).await?;
+    let owners = HashMap::from([(bot.id.clone(), bot.user_id.clone())]);
+    let views = views::all(call, &routines, &owners).await?;
+    Ok((routines, views))
+}
+
+pub(super) async fn of_bot(call: &Call, bot: &str) -> Result<Value, Error> {
+    let (_, views) = shown(call, &Owner::get(call, bot).await?).await?;
+    Ok(views
+        .into_iter()
+        .map(Value::from)
+        .collect::<Vec<_>>()
+        .into())
+}
+
 async fn list(call: Call, input: Value) -> Result<Value, Error> {
     let bot = Owner::get(&call, given(&input, "botId")).await?;
-    let routines = Routine::of(&call, std::slice::from_ref(&bot.id)).await?;
-    let owners = HashMap::from([(bot.id.clone(), bot.user_id)]);
-    let mut views = views::all(&call, &routines, &owners).await?;
+    let (routines, mut views) = shown(&call, &bot).await?;
     if input.at("includeActiveRuns").is_truthy() && !routines.is_empty() {
         let ids: Vec<String> = routines.iter().map(|routine| routine.id.clone()).collect();
         let sql = format!(

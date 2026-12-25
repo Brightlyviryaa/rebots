@@ -6,6 +6,8 @@ use rakazo_db::value::Param;
 
 use crate::bots::{self, Bot, chat_moved, member_thread};
 use crate::inbox::GROUP_MIN;
+use crate::roster::avatar_set;
+use crate::roster::groups::Member;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 
@@ -17,9 +19,10 @@ pub struct Target {
 pub enum Chat {
     Bot(Bot),
     Group {
+        id: String,
         name: String,
-        /// The ids of its bots that are not archived.
-        members: Vec<String>,
+        /// Those that are not archived, in the order they were given.
+        members: Vec<Member>,
     },
 }
 
@@ -69,22 +72,32 @@ impl Target {
     }
 
     async fn of_group(call: &Call, group: &str) -> Result<Self, Error> {
-        let sql = r#"SELECT thread."id", chat."name", array_agg(bot."id")
+        let sql = r#"SELECT thread."id", chat."name", bot."id", bot."name", bot."color", bot."avatarSet"
             FROM "chat_groups" AS chat
             JOIN "threads" AS thread ON thread."groupId" = chat."id"
             JOIN "chat_group_members" AS member ON member."groupId" = chat."id"
             JOIN "bots" AS bot ON bot."id" = member."botId" AND bot."archivedAt" IS NULL
             WHERE chat."id" = $1 AND chat."spaceId" = $2 AND chat."archivedAt" IS NULL
-            GROUP BY thread."id", chat."name" HAVING count(*) >= $3"#;
-        let params: [&dyn Param; 3] = [&group, &call.actor.space_id, &GROUP_MIN];
-        let row = call.db.first(sql, &params).await?;
-        let row = row.ok_or(Error::Missing)?;
+            ORDER BY member."createdAt", member."botId""#;
+        let rows = call.db.rows(sql, &[&group, &call.actor.space_id]).await?;
+        let first = rows.first().filter(|_| rows.len() as i64 >= GROUP_MIN);
+        let first = first.ok_or(Error::Missing)?;
+        let members = rows.iter().map(|row| {
+            Ok(Member {
+                bot: row.try_get(2)?,
+                name: row.try_get(3)?,
+                color: row.try_get(4)?,
+                avatar_set: avatar_set(row.try_get(5)?),
+                archived: false,
+            })
+        });
         let chat = Chat::Group {
-            name: row.try_get(1)?,
-            members: row.try_get(2)?,
+            id: group.to_owned(),
+            name: first.try_get(1)?,
+            members: members.collect::<Result<_, Error>>()?,
         };
         Ok(Self {
-            thread: row.try_get(0)?,
+            thread: first.try_get(0)?,
             chat,
         })
     }

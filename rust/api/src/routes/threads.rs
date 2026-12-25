@@ -17,15 +17,17 @@ use crate::threads::blocks::{Blocks, kind, may_read, present};
 use crate::threads::messages::Reader;
 use crate::threads::pages::{self, Asked};
 use crate::threads::target::{Chat, Target};
-use crate::threads::{cart, diagnosis, export, pins, reads};
+use crate::threads::{cart, diagnosis, export, pins, reads, snapshot, tool_questions};
 
-pub const PROCEDURES: [(&str, Handler); 16] = procedures![
+pub const PROCEDURES: [(&str, Handler); 18] = procedures![
     "threads/addCartItem" => add_cart_item,
+    "threads/answerToolQuestion" => answer_tool_question,
     "threads/cart" => cart,
     "threads/clearCart" => clear_cart,
     "threads/codeModeActivity" => code_mode_activity,
     "threads/diagnose" => diagnose,
     "threads/exportMarkdown" => export_markdown,
+    "threads/get" => get,
     "threads/head" => head,
     "threads/markRead" => mark_read,
     "threads/markUnread" => mark_unread,
@@ -69,6 +71,13 @@ async fn head(call: Call, input: Value) -> Result<Value, Error> {
     Ok(head.into())
 }
 
+async fn get(call: Call, input: Value) -> Result<Value, Error> {
+    let target = Target::get_any(&call, &input).await?;
+    let mut snapshot = snapshot::read(&call, &target).await?;
+    snapshot.insert("spaceId", call.actor.space_id.as_str());
+    Ok(snapshot.into())
+}
+
 async fn messages(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get_any(&call, &input).await?;
     let reader = reader(&call, &target.thread);
@@ -82,7 +91,13 @@ async fn messages(call: Call, input: Value) -> Result<Value, Error> {
         peer_runs,
         receipts: is_on(input.at("includePeerReceipts")),
     };
-    pages::load(&call.db, &reader, asked, pages::SIZE).await
+    let page = pages::load(&call.db, &reader, asked, pages::SIZE).await?;
+    let page = present([
+        ("threadId", target.thread.as_str().into()),
+        ("messages", page.messages.into()),
+        ("olderCursor", page.older.into()),
+    ]);
+    Ok(page.into())
 }
 
 async fn export_markdown(call: Call, input: Value) -> Result<Value, Error> {
@@ -315,6 +330,19 @@ async fn mute(call: Call, input: Value) -> Result<Value, Error> {
     match &target.chat {
         Chat::Bot(bot) => reads::mute_bot(&call.db, &reader, &bot.id, muted).await?,
         Chat::Group { .. } => reads::mute(&call.db, &reader, muted).await?,
+    }
+    Ok(ok())
+}
+
+async fn answer_tool_question(call: Call, input: Value) -> Result<Value, Error> {
+    let target = Target::get(&call, &input).await?;
+    let reader = reader(&call, &target.thread);
+    let accepted = input.at("action").as_str() == Some("accept");
+    let values = accepted.then(|| input.at("values"));
+    let seq = tool_questions::answer(&call.db, &reader, given(&input, "messageId"), values).await?;
+    // The call that waits hears it through the chat's events, wherever it runs.
+    if let Some(seq) = seq {
+        call.services.signals.thread_changed(&target.thread, seq);
     }
     Ok(ok())
 }

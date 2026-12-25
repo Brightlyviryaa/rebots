@@ -114,17 +114,17 @@ export async function seed(world) {
   };
   await bot("here", "wide", "main", { color: PHOTO }, [
     [text("Before the call")],
-    [{ kind: "voice_call", callId: "c", status: "ended" }],
+    [{ kind: "voice_call", title: "Call", farewell: "" }],
   ]);
   await bot("plain", "mate", "mates", { color: PHOTO, notifyOnFinish: false }, [
     [text("**Newest**")],
-    [{ kind: "voice_call", callId: "c", status: "ended" }],
+    [{ kind: "voice_call", title: "Call", farewell: "" }],
   ]);
   await bot("odd-photo", "mate", "mates", { color: `${PHOTO}==`, avatarSet: "gone" }, [
     [{ kind: "delivery" }, text("A prompt")],
   ]);
   await bot("svg", "wide", "mates", { color: "data:image/svg;base64,aaaa", spaceRole: "user" }, [
-    [{ kind: "voice_call", callId: "c", status: "ended" }],
+    [{ kind: "voice_call", title: "Call", farewell: "" }],
   ]);
   await bot("closed", "mate", "mates", { spaceRole: "user" });
   await bot("pinned", "mate", "mates", { pinned: true, parentBotId: id("plain") });
@@ -145,6 +145,21 @@ export async function seed(world) {
       botId: id(name),
       userId: id("wide"),
       role,
+    });
+  for (const [name, bot] of [
+    ["daily", "plain"],
+    ["weekly", "here"],
+  ])
+    await world.insert("routines", {
+      id: id(name),
+      spaceId: id(bot === "here" ? "main" : "mates"),
+      botId: id(bot),
+      userId: id("mate"),
+      name,
+      prompt: "Hello",
+      crons: ["0 9 * * 1"],
+      timezone: "UTC",
+      updatedAt: ago(1),
     });
   const run = (name, bot, thread, extra) =>
     world.run(`nav-${name}`, `nav-${bot}`, `nav-${thread}`, "nav-mate", {
@@ -288,6 +303,18 @@ const within = (space) => ({
   headers: (world) => ({ "x-rakazo-space-id": world.id(space) }),
 });
 
+/** What an app opens with, given the bot or group it last showed. */
+const open = (as, asked = {}, space) => ({
+  call: "bootstrap",
+  as,
+  name: `bootstrap ${as} ${JSON.stringify(asked)} in ${space ?? "home"}`,
+  input: (world) => {
+    const named = ["botId", "groupId"].filter((key) => asked[key]);
+    return { ...asked, ...Object.fromEntries(named.map((key) => [key, world.id(asked[key])])) };
+  },
+  ...(space && { headers: (world) => ({ "x-rakazo-space-id": world.id(space) }) }),
+});
+
 export const steps = [
   ..."ann bob cat".split(" ").map((as) => list(as)),
   list("ann", { avatarFiles: true, inbox: true }),
@@ -304,6 +331,26 @@ export const steps = [
   list("nav-maker"),
   list("nav-maker", undefined, within("nav-elsewhere")),
   list("nav-cleaner"),
+  ..."ann bob cat nav-visitor nav-new nav-maker nav-cleaner".split(" ").map((as) => open(as)),
+  open("nav-wide", { inbox: true }),
+  open("nav-wide", { inbox: false }, "nav-mates"),
+  ...["plain", "svg", "private", "archived", "restricted", "here", "far"].map((name) =>
+    open("nav-wide", { botId: `nav-${name}` }, "nav-mates"),
+  ),
+  ...["plain", "svg", "here", "archived", "far"].map((name) =>
+    open("nav-wide", { botId: `nav-${name}` }),
+  ),
+  ...["plain", "spare", "archived", "here"].map((name) =>
+    open("nav-mate", { botId: `nav-${name}` }, "nav-far"),
+  ),
+  ...["team", "small", "away", "never"].flatMap((name) => [
+    open("nav-wide", { groupId: `nav-${name}` }),
+    open("nav-mate", { groupId: `nav-${name}`, botId: "nav-pinned" }, "nav-mates"),
+  ]),
+  open("nav-maker", { groupId: "nav-team", botId: "nav-early" }),
+  open("nav-wide", {}, "nav-stopped"),
+  { call: "bootstrap", as: "nav-wide", input: { botId: "" } },
+  { call: "bootstrap", as: "nav-wide", input: { inbox: "yes" } },
 ];
 
 export const tables = ["threads"];

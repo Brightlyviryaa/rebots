@@ -16,6 +16,7 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 | Database connections, scopes, encryption   | `packages/db/src/{database,encryption}` | `db`         |
 | Tool servers (MCP): sign-in, their tools   | `packages/adapters/src/mcp`, MCP SDK    | `mcp`        |
 | Apps connected through a provider          | `packages/adapters/src/providers`       | `connectors` |
+| Memory services: settings, connecting      | `packages/adapters/src/memory`          | `memory`     |
 | Bots' pictures, marks drawn on pictures    | `packages/core/src/avatars`, sharp      | `images`     |
 | Sessions and the front of the API          | `apps/api/src/{auth,http}`              | `api`        |
 | Procedures named in `api/src/routes`       | `apps/api/src/routes`                   | `api`        |
@@ -164,9 +165,9 @@ and prints every difference in what they answer, log, signal and store. It adds 
 leaves them, so use a database made for this. Names after the folder run only those domains;
 `outage` runs only when named, because it closes the database to everyone, and so do `live-models`,
 `model-probes`, `plan-limits`, `phone-alerts`, `favicons`, `tool-servers`, `tool-sign-ins`,
-`tool-accounts`, `tool-sources`, `plugins`, `app-connections`, `suggested-apps` and
-`provider-logins`, because both APIs then reach only the services that `api/parity/providers.mjs`
-stands in for.
+`tool-accounts`, `tool-sources`, `plugins`, `app-connections`, `suggested-apps`, `provider-logins`,
+`memory-providers` and `near-memory`, because both APIs then reach only the services that
+`api/parity/providers.mjs` stands in for.
 
 Requests to providers go through `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` when they are set, and
 the address is checked first, as in `packages/adapters/src/network`. The deployment's own services
@@ -252,6 +253,24 @@ saving one at the provider belong to the run engine.
 
 `api/parity/login-gateway.mjs` stands in for a provider and gives every wrong answer that the
 protocol can refuse; the domain `provider-logins` compares what both sides then say and keep.
+
+## Memory services
+
+`rakazo-memory` checks the settings of a service that bots remember in and tries the connection, as
+`packages/adapters/src/providers/memory` does. None of the services has an official client for Rust.
+Serenity is a tool server, so `rakazo-mcp` talks to it; the others are asked over plain HTTP. Saving
+to them and recalling from them belong to the run engine. `api/src/memory/providers` keeps what was
+connected.
+
+`generated/providers.json` holds the form of each service;
+`packages/adapters/src/rust-adapter-fixtures.test.ts` writes it. `parity/settings.mjs` compares what
+the two make of random settings, and `api/parity/memory-services.mjs` stands in for the services.
+The domain `near-memory` runs where the operator allows servers on the deployment's own network:
+
+```sh
+cargo build -p rakazo-memory --example memory_settings
+node --import tsx memory/parity/settings.mjs target/debug
+```
 
 ## Logging
 
@@ -375,6 +394,9 @@ All deliberate:
   from Pipedream and DigitalOcean) or names no session or connection it began. TypeScript takes a
   sign-in without a name at DigitalOcean for a finished one. Composio is not asked about an account
   it did not name.
+- The addresses of a memory service on a member's own server are checked for every connection.
+  TypeScript looks them up once and keeps to them for all requests of a check. What Serenity answers
+  that is no MCP is described in fewer words, and an empty list fails at once.
 - The end of a sign-in page is read only with its time zone.
 - A `PLUGIN_GITHUB_TOKEN` that cannot be sent as a header stops the start of the API.
 - Deciding on a proposed tool server does not ask for its product's page, which TypeScript reads

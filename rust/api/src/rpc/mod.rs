@@ -210,7 +210,7 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 37] = [
+const SEALED: [&str; 42] = [
     "bootstrap",
     "bots/create",
     "bots/ensureWebhookSecret",
@@ -224,6 +224,11 @@ const SEALED: [&str; 37] = [
     "capabilities/remove",
     "externalConversations/answer",
     "me",
+    "memory/connectProvider",
+    "memory/disconnectProvider",
+    "memory/providerConfig",
+    "memory/setDefaultScope",
+    "memory/updateProvider",
     "models/credentials",
     "models/deployment/get",
     "models/disconnect",

@@ -1,0 +1,408 @@
+[
+  {
+    "id": "supermemory",
+    "displayName": "Supermemory",
+    "fields": [
+      {
+        "key": "apiKey",
+        "label": "Organization API key",
+        "kind": "secret",
+        "required": true,
+        "placeholder": "sm_…",
+        "minLength": 8,
+        "visibleWhen": {
+          "key": "mode",
+          "equals": "cloud"
+        }
+      },
+      {
+        "key": "apiKey",
+        "label": "Instance API key",
+        "kind": "secret",
+        "required": true,
+        "placeholder": "sm_…",
+        "minLength": 8,
+        "visibleWhen": {
+          "key": "mode",
+          "equals": "local"
+        }
+      },
+      {
+        "key": "mode",
+        "label": "Connection",
+        "kind": "select",
+        "required": true,
+        "default": "cloud",
+        "options": [
+          {
+            "value": "cloud",
+            "label": "Cloud"
+          },
+          {
+            "value": "local",
+            "label": "Self-hosted"
+          }
+        ],
+        "advanced": true,
+        "scopesSecrets": true
+      },
+      {
+        "key": "baseUrl",
+        "label": "Base URL",
+        "kind": "url",
+        "required": true,
+        "placeholder": "https://…",
+        "advanced": true,
+        "visibleWhen": {
+          "key": "mode",
+          "equals": "local"
+        },
+        "scopesSecrets": true
+      }
+    ]
+  },
+  {
+    "id": "serenity",
+    "displayName": "Serenity",
+    "fields": [
+      {
+        "key": "endpoint",
+        "label": "MCP endpoint",
+        "kind": "text",
+        "required": true,
+        "requiredMessage": "Serenity endpoint is required.",
+        "placeholder": "https://serenity.sire.run/mcp",
+        "scopesSecrets": true
+      },
+      {
+        "key": "token",
+        "label": "Bearer token",
+        "kind": "secret",
+        "required": true,
+        "placeholder": "sk_live_…",
+        "minLength": 8
+      },
+      {
+        "key": "brainLabel",
+        "label": "Brain label",
+        "kind": "text",
+        "required": false,
+        "placeholder": "personal",
+        "advanced": true
+      },
+      {
+        "key": "allowWrites",
+        "label": "Allow writing",
+        "kind": "select",
+        "required": true,
+        "default": "false",
+        "options": [
+          {
+            "value": "false",
+            "label": "Recall only"
+          },
+          {
+            "value": "true",
+            "label": "Recall and write"
+          }
+        ],
+        "advanced": true
+      }
+    ]
+  },
+  {
+    "id": "honcho",
+    "displayName": "Honcho",
+    "fields": [
+      {
+        "key": "apiKey",
+        "label": "API key",
+        "kind": "secret",
+        "required": true,
+        "placeholder": "hch-…",
+        "minLength": 8,
+        "maxLength": 4096,
+        "visibleWhen": {
+          "key": "mode",
+          "equals": "cloud"
+        }
+      },
+      {
+        "key": "apiKey",
+        "label": "API key",
+        "kind": "secret",
+        "required": true,
+        "minLength": 8,
+        "maxLength": 4096,
+        "visibleWhen": {
+          "key": "mode",
+          "equals": "local"
+        }
+      },
+      {
+        "key": "mode",
+        "label": "Connection",
+        "kind": "select",
+        "required": true,
+        "default": "cloud",
+        "options": [
+          {
+            "value": "cloud",
+            "label": "Cloud"
+          },
+          {
+            "value": "local",
+            "label": "Self-hosted"
+          }
+        ],
+        "advanced": true,
+        "scopesSecrets": true
+      },
+      {
+        "key": "baseUrl",
+        "label": "Base URL",
+        "kind": "url",
+        "required": true,
+        "placeholder": "https://…",
+        "advanced": true,
+        "visibleWhen": {
+          "key": "mode",
+          "equals": "local"
+        },
+        "scopesSecrets": true
+      },
+      {
+        "key": "workspaceId",
+        "label": "Workspace",
+        "kind": "text",
+        "required": false,
+        "placeholder": "rakazo-<space>",
+        "maxLength": 512,
+        "checks": [
+          {
+            "pattern": "^[A-Za-z0-9_-]{1,512}$",
+            "message": "Use up to 512 letters, digits, _ or -."
+          }
+        ],
+        "advanced": true,
+        "scopesSecrets": true
+      },
+      {
+        "key": "userPeerId",
+        "label": "User peer",
+        "kind": "text",
+        "required": false,
+        "description": "Recall from this peer; save to Rakazo’s own peers.",
+        "maxLength": 512,
+        "checks": [
+          {
+            "pattern": "^[A-Za-z0-9_-]{1,512}$",
+            "message": "Use up to 512 letters, digits, _ or -."
+          },
+          {
+            "pattern": "^(?!rakazo-shared$)(?!bot-)",
+            "message": "rakazo-shared and IDs starting with bot- are reserved for Rakazo."
+          }
+        ],
+        "advanced": true,
+        "visibleWhen": {
+          "key": "workspaceId"
+        },
+        "scopesSecrets": true
+      },
+      {
+        "key": "indexNotes",
+        "kind": "toggle",
+        "required": true,
+        "default": "false",
+        "advanced": true,
+        "label": "Send new durable notes for search",
+        "description": "The provider keeps copies even after you edit or delete notes in Rakazo."
+      }
+    ],
+    "keptSettings": [
+      "reasoningLevel"
+    ]
+  },
+  {
+    "id": "hindsight",
+    "displayName": "Hindsight",
+    "fields": [
+      {
+        "key": "apiKey",
+        "label": "API key",
+        "kind": "secret",
+        "required": true,
+        "minLength": 8,
+        "maxLength": 4096,
+        "visibleWhen": {
+          "key": "mode",
+          "equals": "cloud"
+        }
+      },
+      {
+        "key": "apiKey",
+        "label": "API key",
+        "kind": "secret",
+        "required": false,
+        "minLength": 8,
+        "maxLength": 4096,
+        "visibleWhen": {
+          "key": "mode",
+          "equals": "local"
+        }
+      },
+      {
+        "key": "mode",
+        "label": "Connection",
+        "kind": "select",
+        "required": true,
+        "default": "cloud",
+        "options": [
+          {
+            "value": "cloud",
+            "label": "Cloud"
+          },
+          {
+            "value": "local",
+            "label": "Self-hosted"
+          }
+        ],
+        "advanced": true,
+        "scopesSecrets": true
+      },
+      {
+        "key": "baseUrl",
+        "label": "Base URL",
+        "kind": "url",
+        "required": true,
+        "placeholder": "https://…",
+        "advanced": true,
+        "visibleWhen": {
+          "key": "mode",
+          "equals": "local"
+        },
+        "scopesSecrets": true
+      },
+      {
+        "key": "recallBanks",
+        "label": "Recall from banks",
+        "kind": "list",
+        "required": false,
+        "maxLength": 2048,
+        "advanced": true,
+        "scopesSecrets": true
+      },
+      {
+        "key": "retainConversations",
+        "label": "Learn from conversations",
+        "kind": "toggle",
+        "required": true,
+        "default": "true",
+        "advanced": true
+      },
+      {
+        "key": "autoRecall",
+        "label": "Recall automatically",
+        "kind": "toggle",
+        "required": true,
+        "default": "true",
+        "advanced": true
+      },
+      {
+        "key": "recallBudget",
+        "label": "Recall depth",
+        "kind": "select",
+        "required": true,
+        "default": "mid",
+        "options": [
+          {
+            "value": "low",
+            "label": "Low"
+          },
+          {
+            "value": "mid",
+            "label": "Medium"
+          },
+          {
+            "value": "high",
+            "label": "High"
+          }
+        ],
+        "advanced": true
+      },
+      {
+        "key": "recallFacts",
+        "label": "What to recall",
+        "kind": "select",
+        "required": true,
+        "default": "false",
+        "options": [
+          {
+            "value": "false",
+            "label": "Summaries"
+          },
+          {
+            "value": "true",
+            "label": "Summaries and facts"
+          }
+        ],
+        "advanced": true
+      },
+      {
+        "key": "skipUnrelated",
+        "label": "Skip unrelated memories",
+        "kind": "toggle",
+        "required": true,
+        "default": "false",
+        "advanced": true
+      }
+    ]
+  },
+  {
+    "id": "mnemoverse",
+    "displayName": "Mnemoverse",
+    "fields": [
+      {
+        "key": "apiKey",
+        "label": "API key",
+        "kind": "secret",
+        "required": true,
+        "placeholder": "mk_live_…",
+        "minLength": 8,
+        "maxLength": 4096
+      }
+    ]
+  },
+  {
+    "id": "caura",
+    "displayName": "Caura",
+    "fields": [
+      {
+        "key": "baseUrl",
+        "kind": "url",
+        "label": "Base URL",
+        "required": true,
+        "placeholder": "https://…",
+        "scopesSecrets": true
+      },
+      {
+        "key": "apiKey",
+        "kind": "secret",
+        "label": "API key",
+        "required": true,
+        "minLength": 8,
+        "maxLength": 4096
+      },
+      {
+        "key": "indexNotes",
+        "kind": "toggle",
+        "required": true,
+        "default": "false",
+        "advanced": true,
+        "label": "Send new durable notes for search",
+        "description": "The provider keeps copies even after you edit or delete notes in Rakazo."
+      }
+    ]
+  }
+]

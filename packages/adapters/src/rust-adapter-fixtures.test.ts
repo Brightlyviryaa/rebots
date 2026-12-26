@@ -14,6 +14,8 @@ import type { DecisionModelSpec } from "./approvals/model-descriptor.js";
 import { agentClis } from "./cli-models/agent-clis.js";
 import { computerProviders } from "./computers/computer-providers.js";
 import type { MediaModelList } from "./media/media-models.js";
+import { memoryProviderDescriptors } from "./memory/memory-provider-factory.js";
+import { knownMemoryProvider } from "./memory/memory-providers.js";
 import type { ModelProviderDefinition } from "./models/model-provider-registry.js";
 import { modelProviders } from "./models/model-provider-registry.js";
 import { piBuiltinModels } from "./runtime/pi/models/pi-builtin-models.js";
@@ -239,5 +241,15 @@ it("gives the Rust backend the skill packs offered by name", async () => {
   }));
   await expect(`${JSON.stringify(packs, null, 2)}\n`).toMatchFileSnapshot(
     `${FOLDER}/skill-packs.json`,
+  );
+});
+
+it("gives the Rust backend the settings of memory providers", async () => {
+  const providers = memoryProviderDescriptors().map((descriptor) => ({
+    ...descriptor,
+    keptSettings: knownMemoryProvider(descriptor.id)?.settings.keptSettings,
+  }));
+  await expect(`${JSON.stringify(providers, null, 2)}\n`).toMatchFileSnapshot(
+    "../../../rust/memory/generated/providers.json",
   );
 });

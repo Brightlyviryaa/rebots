@@ -34,7 +34,7 @@ use crate::oauth::sign_in::SignIn;
 use crate::remote::header_value;
 
 pub const JSON: HeaderValue = HeaderValue::from_static("application/json");
-const SESSION: HeaderName = HeaderName::from_static("mcp-session-id");
+pub const SESSION: HeaderName = HeaderName::from_static("mcp-session-id");
 /// How many of a server's own requests may be under way. One that asks faster than it takes
 /// the answers has to wait, or what it asked would pile up here.
 const REPLIES: usize = 8;

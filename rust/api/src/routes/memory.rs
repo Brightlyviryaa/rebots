@@ -13,11 +13,12 @@ use rakazo_db::content::models::MEMORY_SUGGESTION;
 use rakazo_db::content::{Content, RowRef, Write};
 use rakazo_db::query::{Options, Queries};
 use rakazo_db::value::{Param, Timestamp};
+use rakazo_memory::form::DESCRIBED;
 
 use super::{moment, ok, space_owner};
 use crate::bots;
 use crate::memory::store::{self, CONFLICT, Document, Save};
-use crate::memory::{ARCHIVE, INDEX, Scope, entries, prompt};
+use crate::memory::{ARCHIVE, INDEX, Scope, entries, prompt, providers};
 use crate::rpc::error::{Error, Refused};
 use crate::rpc::{Call, Handler, procedures};
 
@@ -29,14 +30,20 @@ const REVIEW: Duration = Duration::from_secs(30);
 /// How often a review adds its entry again when the memory changed under it.
 const SAVES: usize = 3;
 
-pub const PROCEDURES: [(&str, Handler); 7] = procedures![
+pub const PROCEDURES: [(&str, Handler); 13] = procedures![
     "memory/budget" => budget,
+    "memory/connectProvider" => connect_provider,
+    "memory/disconnectProvider" => disconnect_provider,
     "memory/exportMarkdown" => export_markdown,
     "memory/list" => list,
+    "memory/providerConfig" => provider_config,
+    "memory/providers" => list_providers,
     "memory/remove" => remove,
     "memory/reviewSuggestion" => review_suggestion,
+    "memory/setDefaultScope" => set_default_scope,
     "memory/suggestions" => suggestions,
     "memory/update" => update,
+    "memory/updateProvider" => update_provider,
 ];
 
 /// The Space's documents the member may see: the shared ones and those of bots they see.
@@ -351,4 +358,47 @@ async fn learn(call: &Call, bot_id: &str, content: &str, today: &str) -> Result<
         }
     }
     Err(rakazo_core::failure::Failure::new(CONFLICT).into())
+}
+
+/// Tells the member's own apps, and those of the Space where its copy may have changed.
+fn provider_changed(call: &Call, input: &Value) {
+    let signals = &call.services.signals;
+    let topic = format!("preferences:{}", call.actor.user_id);
+    signals.space_changed(&topic, "memory");
+    if input.at("scope").as_str() != Some("account") {
+        signals.space_changed(&call.actor.space_id, "memory");
+    }
+}
+
+async fn provider_config(call: Call, input: Value) -> Result<Value, Error> {
+    providers::read(&call, &input).await
+}
+
+async fn list_providers(_: Call, _: Value) -> Result<Value, Error> {
+    let described = DESCRIBED.iter().cloned().map(Value::from);
+    Ok(described.collect::<Vec<_>>().into())
+}
+
+async fn connect_provider(call: Call, input: Value) -> Result<Value, Error> {
+    let connected = providers::connect(&call, &input).await?;
+    provider_changed(&call, &input);
+    Ok(connected)
+}
+
+async fn update_provider(call: Call, input: Value) -> Result<Value, Error> {
+    let updated = providers::update(&call, &input).await?;
+    provider_changed(&call, &input);
+    Ok(updated)
+}
+
+async fn set_default_scope(call: Call, input: Value) -> Result<Value, Error> {
+    let updated = providers::set_scope(&call, &input).await?;
+    provider_changed(&call, &input);
+    Ok(updated)
+}
+
+async fn disconnect_provider(call: Call, input: Value) -> Result<Value, Error> {
+    providers::disconnect(&call, &input).await?;
+    provider_changed(&call, &input);
+    Ok(ok())
 }

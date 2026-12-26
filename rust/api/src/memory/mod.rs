@@ -2,6 +2,7 @@
 
 pub mod entries;
 pub mod prompt;
+pub mod providers;
 pub mod store;
 
 /// Every bot and Space keeps this document; others can be deleted.

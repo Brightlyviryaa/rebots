@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use futures_util::future::{BoxFuture, FutureExt};
 use http::header::PROXY_AUTHORIZATION;
 use http::header::{ACCEPT, AUTHORIZATION, COOKIE, HeaderMap, HeaderName, HeaderValue};
 use http::{Method, StatusCode};
@@ -75,9 +76,19 @@ pub struct Options {
     pub notes_challenges: bool,
     /// Whether to keep what the servers of a sign-in answer.
     pub listens: bool,
-    /// Whether requests go out as they are, each address checked by the network it is on. Such a
-    /// server has no sign-in, and its headers were read from one list that holds all of them.
-    pub plain: bool,
+}
+
+/// Sends the requests of a session in a way of its own, which has to check where they go. Such a
+/// server has no sign-in, and its headers were read from one list that holds all of them.
+pub trait Sends: Send + Sync {
+    fn send(&self, asked: Asked) -> BoxFuture<'_, Result<Answer, Failure>>;
+}
+
+/// Asks each address that its network lets through, and follows an answer on the same site.
+impl Sends for Remote {
+    fn send(&self, asked: Asked) -> BoxFuture<'_, Result<Answer, Failure>> {
+        self.ask(asked, |_| Ok(())).boxed()
+    }
 }
 
 pub struct Fetcher {
@@ -85,6 +96,8 @@ pub struct Fetcher {
     /// The headers the person gave for the server.
     given: Vec<(HeaderName, HeaderValue)>,
     remote: Remote,
+    /// What sends in its place.
+    own: Option<Box<dyn Sends>>,
     options: Options,
     told: Mutex<Told>,
 }
@@ -102,20 +115,27 @@ impl Fetcher {
             given.retain(|(own, _)| *own != name);
             given.push((name, value));
         }
-        Ok(Self::of(resource, given, network, options))
-    }
-
-    /// For headers whose names are there once.
-    pub fn of(
-        resource: Url,
-        given: Vec<(HeaderName, HeaderValue)>,
-        network: Network,
-        options: Options,
-    ) -> Self {
-        Self {
+        Ok(Self {
             resource,
             given,
             remote: Remote::new(network, options.waits),
+            own: None,
+            options,
+            told: Mutex::default(),
+        })
+    }
+
+    /// For requests that are sent in a way of their own.
+    pub fn over(own: Box<dyn Sends>, resource: Url, headers: &HeaderMap, network: Network) -> Self {
+        let options = Options::default();
+        let headers = headers.iter();
+        Self {
+            resource,
+            given: headers
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect(),
+            remote: Remote::new(network, options.waits),
+            own: Some(own),
             options,
             told: Mutex::default(),
         }
@@ -193,9 +213,8 @@ impl Fetcher {
     async fn sent(&self, mut asked: Asked) -> Result<Answer, Failure> {
         let wants_events = header(&asked.headers, ACCEPT);
         let wants_events = wants_events.is_some_and(|it| it.to_lowercase().contains(EVENTS));
-        if self.options.plain {
-            let answer = self.remote.ask(asked, |_| Ok(())).await?;
-            return answer.limited(wants_events);
+        if let Some(own) = &self.own {
+            return own.send(asked).await?.limited(wants_events);
         }
         self.check(&asked.url)?;
         asked.headers = self.carried(&asked.url, &asked.headers);

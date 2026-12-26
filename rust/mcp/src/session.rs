@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use http::HeaderMap;
+use http::{HeaderMap, HeaderName, HeaderValue, Method};
 use rakazo_core::failure::Failure;
 use rmcp::model::{
     ClientRequest, ErrorData, ListToolsRequest, PaginatedRequestParams, ProtocolVersion,
@@ -21,15 +21,15 @@ use tokio_util::sync::DropGuard;
 use url::Url;
 
 use crate::address::{Allowed, valid};
-use crate::asker::Asker;
+use crate::asker::{Asker, SESSION};
 use crate::failure::{SSE, closed, protocol};
-use crate::fetcher::{Fetcher, Options};
+use crate::fetcher::{Fetcher, Options, Sends};
 use crate::host::Host;
 use crate::message::invalid;
 use crate::network::Network;
 use crate::oauth::sign_in::SignIn;
 use crate::older::Older;
-use crate::remote::Waits;
+use crate::remote::{Asked, Remote, Waits};
 use crate::request_mode::discover;
 use crate::streamable::Streamable;
 use crate::tools::{Limits, Tool, page};
@@ -49,6 +49,9 @@ const ANSWER: Duration = Duration::from_secs(60);
 const WAITS: Waits = Waits(Duration::from_secs(31 * 60));
 /// How long a server may take to hear that an answer is no longer wanted.
 const CANCELS: Duration = Duration::from_secs(5);
+/// How long it may take to hear that a session is.
+const ENDS: Duration = Duration::from_secs(2);
+const VERSION_HEADER: HeaderName = HeaderName::from_static("mcp-protocol-version");
 /// The protocol's code for an answer that did not come in time.
 const LATE: i64 = -32001;
 
@@ -240,17 +243,54 @@ impl Session {
         network: Network,
         until: Instant,
     ) -> Result<Self, Failure> {
-        let options = Options {
-            waits: WAITS,
-            plain: true,
-            ..Options::default()
-        };
-        let headers = headers.iter();
-        let headers = headers.map(|(name, value)| (name.clone(), value.clone()));
-        let fetcher = Fetcher::of(url.clone(), headers.collect(), network, options);
+        let remote = Remote::new(network.clone(), WAITS);
+        let fetcher = Fetcher::over(Box::new(remote), url.clone(), &headers, network);
         let host = Host::new("rakazo", false, fetcher.network().log.clone());
         let asker = Asker::new(fetcher.into(), url, None);
         Self::open(asker, host, Transport::Streamable, until).await
+    }
+
+    /// Connects to a server of the older kind, that keeps sessions, in a way of the caller's own.
+    /// End it with [`Self::end`].
+    pub async fn over(
+        sends: Box<dyn Sends>,
+        url: Url,
+        headers: &HeaderMap,
+        network: Network,
+        until: Instant,
+    ) -> Result<Self, Failure> {
+        let fetcher = Fetcher::over(sends, url.clone(), headers, network);
+        let host = Host::new("rakazo", false, fetcher.network().log.clone());
+        let asker = Asker::new(fetcher.into(), url, None);
+        Self::begin(asker, host, Transport::Streamable, until).await
+    }
+
+    /// Has the server forget the session, which it need not wait to expire.
+    pub async fn end(self) {
+        let asked = async {
+            let mut headers = self.asker.headers().await.ok()?;
+            headers.get(SESSION)?;
+            let version = HeaderValue::from_static(self.version);
+            headers.insert(VERSION_HEADER, version);
+            let asked = Asked {
+                method: Method::DELETE,
+                url: self.asker.endpoint.clone(),
+                headers,
+                body: None,
+            };
+            self.asker.fetcher.send(asked).await.ok()
+        };
+        // It ends either way.
+        let _ = timeout(ENDS, asked).await;
+    }
+
+    /// The names of the first page of tools, also of those that are not for models.
+    pub async fn tool_names(&self, until: Instant) -> Result<Vec<String>, Failure> {
+        let listed = self.page(None, until, late).await;
+        let log = &self.asker.fetcher.network().log;
+        let read = listed.and_then(|listed| page(&listed, log));
+        self.asker.leave_room();
+        Ok(read?.0.into_iter().map(|tool| tool.name).collect())
     }
 
     /// The tools that models may use, up to the limits.
@@ -278,7 +318,8 @@ impl Session {
             let read = listed.and_then(|listed| page(&listed, log));
             self.asker.leave_room();
             let (more, cursor) = read?;
-            tools.extend(more.into_iter().take(limits.tools - tools.len()));
+            let more = more.into_iter().filter(|tool| tool.is_for_models);
+            tools.extend(more.take(limits.tools - tools.len()));
             next = cursor;
             if next.is_none() || tools.len() >= limits.tools {
                 break;

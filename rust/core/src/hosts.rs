@@ -234,6 +234,11 @@ pub fn is_cloud_metadata_host(host: &str) -> bool {
     METADATA_NAMES.contains(&host.as_str()) || address(&host).is_some_and(is_metadata)
 }
 
+/// As [`is_cloud_metadata_host`], for addresses alone.
+pub fn is_cloud_metadata_address(host: &str) -> bool {
+    address(host).is_some_and(is_metadata)
+}
+
 pub fn is_blocked_hostname(host: &str) -> bool {
     let host = normalize(host);
     is_internal_hostname(&host)

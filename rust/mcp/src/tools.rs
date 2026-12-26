@@ -17,6 +17,8 @@ pub struct Tool {
     pub destroys: bool,
     /// Nothing where it does not say.
     pub only_reads: Option<bool>,
+    /// Whether it is for models, and not only for the pages that servers show.
+    pub is_for_models: bool,
     pub input: Map<String, Value>,
 }
 
@@ -104,17 +106,13 @@ fn tool(value: &Value, place: String) -> Result<Tool, Failure> {
         description: said("description"),
         destroys: hint("destructiveHint") == Some(true),
         only_reads: hint("readOnlyHint"),
+        is_for_models: match value.pointer("/_meta/ui/visibility") {
+            Some(Value::Array(whom)) => whom.iter().any(|whom| whom == "model"),
+            _ => true,
+        },
         input: input.of.clone(),
         name,
     })
-}
-
-/// Whether a tool is for models, and not only for the pages that servers show.
-fn is_for_models(tool: &Value) -> bool {
-    match tool.pointer("/_meta/ui/visibility") {
-        Some(Value::Array(whom)) => whom.iter().any(|whom| whom == "model"),
-        _ => true,
-    }
 }
 
 /// Logs the tools that say something wrong about what comes out of them. They can still be used.
@@ -147,13 +145,9 @@ pub fn page(result: &Value, log: &Logger) -> Result<(Vec<Tool>, Option<String>),
     result.texts(&["nextCursor"])?;
     let listed = result.list("tools")?;
     let listed = listed.ok_or_else(|| invalid(&result.at("tools"), "expected array"))?;
-    let mut tools = Vec::new();
-    for (index, value) in listed.iter().enumerate() {
-        let read = tool(value, format!("{}[{index}]", result.at("tools")))?;
-        if is_for_models(value) {
-            tools.push(read);
-        }
-    }
+    let tools = listed.iter().enumerate();
+    let tools = tools.map(|(index, value)| tool(value, format!("{}[{index}]", result.at("tools"))));
+    let tools = tools.collect::<Result<_, _>>()?;
     let next = result.of.get("nextCursor").and_then(Value::as_str);
     let next = next.filter(|next| !next.is_empty()).map(str::to_owned);
     Ok((tools, next))

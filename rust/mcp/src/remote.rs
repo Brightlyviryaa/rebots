@@ -101,6 +101,45 @@ pub fn header_name(name: &str) -> Result<HeaderName, Failure> {
     })
 }
 
+/// Sends one request as it is, without following where its answer points.
+pub async fn send(client: &HttpClient, asked: Asked, waits: Waits) -> Result<Answer, Unanswered> {
+    let Asked {
+        method,
+        url,
+        headers,
+        body,
+    } = asked;
+    let unsent = |detail: &str| Unanswered {
+        detail: detail.into(),
+        code: None,
+        sent: true,
+        refused: None,
+    };
+    if url.port().is_some_and(is_blocked_port) {
+        return Err(unsent("bad port"));
+    }
+    let uri = url.as_str().split('#').next().unwrap_or_default();
+    let uri: Uri = uri.parse().map_err(|_| unsent("Invalid URL"))?;
+    let mut request = Request::new(body.map_or_else(empty, full));
+    *request.method_mut() = method;
+    *request.uri_mut() = uri;
+    *request.headers_mut() = headers;
+    let given = request.headers_mut();
+    given.remove(HOST);
+    for (name, value) in [
+        (ACCEPT, "*/*"),
+        (USER_AGENT, "undici"),
+        (ACCEPT_ENCODING, "gzip, deflate"),
+    ] {
+        let value = HeaderValue::from_static(value);
+        given.entry(name).or_insert(value);
+    }
+    let answer = timeout(waits.0, client.request(request)).await;
+    let answer = answer.map_err(|_| Unanswered::too_slow())?;
+    let answer = answer.map_err(|error| Unanswered::of(host_of(&url), &error))?;
+    Ok(Answer::new(answer, waits.0))
+}
+
 /// Sends requests outside. Its connections close with it.
 pub struct Remote {
     network: Network,
@@ -134,71 +173,27 @@ impl Remote {
         &self.network
     }
 
-    async fn once(&self, client: &HttpClient, asked: Asked) -> Result<Answer, Unanswered> {
-        let Asked {
-            method,
-            url,
-            headers,
-            body,
-        } = asked;
-        let unsent = |detail: &str| Unanswered {
-            detail: detail.into(),
-            code: None,
-            sent: true,
-            refused: None,
-        };
-        if url.port().is_some_and(is_blocked_port) {
-            return Err(unsent("bad port"));
-        }
-        let uri = url.as_str().split('#').next().unwrap_or_default();
-        let uri: Uri = uri.parse().map_err(|_| unsent("Invalid URL"))?;
-        let mut request = Request::new(body.map_or_else(empty, full));
-        *request.method_mut() = method;
-        *request.uri_mut() = uri;
-        *request.headers_mut() = headers;
-        let given = request.headers_mut();
-        given.remove(HOST);
-        for (name, value) in [
-            (ACCEPT, "*/*"),
-            (USER_AGENT, "undici"),
-            (ACCEPT_ENCODING, "gzip, deflate"),
-        ] {
-            let value = HeaderValue::from_static(value);
-            given.entry(name).or_insert(value);
-        }
-        let answer = timeout(self.waits.0, client.request(request)).await;
-        let answer = answer.map_err(|_| Unanswered::too_slow())?;
-        let answer = answer.map_err(|error| Unanswered::of(host_of(&url), &error))?;
-        Ok(Answer::new(answer, self.waits.0))
-    }
-
     /// Asks a server on this machine, without following where its answer points.
     pub async fn ask_here(&self, asked: Asked) -> Result<Answer, Failure> {
-        let answer = self.once(&self.here, asked).await;
+        let answer = send(&self.here, asked, self.waits).await;
         answer.map_err(|unanswered| unanswered.failure())
     }
 
     async fn hop(&self, asked: Asked) -> Result<(Url, Answer), Failure> {
         let url = inspect(asked.url.as_str(), &self.network).await?;
-        let place = match url.port() {
-            Some(port) => format!("{}:{port}", url.host_str().unwrap_or_default()),
-            None => url.host_str().unwrap_or_default().to_owned(),
-        };
-        let answer = self
-            .once(&self.outside, asked)
-            .await
-            .map_err(|unanswered| {
-                if let Some(refused) = &unanswered.refused {
-                    (self.network.refused)(refused);
-                }
-                let message = format!("Could not reach {place}: {}", unanswered.detail);
-                let failure = if unanswered.sent {
-                    Failure::named(SENT, message)
-                } else {
-                    Failure::new(message)
-                };
-                failure.caused_by(unanswered.failure())
-            })?;
+        let answer = send(&self.outside, asked, self.waits).await;
+        let answer = answer.map_err(|unanswered| {
+            if let Some(refused) = &unanswered.refused {
+                (self.network.refused)(refused);
+            }
+            let message = format!("Could not reach {}: {}", place(&url), unanswered.detail);
+            let failure = if unanswered.sent {
+                Failure::named(SENT, message)
+            } else {
+                Failure::new(message)
+            };
+            failure.caused_by(unanswered.failure())
+        })?;
         Ok((url, answer))
     }
 
@@ -231,6 +226,15 @@ impl Remote {
             asked = next(&url, &answer, asked)?;
             allows(&asked.url)?;
         }
+    }
+}
+
+/// A URL's host, with its port where that is not the usual one.
+pub fn place(url: &Url) -> String {
+    let host = url.host_str().unwrap_or_default();
+    match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
     }
 }
 

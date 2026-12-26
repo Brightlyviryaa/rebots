@@ -1462,6 +1462,7 @@ dependencies = [
  "rakazo-images",
  "rakazo-malloc",
  "rakazo-mcp",
+ "rakazo-memory",
  "regress",
  "rustix",
  "serde",
@@ -1631,6 +1632,24 @@ dependencies = [
  "tokio",
  "tokio-util",
  "url",
+]
+
+[[package]]
+name = "rakazo-memory"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "http",
+ "indexmap",
+ "percent-encoding",
+ "rakazo-core",
+ "rakazo-mcp",
+ "regress",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+ "uuid",
 ]
 
 [[package]]

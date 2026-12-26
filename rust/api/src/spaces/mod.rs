@@ -320,7 +320,7 @@ pub async fn is_owner(db: &impl Queries, space_id: &str, user_id: &str) -> Resul
 }
 
 /// Refuses anybody but an owner of the Space.
-async fn require_owner(db: &impl Queries, space_id: &str, user_id: &str) -> Result<(), Error> {
+pub async fn require_owner(db: &impl Queries, space_id: &str, user_id: &str) -> Result<(), Error> {
     match is_owner(db, space_id, user_id).await? {
         true => Ok(()),
         false => Err(owner_required()),

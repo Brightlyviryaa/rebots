@@ -24,7 +24,8 @@ const [built, ...asked] = process.argv.slice(2);
 if (!url || !ownerUrl || !built)
   throw new Error("set DATABASE_URL and DATABASE_MIGRATION_URL, and name cargo's target folder");
 
-const run = randomBytes(3).toString("hex");
+// The digit keeps the start of an id from being the start of a word, which is indexed once.
+const run = `0${randomBytes(3).toString("hex").slice(1)}`;
 const sides = ["typescript", "rust"];
 /** What the ids of one side's part of the contract start with. */
 const tagOf = (side, index) => `${side[0]}${run}${index}x`;

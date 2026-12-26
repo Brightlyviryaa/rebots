@@ -247,7 +247,8 @@ export class World {
       .replace(/\b(?=\w*[A-Z])[A-Za-z0-9]{32}\b/g, (id) => named(id, "id"))
       .replace(/\b20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z?/g, (at) => {
         const moment = Date.parse(at.endsWith("Z") ? at : `${at}Z`);
-        if (Math.abs(Date.now() - moment) < 120_000) return "<now>";
+        // Counted from the start, so both sides show a time alike however long the run took.
+        if (moment > NOW - 120_000 && moment < Date.now() + 120_000) return "<now>";
         const week = moment - 7 * DAY;
         return week >= NOW && week <= Date.now() ? "<in a week>" : at;
       });

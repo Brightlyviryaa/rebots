@@ -197,9 +197,13 @@ pub async fn ask(
     }
 }
 
-pub fn json(body: &[u8]) -> Option<Value> {
+pub fn read(body: &[u8]) -> Result<Value, Failure> {
     let body = body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(body);
-    parse_json(&String::from_utf8_lossy(body)).ok()
+    Ok(parse_json(&String::from_utf8_lossy(body))?)
+}
+
+pub fn json(body: &[u8]) -> Option<Value> {
+    read(body).ok()
 }
 
 /// Whether the provider says that the key is none, as a message for its member. What cannot be

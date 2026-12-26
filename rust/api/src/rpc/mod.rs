@@ -26,6 +26,7 @@ use crate::auth::audit::{self, Caller, Change, procedure_event};
 use crate::auth::session::{Actor, Member};
 use crate::config::Site;
 use crate::favicons::Favicons;
+use crate::integrations::sources::device_flow::DeviceFlows;
 use crate::models::outside::Outside;
 use crate::pages::lists::PageLists;
 use crate::push::portraits::Portraits;
@@ -69,6 +70,8 @@ pub struct Services {
     pub releases: Releases,
     /// Asks model providers for members.
     pub outside: Outside,
+    /// Sign-ins to apps that members finish on another device.
+    pub device_flows: DeviceFlows,
 }
 
 /// One procedure call of a signed-in member. Work that goes on after its answer takes a copy.
@@ -191,13 +194,15 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 33] = [
+const SEALED: [&str; 35] = [
     "bootstrap",
     "bots/create",
     "bots/ensureWebhookSecret",
     "bots/revealWebhookSecret",
     "bots/rotateWebhookSecret",
     "bots/update",
+    "capabilities/deviceFlow/poll",
+    "capabilities/install",
     "capabilities/remove",
     "externalConversations/answer",
     "me",

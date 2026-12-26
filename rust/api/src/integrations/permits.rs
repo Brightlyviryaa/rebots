@@ -24,17 +24,29 @@ fn not_allowed() -> Error {
     refused("This Space's owner hasn't allowed this tool")
 }
 
-/// Refuses a server of the member's own, on its own or as part of a plugin.
-pub async fn assert_personal(db: &impl Queries, space: &str, of_plugin: bool) -> Result<(), Error> {
-    let sql = r#"SELECT organization."allowPersonalMcp", organization."allowPersonalPlugins"
+/// What a member can have of their own, unless their organization keeps them from it.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Own {
+    Server,
+    /// With servers in it.
+    Plugin,
+    Api,
+}
+
+pub async fn assert_personal(db: &impl Queries, space: &str, own: Own) -> Result<(), Error> {
+    let sql = r#"SELECT organization."allowPersonalMcp", organization."allowPersonalPlugins", organization."allowCustomApis"
         FROM "spaces" AS space JOIN "organization" AS organization ON organization."id" = space."organizationId"
         WHERE space."id" = $1"#;
     let row = db.first(sql, &[&space]).await?.ok_or(Error::Missing)?;
-    if !row.try_get::<_, bool>(0)? {
+    if own != Own::Api && !row.try_get::<_, bool>(0)? {
         return Err(refused("Your organization only allows shared MCP servers."));
     }
-    if of_plugin && !row.try_get::<_, bool>(1)? {
+    if own == Own::Plugin && !row.try_get::<_, bool>(1)? {
         return Err(refused("Your organization only allows shared plugins."));
+    }
+    if own == Own::Api && !row.try_get::<_, bool>(2)? {
+        let message = "Your organization does not allow custom API connections.";
+        return Err(refused(message));
     }
     Ok(())
 }
@@ -87,7 +99,11 @@ pub async fn assert_organization(
     if server.is_shared {
         return Ok(());
     }
-    assert_personal(db, &actor.space_id, server.install.is_some()).await
+    let own = match server.install {
+        Some(_) => Own::Plugin,
+        None => Own::Server,
+    };
+    assert_personal(db, &actor.space_id, own).await
 }
 
 /// Refuses connecting this server.

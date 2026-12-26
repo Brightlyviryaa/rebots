@@ -1,6 +1,6 @@
 // Asks TypeScript and Rust the same questions about what people write in chats: whom a message is
-// for, which passage a reply quotes, what a bot is told of files, and what looks like a command or a
-// credential. Prints every difference.
+// for, which passage a reply quotes, what a bot is told of files, what looks like a command or a
+// credential, and what is left of a service's message. Prints every difference.
 //
 //   cargo build -p rakazo-core --example messages
 //   node --import tsx core/parity/messages.mjs target/debug [rounds] [question]
@@ -14,6 +14,11 @@ const { linkLabel } = await workspace("@rakazo/contracts");
 const { deriveMessageQuote } = await workspace("@rakazo/core/message-quote");
 const api = new URL("../../../apps/api/src/", import.meta.url).href;
 const { buildSendPrompt } = await import(`${api}content/artifacts.ts`);
+const integrations = new URL(
+  "../../../packages/adapters/src/providers/integration/",
+  import.meta.url,
+);
+const { sanitizeIntegrationError } = await import(`${integrations}composio/composio-errors.ts`);
 
 const [built, rounds = "50000", only] = process.argv.slice(2);
 const below = (most) => Math.floor(Math.random() * most);
@@ -144,6 +149,40 @@ const secret = () =>
     .concat(chance(2) ? [pick(secrets) + hex(20 + below(20)) + pick(["", ".", "=", ":", "!"])] : [])
     .join("");
 
+const services = [
+  ...["composio_api_key", "COMPOSIO-API-KEY", "COMPOSIO_API_KEY ", "access_token", "Access-Token"],
+  ...["refreshtoken", "id_token", "session-token", "client_secret", "ApiKey", "password", "passwd"],
+  ...[
+    "secret",
+    "xsecret",
+    "secrets",
+    "\u017fecret",
+    "to\u212aen",
+    "ak_",
+    "ck_a1",
+    "sk-or-v1-",
+    "bearer ",
+  ],
+  ...[
+    "Bearer\n",
+    "=",
+    ":",
+    " = ",
+    "\n:\t",
+    '"',
+    "'",
+    '\\"',
+    "\\",
+    ";",
+    ";a=",
+    ";a_1:",
+    ",",
+    "&",
+    "}",
+  ],
+  ...[" ", "\n", "\u2028", "\u00a0", "abc", "9_", "\u{1f600}", "\u00e9", "[redacted]", "$1", "$&"],
+];
+
 const stops = [
   ...["stop", "Stop now", "STOPP", "stopp jetzt", "detente", "stop nu", "przestań", "стоп", "停止"],
   ...["止めて", "arrête", "pare", "멈춰", "dur", "रुको", "עצור", "หยุด", "yes", "no", "leave", "it"],
@@ -246,6 +285,7 @@ const asks = {
     text: pick(ends) + pick(ends) + pick(stops) + pick(ends) + pick(ends),
   }),
   credential: () => ({ do: "credential", text: secret() }),
+  redact: () => ({ do: "redact", text: some(12, () => pick(services)).join("") }),
   label: address,
   prompt: () => ({
     do: "prompt",
@@ -276,6 +316,7 @@ const asked = Array.from({ length: Number(rounds) }, () => {
 const answers = {
   stop: ({ text }) => parseMessagingCommand(text) === "stop",
   credential: ({ text }) => looksLikeCredential(text),
+  redact: ({ text }) => sanitizeIntegrationError(new Error(text)),
   label: ({ text, href }) => linkLabel(text, href),
   prompt: ({ text, files, apps }) => {
     const artifacts = files.map((name) => ({

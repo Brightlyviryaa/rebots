@@ -3,6 +3,7 @@
 
 pub mod address;
 pub mod answer;
+pub mod apis;
 pub mod challenge;
 pub mod events;
 pub mod failure;

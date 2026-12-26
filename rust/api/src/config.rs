@@ -103,6 +103,8 @@ pub struct Site {
     pub attachments: i32,
     /// Whether administrators can add tool servers that run as commands on this server.
     pub command_servers: bool,
+    /// Where services are searched, in place of a public catalog that members choose to ask.
+    pub integrations_catalog: Option<String>,
     /// Whether people are sorted between two ways of picking their first model.
     pub compares_model_pickers: bool,
 }
@@ -534,6 +536,7 @@ impl Settings {
             command_servers: env("MCP_STDIO_ENABLED").as_deref() == Some("true")
                 && env("MCP_STDIO_ALLOWED_COMMANDS")
                     .is_some_and(|commands| commands.split(',').any(|name| !trim(name).is_empty())),
+            integrations_catalog: optional(env, "INTEGRATIONS_CATALOG_URL"),
             compares_model_pickers: env("EXPERIMENTS").is_some_and(|running| {
                 running
                     .split(',')

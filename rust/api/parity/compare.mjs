@@ -33,7 +33,7 @@ const tagOf = (side, index) => `${side[0]}${run}${index}x`;
 // for services outside, so all are run by name.
 const LIVE = [
   ...["favicons", "live-models", "model-probes", "phone-alerts", "plan-limits"],
-  ...["tool-accounts", "tool-servers", "tool-sign-ins"],
+  ...["tool-accounts", "tool-servers", "tool-sign-ins", "tool-sources"],
 ];
 /** The file of each part of the contract, by its name. */
 const domains = new Map(
@@ -231,8 +231,11 @@ function linesOf(world, events = []) {
     if (/^[0-9A-Z]{5}$/.test(line.error?.code)) line.error = "refused by the database";
     if (line.error) line.error = line.error.message ?? line.error;
     // Zod's own account of it, or the name of the row.
-    if (/^\[\s*\{|does not match its schema$/.test(line.error))
+    if (/^\[\s*\{|does not match its schema$|^Invalid answer at /.test(line.error))
       line.error = "refused by its schema";
+    // The words of the program that reads the JSON.
+    if (/^Unexpected (token|end)|at line \d+ column \d+$/.test(line.error))
+      line.error = "not valid JSON";
     // Each says in its own words why it cannot read a picture, or that an answer was cut off.
     if (line.message === "notification avatar") line.error = "not drawn";
     if (line.error === "error reading a body from connection") line.error = "terminated";

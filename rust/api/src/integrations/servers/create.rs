@@ -18,7 +18,8 @@ use super::sign_in::SignIn;
 use super::{Server, probe};
 use crate::auth::session::Actor;
 use crate::availability::{Availability, Kind as Named, require_free_name};
-use crate::integrations::{permits, server_shared_in};
+use crate::integrations::permits::{self, Own};
+use crate::integrations::server_shared_in;
 use crate::organizations::{admin_required, lock, managed};
 use crate::routes::availability::not_found;
 use crate::routes::given;
@@ -145,7 +146,7 @@ impl New<'_> {
             Place::Member(_) => None,
         };
         if organization.is_none() {
-            permits::assert_personal(tx, &actor.space_id, false).await?;
+            permits::assert_personal(tx, &actor.space_id, Own::Server).await?;
         }
         if let Some(endpoint) = endpoint {
             assert_unshared(tx, actor, endpoint, None).await?;
@@ -244,7 +245,7 @@ pub struct Whose {
 pub async fn owner(call: &Call, is_shared: bool) -> Result<Option<String>, Error> {
     let (db, actor) = (&call.db, &call.actor);
     if !is_shared {
-        permits::assert_personal(db, &actor.space_id, false).await?;
+        permits::assert_personal(db, &actor.space_id, Own::Server).await?;
     }
     permits::assert_tool(db, actor, &[]).await?;
     match is_shared {

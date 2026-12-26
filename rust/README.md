@@ -162,9 +162,9 @@ This runs both APIs on one migrated database, which `DATABASE_URL` and `DATABASE
 and prints every difference in what they answer, log, signal and store. It adds people and Spaces and
 leaves them, so use a database made for this. Names after the folder run only those domains;
 `outage` runs only when named, because it closes the database to everyone, and so do `live-models`,
-`model-probes`, `plan-limits`, `phone-alerts`, `favicons`, `tool-servers`, `tool-sign-ins` and
-`tool-accounts`, because both APIs then reach only the services that `api/parity/providers.mjs`
-stands in for.
+`model-probes`, `plan-limits`, `phone-alerts`, `favicons`, `tool-servers`, `tool-sign-ins`,
+`tool-accounts` and `tool-sources`, because both APIs then reach only the services that
+`api/parity/providers.mjs` stands in for.
 
 Requests to providers go through `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` when they are set, and
 the address is checked first, as in `packages/adapters/src/network`. The deployment's own services
@@ -199,6 +199,15 @@ cargo build -p rakazo-mcp --example mcp_sign_ins
 node --import tsx mcp/parity/sign-ins.mjs target/debug/examples/mcp_sign_ins
 WRONG=1000 node --import tsx mcp/parity/sign-ins.mjs target/debug/examples/mcp_sign_ins
 node --import tsx mcp/parity/materials.mjs target/debug/examples/mcp_sign_ins
+```
+
+`mcp/src/apis` makes tools of an API that describes itself with OpenAPI or GraphQL, as
+`packages/adapters/src/integrations/{installed,graphql}-connectors.ts` do. `parity/sources.mjs`
+compares what the two make of random descriptions:
+
+```sh
+cargo build -p rakazo-mcp --example api_sources
+node --import tsx mcp/parity/sources.mjs target/debug/examples/api_sources
 ```
 
 ## Logging
@@ -298,6 +307,14 @@ All deliberate:
 - The MCP SDK's hint on the console about tokens stored before they named their issuer is left out.
 - The log does not yet tell when a tool's output schema cannot be used to check its results, because
   nothing checks them yet.
+- An API's description that names its parts so often that its tools would fill the memory is refused as
+  too large, and so are settings of a tool with over 100 levels. At most 1,000 findings about one are
+  listed, and four descriptions are read at once.
+- A tool of an API keeps an input named like something every JavaScript object has, such as
+  `constructor`. What a GraphQL API says in another shape than the specification has is left out.
+  TypeScript fails.
+- Signing in to an app on another device does not go where the app redirects to, and an answer over
+  1,000,000 bytes is refused. The token of such a sign-in is refused when anything was added to it.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

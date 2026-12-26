@@ -26,7 +26,13 @@ const CONFIG: Column = Column {
     path: &["config"],
 };
 
-fn shown(call: &Call, row: &Row, organization: Option<&str>) -> Result<Value, Error> {
+/// What `shown` reads, of installs named `item`.
+pub const COLUMNS: &str = r#"item."id", item."kind", item."name", item."source", item."version", item."digest",
+    COALESCE(item."secretId" <> '', false), item."config", item."organizationId", item."spaceId", item."allSpaces",
+    ARRAY(SELECT placed."spaceId" FROM "capability_install_spaces" AS placed
+        WHERE placed."installId" = item."id" ORDER BY placed."spaceId"), item."createdAt""#;
+
+pub fn shown(call: &Call, row: &Row, organization: Option<&str>) -> Result<Value, Error> {
     let text = |index| Ok::<_, Error>(row.try_get::<_, Option<String>>(index)?);
     let id: &str = row.try_get(0)?;
     let config: serde_json::Value = row.try_get(7)?;
@@ -58,11 +64,7 @@ fn shown(call: &Call, row: &Row, organization: Option<&str>) -> Result<Value, Er
 pub async fn list(call: &Call) -> Result<Value, Error> {
     let organization = managed(&call.db, &call.actor).await?;
     let sql = format!(
-        r#"SELECT item."id", item."kind", item."name", item."source", item."version", item."digest",
-            COALESCE(item."secretId" <> '', false), item."config", item."organizationId", item."spaceId", item."allSpaces",
-            ARRAY(SELECT placed."spaceId" FROM "capability_install_spaces" AS placed
-                WHERE placed."installId" = item."id" ORDER BY placed."spaceId"), item."createdAt"
-        FROM "capability_installs" AS item WHERE {}"#,
+        r#"SELECT {COLUMNS} FROM "capability_installs" AS item WHERE {}"#,
         install_in("item")
     );
     let (space, user) = (&call.actor.space_id, &call.actor.user_id);
@@ -75,13 +77,9 @@ pub async fn list(call: &Call) -> Result<Value, Error> {
 
 /// The tool servers offered by name that this deployment can connect.
 pub async fn presets(call: &Call) -> Result<Value, Error> {
-    let site = &call.services.site;
-    let sql = r#"SELECT "id" FROM "integration_provider_configs""#;
-    let mut providers = site.replacements.clone();
-    for row in call.db.rows(sql, &[]).await? {
-        providers.push(row.try_get(0)?);
-    }
-    Ok(offered(&site.web_origin, &providers).into())
+    let presets = offered(call).await?.into_iter();
+    let presets: Vec<Value> = presets.map(|(_, shown)| shown.clone()).collect();
+    Ok(presets.into())
 }
 
 /// Removes an install with its secret and, for a plugin, the servers and skills it added. One that

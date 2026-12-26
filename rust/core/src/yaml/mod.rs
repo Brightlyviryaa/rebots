@@ -7,6 +7,7 @@
 
 mod compose;
 mod directives;
+mod json;
 mod lexer;
 mod parser;
 mod props;
@@ -17,6 +18,9 @@ mod write;
 
 use std::sync::Arc;
 
+use indexmap::IndexMap;
+
+pub use json::read_any;
 pub use write::write;
 
 /// How many values may be inside each other. Nothing that is kept is nested nearly as deep.
@@ -37,17 +41,21 @@ pub enum Value {
     Cycle,
 }
 
+/// Its keys are in the order that JavaScript lists them in: numbers first, from the lowest.
 #[derive(Clone, Debug, Default)]
-pub struct Map(Vec<(Arc<str>, Value)>);
+pub struct Map(IndexMap<Arc<str>, Value>);
 
 impl Map {
     pub fn get(&self, key: &str) -> Option<&Value> {
-        let (_, value) = self.0.iter().find(|(known, _)| &**known == key)?;
-        Some(value)
+        self.0.get(key)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&Arc<str>, &Value)> {
-        self.0.iter().map(|(key, value)| (key, value))
+        self.0.iter()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
     }
 
     pub fn is_empty(&self) -> bool {

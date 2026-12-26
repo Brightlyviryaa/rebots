@@ -130,11 +130,12 @@ fn as_key(value: &Value) -> Arc<str> {
 }
 
 impl FromIterator<(Arc<str>, Value)> for Map {
-    /// In the order that JavaScript lists them in: numbers first, from the lowest.
+    /// A key that is there twice has its last value in its first place.
     fn from_iter<T: IntoIterator<Item = (Arc<str>, Value)>>(entries: T) -> Self {
-        let entries: indexmap::IndexMap<_, _> = entries.into_iter().collect();
-        let mut entries: Vec<_> = entries.into_iter().collect();
-        entries.sort_by_key(|(key, _)| place(key).unwrap_or(u32::MAX));
+        let mut entries: indexmap::IndexMap<_, _> = entries.into_iter().collect();
+        if entries.keys().any(|key| place(key).is_some()) {
+            entries.sort_by_cached_key(|key, _| place(key).unwrap_or(u32::MAX));
+        }
         Self(entries)
     }
 }

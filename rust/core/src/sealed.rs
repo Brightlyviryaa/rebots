@@ -26,7 +26,7 @@ const DERIVING: usize = 4;
 /// Keys kept for recent reads. Each opens only its own record.
 const KEPT: usize = 1000;
 
-type Key = Zeroizing<[u8; 32]>;
+pub type Key = Zeroizing<[u8; 32]>;
 
 pub struct Sealer {
     secret: Secret,
@@ -57,8 +57,20 @@ fn cipher(key: &Key) -> Result<LessSafeKey, Failure> {
         .map_err(|_| Failure::new("Invalid key length"))
 }
 
-/// Opens what is stored as its nonce, its tag and then the text.
-fn open(key: &Key, stored: &[u8], record: &[u8]) -> Result<String, Failure> {
+/// Encrypts a text with a nonce of its own, which comes first, and then the tag. Mirrors
+/// `packages/core/src/node/aes-gcm.ts`.
+pub fn seal(key: &Key, text: &str, record: &[u8]) -> Result<Vec<u8>, Failure> {
+    let iv = random::bytes::<IV>()?;
+    let mut sealed = text.as_bytes().to_vec();
+    let nonce = Nonce::assume_unique_for_key(iv);
+    let tag = cipher(key)?
+        .seal_in_place_separate_tag(nonce, Aad::from(record), &mut sealed)
+        .map_err(|_| Failure::new("The secret could not be encrypted"))?;
+    Ok([iv.as_slice(), tag.as_ref(), &sealed].concat())
+}
+
+/// Opens what was sealed for the same record.
+pub fn open(key: &Key, stored: &[u8], record: &[u8]) -> Result<String, Failure> {
     let (iv, rest) = stored.split_at_checked(IV).ok_or_else(malformed)?;
     let (tag, sealed) = rest.split_at_checked(TAG).ok_or_else(malformed)?;
     let nonce = Nonce::try_assume_unique_for_key(iv).map_err(|_| malformed())?;
@@ -110,15 +122,9 @@ impl Sealer {
 
     /// Encrypts `text` so that it opens only as the record it was sealed for.
     pub async fn seal(self: &Arc<Self>, text: &str, record: &str) -> Result<String, Failure> {
-        let random = random::bytes::<{ SALT + IV }>()?;
-        let (salt, iv) = random.split_at(SALT);
-        let key = self.key(salt.try_into().map_err(|_| malformed())?).await?;
-        let nonce = Nonce::try_assume_unique_for_key(iv).map_err(|_| malformed())?;
-        let mut sealed = text.as_bytes().to_vec();
-        let tag = cipher(&key)?
-            .seal_in_place_separate_tag(nonce, Aad::from(record.as_bytes()), &mut sealed)
-            .map_err(|_| Failure::new("The secret could not be encrypted"))?;
-        let stored = [salt, iv, tag.as_ref(), &sealed].concat();
+        let salt = random::bytes::<SALT>()?;
+        let sealed = seal(&self.key(salt).await?, text, record.as_bytes())?;
+        let stored = [salt.as_slice(), &sealed].concat();
         Ok(format!("{VERSION}{}", BASE64.encode(stored)))
     }
 

@@ -10,6 +10,7 @@ pub mod permits;
 pub mod plugin_source;
 pub mod presets;
 pub mod servers;
+pub mod sources;
 pub mod submissions;
 
 use rakazo_db::query::Queries;

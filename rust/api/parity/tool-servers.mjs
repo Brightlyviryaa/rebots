@@ -91,6 +91,7 @@ const APPS = {
   "mcp.deepwiki.com": "open",
   "mcp.exa.ai": "keyed",
   "mcp.sentry.dev": "closed",
+  "api.githubcopilot.com": "keyed",
 };
 
 const states = new Map();

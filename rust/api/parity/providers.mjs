@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { authority, certificate } from "./certificates.mjs";
 import { SITES, visit } from "./sites.mjs";
 import * as tools from "./tool-servers.mjs";
+import * as sources from "./tool-sources.mjs";
 
 const PORT = 3954;
 const HOSTS = [
@@ -16,6 +17,7 @@ const HOSTS = [
   ...["api.anthropic.com", "platform.claude.com", "exp.host"],
   ...Object.keys(SITES),
   ...tools.NAMES,
+  ...sources.NAMES,
 ];
 
 /** Every request, with who asked in its key. */
@@ -198,12 +200,13 @@ const PUSHED = {
   missing: () => [404, {}],
 };
 
-function answer(host, path, headers, body) {
+function answer(method, host, path, headers, body) {
   if (host in SITES) return visit(host, path);
   if (host === "exp.host") {
     const { to } = JSON.parse(body);
     return used({ ...PUSHED, none: PUSHED.missing }, to.match(/-(\w+)]$/)?.[1], to);
   }
+  if (sources.isSource(host)) return sources.answer({ method, host, path, headers, body });
   const token = headers.authorization?.replace("Bearer ", "") ?? "";
   const word = token.split("-").at(-1);
   if (host === "api.anthropic.com") return used(SPENT, word, token);
@@ -287,7 +290,7 @@ export async function start() {
         response.end(told.body);
         return;
       }
-      const [status, value, extra] = answer(host, request.url, headers, body);
+      const [status, value, extra] = answer(request.method, host, request.url, headers, body);
       const sent = ["authorization", "accept", "content-type", "chatgpt-account-id", "originator"];
       sent.push("x-api-key", "anthropic-version", "anthropic-beta", "x-more", "x-other");
       if (host in SITES) sent.push("user-agent");

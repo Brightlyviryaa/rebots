@@ -4,10 +4,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use http::HeaderMap;
 use rakazo_core::failure::Failure;
 use serde_json::{Map, Value};
 use tokio::time::Instant;
 use tokio_util::sync::DropGuard;
+use url::Url;
 
 use crate::address::{Allowed, valid};
 use crate::failure::SSE;
@@ -169,7 +171,7 @@ impl Session {
             local_credentials: server.local_credentials,
             falls_back: true,
             notes_challenges: server.sign_in.is_some(),
-            listens: false,
+            ..Options::default()
         };
         let fetcher = Fetcher::new(url.clone(), server.headers, network, options)?;
         let fetcher = Arc::new(fetcher);
@@ -193,8 +195,42 @@ impl Session {
         }
     }
 
+    /// Connects to a server that nobody signs in to, whose address was looked at already.
+    pub async fn of_source(
+        url: Url,
+        headers: HeaderMap,
+        network: Network,
+        until: Instant,
+    ) -> Result<Self, Failure> {
+        let options = Options {
+            waits: WAITS,
+            plain: true,
+            ..Options::default()
+        };
+        let headers = headers.iter();
+        let headers = headers.map(|(name, value)| (name.clone(), value.clone()));
+        let fetcher = Fetcher::of(url.clone(), headers.collect(), network, options);
+        let who = Decoration::new("rakazo", false);
+        let wire = Wire::new(fetcher.into(), url, Transport::Streamable, who, None);
+        Self::open(wire, until).await
+    }
+
     /// The tools that models may use, up to the limits.
     pub async fn tools(&self, limits: Limits) -> Result<Vec<Tool>, Failure> {
+        self.listed(limits, || (Instant::now() + ANSWER, Late::Answer))
+            .await
+    }
+
+    /// The same, all of them by a time.
+    pub async fn tools_until(&self, limits: Limits, until: Instant) -> Result<Vec<Tool>, Failure> {
+        self.listed(limits, || (until, Late::Connection)).await
+    }
+
+    async fn listed(
+        &self,
+        limits: Limits,
+        end: impl Fn() -> (Instant, Late),
+    ) -> Result<Vec<Tool>, Failure> {
         let mut tools: Vec<Tool> = Vec::new();
         let mut next: Option<String> = None;
         for _ in 0..limits.pages {
@@ -203,8 +239,8 @@ impl Session {
             let about = self.wire.decoration.about_asking();
             params.extend(about.map(|about| ("_meta".to_owned(), about)));
             let params = Some(params).filter(|params| !params.is_empty());
-            let until = Instant::now() + ANSWER;
-            let listed = self.wire.request("tools/list", params, until, Late::Answer);
+            let (until, late) = end();
+            let listed = self.wire.request("tools/list", params, until, late);
             let log = &self.wire.fetcher.network().log;
             let (more, cursor) = page(&listed.await?, log)?;
             tools.extend(more.into_iter().take(limits.tools - tools.len()));

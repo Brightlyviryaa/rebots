@@ -4,6 +4,7 @@
 use aho_corasick::AhoCorasick;
 
 use crate::connection_errors::{long_lines, replaced, stretches};
+use crate::patterns::Pattern;
 
 const MARKER: &str = "[redacted]";
 
@@ -19,6 +20,39 @@ pub fn redact(text: &str, secrets: &[String]) -> String {
         Ok(values) => replaced(text, stretches(&values, text), MARKER),
         Err(_) => MARKER.into(),
     }
+}
+
+static ASSIGNED: Pattern = Pattern::new(
+    concat!(
+        r#"(["']?\b(?:composio[_-]?api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|"#,
+        r#"session[_-]?token|client[_-]?secret|api[_-]?key|password|passwd|secret)\b["']?"#,
+        r#"\s*[=:]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"#,
+        r#"[^\s,&;}]+(?:;(?![A-Za-z0-9_]+[=:])[^\s,&;}]+)*)"#,
+    ),
+    "gi",
+);
+static NAMED_KEY: Pattern = Pattern::new(
+    r#"COMPOSIO_API_KEY(?!\s*[=:])\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)"#,
+    "gi",
+);
+/// One after the other, as each may leave part of what the next looks for.
+static KEYS: [Pattern; 3] = [
+    Pattern::new("ak_[A-Za-z0-9]+", "g"),
+    Pattern::new("ck_[A-Za-z0-9]+", "g"),
+    Pattern::new("sk-or-v1-[A-Za-z0-9]+", "g"),
+];
+static BEARER: Pattern = Pattern::new(r"Bearer\s+\S+", "gi");
+
+/// A service's message without what looks like a credential. Mirrors `sanitizeIntegrationError` in
+/// `packages/adapters/src/providers/integration/composio/composio-errors.ts`. A quote that is
+/// never closed is looked for to the end of the text each time, so give it no long one.
+pub fn without_credentials(text: &str) -> String {
+    let text = ASSIGNED.replaced(text, Some(1), "\"[redacted]\"");
+    let mut text = NAMED_KEY.replaced(&text, None, "COMPOSIO_API_KEY=[redacted]");
+    for key in &KEYS {
+        text = key.replaced(&text, None, MARKER);
+    }
+    BEARER.replaced(&text, None, "Bearer [redacted]")
 }
 
 #[cfg(test)]

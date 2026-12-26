@@ -26,7 +26,7 @@ pub struct Preset {
     default_url: Option<String>,
     /// Whether it needs nothing to sign in with.
     #[serde(default)]
-    no_auth: bool,
+    pub no_auth: bool,
     logo: Option<String>,
     /// Whether the logo is of everything its host serves.
     #[serde(default)]
@@ -37,6 +37,17 @@ pub struct Preset {
     sign_in_origins: Option<Vec<String>>,
     /// The provider that offers the same, where it is set up.
     replaced_by: Option<String>,
+    /// How to sign in on another device.
+    pub device_flow: Option<DeviceFlow>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceFlow {
+    pub authorization_endpoint: String,
+    pub token_endpoint: String,
+    pub client_id: String,
+    pub scope: Option<String>,
 }
 
 /// What of a preset's server something holds for.
@@ -118,8 +129,15 @@ pub fn google_servers() -> &'static [String] {
     &PRESETS.google
 }
 
-/// The presets this deployment can connect, where these providers are set up.
-pub fn offered(origin: &Url, providers: &[String]) -> Vec<Value> {
+/// The presets that this deployment can connect, and each as apps read it.
+pub async fn offered(call: &Call) -> Result<Vec<(&'static Preset, &'static Value)>, Error> {
+    let site = &call.services.site;
+    let sql = r#"SELECT "id" FROM "integration_provider_configs""#;
+    let mut providers = site.replacements.clone();
+    for row in call.db.rows(sql, &[]).await? {
+        providers.push(row.try_get(0)?);
+    }
+    let origin = &site.web_origin;
     let host = origin.host_str().unwrap_or_default();
     let is_local = is_loopback_host(host);
     let origin = origin.origin().ascii_serialization();
@@ -130,7 +148,7 @@ pub fn offered(origin: &Url, providers: &[String]) -> Vec<Value> {
         (is_local || origins.is_none_or(|origins| origins.contains(&origin)))
             && !replaced.is_some_and(|provider| providers.contains(provider))
     });
-    presets.map(|(_, shown)| shown.clone()).collect()
+    Ok(presets.collect())
 }
 
 /// The preset with this id, however its case was sent.
@@ -140,6 +158,11 @@ pub fn preset(id: &str) -> Option<&'static Preset> {
         .all
         .iter()
         .find(|preset| preset.id.to_lowercase() == id)
+}
+
+/// The same where it was sent just so.
+pub fn exact(id: &str) -> Option<&'static Preset> {
+    PRESETS.all.iter().find(|preset| preset.id == id)
 }
 
 /// An address as two of them are compared.

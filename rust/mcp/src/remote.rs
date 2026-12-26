@@ -202,6 +202,15 @@ impl Remote {
         Ok((url, answer))
     }
 
+    /// Asks, and takes no answer that points elsewhere.
+    pub async fn ask_at(&self, asked: Asked) -> Result<Answer, Failure> {
+        let (_, answer) = self.hop(asked).await?;
+        if answer.status.is_redirection() {
+            return Err(redirect(NOT_ALLOWED));
+        }
+        Ok(answer)
+    }
+
     /// Asks, and follows an answer that points elsewhere on the same site. `allows` may refuse
     /// where it points to.
     pub async fn ask(

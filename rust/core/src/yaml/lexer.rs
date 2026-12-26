@@ -103,7 +103,12 @@ impl<'a> Lexer<'a> {
     }
 
     fn find(&self, wanted: u16, from: usize) -> Option<usize> {
-        let rest = self.text.get(from..)?;
+        self.find_before(self.text.len(), wanted, from)
+    }
+
+    /// Looks no further than this end, however long the text still is.
+    fn find_before(&self, end: usize, wanted: u16, from: usize) -> Option<usize> {
+        let rest = self.text.get(from..end)?;
         Some(from + rest.iter().position(|found| *found == wanted)?)
     }
 
@@ -372,8 +377,7 @@ impl<'a> Lexer<'a> {
         // Counted from after the last character that belongs to the text.
         let mut after = end.map_or(self.text.len(), |end| end + 1);
         if let Some(end) = end {
-            let within = |found: Option<usize>| found.filter(|found| *found < end);
-            let mut broken = within(self.find(BREAK, self.at));
+            let mut broken = self.find_before(end, BREAK, self.at);
             while let Some(found) = broken {
                 let Some(next) = self.continues(found + 1) else {
                     // The next line is not indented enough.
@@ -381,7 +385,7 @@ impl<'a> Lexer<'a> {
                     after = found - usize::from(crlf);
                     break;
                 };
-                broken = within(self.find(BREAK, next));
+                broken = self.find_before(end, BREAK, next);
             }
         }
         self.push_to(after, false);

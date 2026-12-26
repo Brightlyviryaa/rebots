@@ -630,7 +630,7 @@ pub(crate) fn stretches(values: &AhoCorasick, text: &str) -> Vec<Range<usize>> {
 }
 
 /// The long unbroken lines of a value of several, such as the body of a private key.
-pub(crate) fn long_lines(value: &str) -> impl Iterator<Item = &str> {
+pub fn long_lines(value: &str) -> impl Iterator<Item = &str> {
     let several = value.contains(['\r', '\n']);
     let lines = value.split(['\r', '\n']).map(trim);
     lines.filter(move |line| several && length(line) >= 16 && !line.contains(is_space))

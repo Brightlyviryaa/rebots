@@ -75,6 +75,9 @@ pub struct Options {
     pub notes_challenges: bool,
     /// Whether to keep what the servers of a sign-in answer.
     pub listens: bool,
+    /// Whether requests go out as they are, each address checked by the network it is on. Such a
+    /// server has no sign-in, and its headers were read from one list that holds all of them.
+    pub plain: bool,
 }
 
 pub struct Fetcher {
@@ -99,13 +102,23 @@ impl Fetcher {
             given.retain(|(own, _)| *own != name);
             given.push((name, value));
         }
-        Ok(Self {
+        Ok(Self::of(resource, given, network, options))
+    }
+
+    /// For headers whose names are there once.
+    pub fn of(
+        resource: Url,
+        given: Vec<(HeaderName, HeaderValue)>,
+        network: Network,
+        options: Options,
+    ) -> Self {
+        Self {
             resource,
             given,
             remote: Remote::new(network, options.waits),
             options,
             told: Mutex::default(),
-        })
+        }
     }
 
     /// The tool server's address.
@@ -178,10 +191,14 @@ impl Fetcher {
     }
 
     async fn sent(&self, mut asked: Asked) -> Result<Answer, Failure> {
-        self.check(&asked.url)?;
-        asked.headers = self.carried(&asked.url, &asked.headers);
         let wants_events = header(&asked.headers, ACCEPT);
         let wants_events = wants_events.is_some_and(|it| it.to_lowercase().contains(EVENTS));
+        if self.options.plain {
+            let answer = self.remote.ask(asked, |_| Ok(())).await?;
+            return answer.limited(wants_events);
+        }
+        self.check(&asked.url)?;
+        asked.headers = self.carried(&asked.url, &asked.headers);
         let is_challenge = asked.method == Method::POST && asked.url == self.resource;
         let answer = if is_loopback_http(&asked.url) {
             self.remote.ask_here(asked).await?

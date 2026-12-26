@@ -11,6 +11,7 @@ use rakazo_core::messages::credentials::looks_like_one;
 use rakazo_core::messages::links::label;
 use rakazo_core::messages::mentions::{Chosen, Named, recipients};
 use rakazo_core::messages::quotes::{Quote, Said, quote};
+use rakazo_core::messages::redaction::without_credentials;
 use serde_json::{Value, json};
 
 fn list(asked: &Value, name: &str) -> Vec<String> {
@@ -23,6 +24,7 @@ fn answer(asked: &Value) -> Value {
     match text("do") {
         "stop" => json!(is_stop(text("text"))),
         "credential" => json!(looks_like_one(text("text"))),
+        "redact" => json!(without_credentials(text("text"))),
         "label" => json!(label(text("text"), text("href"))),
         "prompt" => {
             let files = list(asked, "files");

@@ -58,6 +58,25 @@ impl Pattern {
         kept
     }
 
+    /// The text with each match replaced by what this group of it holds, if any, and then this.
+    pub fn replaced(&self, text: &str, group: Option<usize>, with: &str) -> String {
+        let kept = group.map(|group| self.groups(text, group));
+        let mut all = String::with_capacity(text.len());
+        let mut end = 0;
+        for (index, range) in self.ranges(text).into_iter().enumerate() {
+            all.push_str(text.get(end..range.start).unwrap_or_default());
+            let kept = kept.as_ref().and_then(|kept| kept.get(index));
+            all.push_str(
+                kept.and_then(|kept| text.get(kept.clone()))
+                    .unwrap_or_default(),
+            );
+            all.push_str(with);
+            end = range.end;
+        }
+        all.push_str(text.get(end..).unwrap_or_default());
+        all
+    }
+
     fn groups(&self, text: &str, group: usize) -> Vec<Range<usize>> {
         let Some(compiled) = self.compiled() else {
             return Vec::new();

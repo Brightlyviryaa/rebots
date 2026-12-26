@@ -7,7 +7,7 @@ use rakazo_api::realtime::Signals;
 use rakazo_api::rpc::Services;
 use rakazo_api::rpc::labs::Deployment;
 use rakazo_api::server::{App, answer};
-use rakazo_api::{Files, Outside};
+use rakazo_api::{DeviceFlows, Files, Outside};
 use rakazo_contract::Contract;
 use rakazo_core::environment::Environment;
 use rakazo_core::js::{parse_number, safe_integer};
@@ -96,6 +96,7 @@ async fn run() -> Result<(), StartError> {
         client: client.clone(),
         releases: Default::default(),
         outside: Outside::from_env(&env)?,
+        device_flows: DeviceFlows::new(&settings.auth_secret)?,
     };
     let app = App::new(settings, client, Arc::new(services), tasks.clone())?;
     let app = Arc::new(app);

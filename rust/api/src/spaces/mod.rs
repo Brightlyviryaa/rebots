@@ -1,6 +1,7 @@
 //! Making Spaces and finding a person's own. Mirrors the creating half of
 //! `packages/db/src/spaces/spaces.ts` and of `account/bootstrap-user.ts`.
 
+pub mod departure;
 pub mod enrollment;
 pub mod invites;
 pub mod members;

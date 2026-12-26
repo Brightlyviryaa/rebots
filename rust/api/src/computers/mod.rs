@@ -1,11 +1,13 @@
 //! The computers bots work on. Mirrors `packages/db/src/computers/computers.ts`.
 
 pub mod assign;
+mod retire;
 pub mod status;
 
 use rakazo_db::query::Queries;
 use rakazo_db::value::Timestamp;
 
+pub use self::retire::{Of, retire};
 use crate::rpc::error::Error;
 
 /// A stored computer.

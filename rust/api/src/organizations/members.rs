@@ -10,13 +10,18 @@ use rakazo_db::query::{Options, Queries, Scoped, Transaction};
 use rakazo_db::value::{Param, Timestamp};
 use serde_json::json;
 
-use super::{GUEST, Role, domains, manage, member_role, role};
+use super::{GUEST, Role, admin_required, domains, manage, member_role, role};
 use crate::auth::audit::{Change, Place};
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 
 fn not_found() -> Error {
     ClientError::new(Kind::NotFound, "Member not found").into()
+}
+
+fn owner_stays() -> Error {
+    let message = "The organization's owner cannot be removed or given another role";
+    ClientError::new(Kind::BadRequest, message).into()
 }
 
 /// Credits are counted in millionths of a dollar.
@@ -232,8 +237,7 @@ pub async fn set_role(
     let before = member_role(&tx, organization, member).await?;
     let before = before.ok_or_else(not_found)?;
     if before == Role::Owner {
-        let message = "The organization's owner cannot be removed or given another role";
-        return Err(ClientError::new(Kind::BadRequest, message).into());
+        return Err(owner_stays());
     }
     let sql = r#"UPDATE "member" SET "role" = $3 WHERE "organizationId" = $1 AND "userId" = $2
         RETURNING (SELECT "email" FROM "user" WHERE "id" = $2)"#;
@@ -244,6 +248,37 @@ pub async fn set_role(
     }
     tx.commit().await?;
     Ok((email, before))
+}
+
+/// The first step of removing someone, before any of their Spaces changes hands: they become a
+/// guest at once, who cannot create Spaces there, be added to others, or spend its credits. Leaving
+/// their Spaces finishes it. A removal that stopped part way is finished by asking again, which
+/// finds them a guest.
+pub async fn revoke(db: &Scoped, organization: &str, member: &str, by: &str) -> Result<(), Error> {
+    let tx = db.begin(Options::default()).await?;
+    manage(&tx, organization, by).await?;
+    if member == by {
+        return Err(admin_required().into());
+    }
+    let sql = r#"SELECT "role" FROM "member" WHERE "organizationId" = $1 AND "userId" = $2"#;
+    let row = tx.first(sql, &[&organization, &member]).await?;
+    if role(row.ok_or_else(not_found)?.try_get(0)?) == Role::Owner {
+        return Err(owner_stays());
+    }
+    // Written only once, or asking again would disturb the departures that have begun.
+    let sql = r#"UPDATE "member" SET "role" = $3 WHERE "organizationId" = $1 AND "userId" = $2 AND "role" <> $3"#;
+    tx.execute(sql, &[&organization, &member, &GUEST]).await?;
+    cancel_invitations_by(&tx, organization, member).await?;
+    // Nor can an invitation they got before bring them back.
+    let sql = r#"SELECT "email" FROM "user" WHERE "id" = $1"#;
+    if let Some(row) = tx.first(sql, &[&member]).await? {
+        let email = trim(row.try_get(0)?).to_lowercase();
+        let sql = r#"UPDATE "invitation" SET "status" = 'canceled'
+            WHERE "organizationId" = $1 AND "email" = $2 AND "status" = 'pending'"#;
+        tx.execute(sql, &[&organization, &email]).await?;
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Someone who can no longer invite leaves no invitation of theirs open.

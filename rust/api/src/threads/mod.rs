@@ -10,6 +10,7 @@ pub mod diagnosis;
 pub mod export;
 pub mod follow_up;
 pub mod group;
+pub mod history_prompt;
 pub mod live;
 pub mod messages;
 pub mod pages;

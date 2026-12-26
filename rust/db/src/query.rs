@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use rakazo_core::random;
 use tokio::time::Instant;
 use tokio_postgres::Row;
 
@@ -19,6 +20,8 @@ const TRANSACTION: Duration = Duration::from_secs(5);
 /// up to 15 seconds, and waiting for it counts.
 pub const THREAD_LOCK_TRANSACTION: Duration = Duration::from_secs(20);
 const ATTEMPTS: u32 = 3;
+/// The longest wait before the second attempt. The one before the third is up to twice as long.
+const MOMENT: Duration = Duration::from_millis(50);
 
 /// Where statements can run: a scope, each on its own, or a transaction, all or none of them.
 pub trait Queries: Send + Sync {
@@ -57,17 +60,21 @@ impl Retryable for Error {
     }
 }
 
-/// Runs work again when it lost a conflict.
+/// Runs work again when it lost a conflict, a moment later: work that lost to the same other work
+/// would otherwise meet again.
 pub async fn retry_conflicts<T, E, F>(mut work: impl FnMut() -> F) -> Result<T, E>
 where
     E: Retryable,
     F: Future<Output = Result<T, E>>,
 {
-    for _ in 1..ATTEMPTS {
+    for attempt in 1..ATTEMPTS {
         match work().await {
             Err(error) if error.can_run_again() => {}
             outcome => return outcome,
         }
+        let [chance] = random::bytes().unwrap_or_default();
+        let moment = MOMENT * attempt * u32::from(chance) / u32::from(u8::MAX);
+        tokio::time::sleep(moment).await;
     }
     work().await
 }

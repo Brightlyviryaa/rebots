@@ -1,5 +1,5 @@
-//! Organizations and their members. Mirrors `apps/api/src/routes/organizations.ts`, except what
-//! takes Spaces apart: `members/remove` and `remove` stay with the TypeScript API.
+//! Organizations and their members. Mirrors `apps/api/src/routes/organizations.ts`, except
+//! `remove`, which stays with the TypeScript API.
 
 use rakazo_contract::value::{Object, Value};
 use serde_json::json;
@@ -8,14 +8,15 @@ use super::{given, ok};
 use crate::auth::audit::{Change, Place};
 use crate::organizations::listing::POLICIES;
 use crate::organizations::{
-    admin_required, inventory, invitations, joining, listing, manage, members,
+    GUEST, admin_required, inventory, invitations, joining, listing, manage, members,
 };
 use crate::rpc::error::{Error, Refused};
 use crate::rpc::{Call, Handler, procedures};
 use crate::spaces;
+use crate::spaces::departure::{self, Way};
 use rakazo_db::query::{Options, Queries, Scoped};
 
-pub const PROCEDURES: [(&str, Handler); 15] = procedures![
+pub const PROCEDURES: [(&str, Handler); 16] = procedures![
     "organizations/integrations" => integrations,
     "organizations/list" => list,
     "organizations/create" => create,
@@ -24,6 +25,7 @@ pub const PROCEDURES: [(&str, Handler); 15] = procedures![
     "organizations/members/list" => list_members,
     "organizations/members/setBudget" => set_budget,
     "organizations/members/setRole" => set_role,
+    "organizations/members/remove" => remove_member,
     "organizations/members/addAllowedDomain" => add_domain,
     "organizations/members/removeAllowedDomain" => remove_domain,
     "organizations/invitations/create" => invite,
@@ -188,6 +190,55 @@ async fn set_role(call: Call, input: Value) -> Result<Value, Error> {
     }
     call.services.signals.organization_changed(organization);
     Ok(ok())
+}
+
+async fn remove_member(call: Call, input: Value) -> Result<Value, Error> {
+    let organization = given(&input, "organizationId");
+    let (member, own) = (given(&input, "userId"), &call.actor.user_id);
+    let db = system(&call, "remove someone from an organization");
+    members::revoke(&db, organization, member, own).await?;
+    let removed = depart(&call, &db, organization, member).await;
+    // The TypeScript API finds a guest and goes on from there.
+    if let Err(Error::Elsewhere) = removed {
+        return Err(Error::Elsewhere);
+    }
+    // They are a guest by now, whatever became of the rest, and lose sight of the organization.
+    let signals = &call.services.signals;
+    signals.organization_left(organization, member);
+    removed?;
+    Ok(ok())
+}
+
+/// Takes a guest out of all Spaces of the organization, and with that out of the organization.
+async fn depart(call: &Call, db: &Scoped, organization: &str, member: &str) -> Result<(), Error> {
+    let sql = r#"SELECT "spaceId" FROM "space_members" WHERE "organizationId" = $1 AND "userId" = $2
+        ORDER BY "createdAt", "id""#;
+    let way = Way::Organization(&call.actor.user_id);
+    for row in db.rows(sql, &[&organization, &member]).await? {
+        let space: String = row.try_get(0)?;
+        // Each is finished as it is committed, so that a failure in a later one loses nothing.
+        if let Some(departure) = departure::depart(call, &space, member, way).await? {
+            departure.finish().await;
+            // Who took the Space over sees it change.
+            call.services.signals.roster_changed(&[&space], &[]);
+        }
+    }
+    departure::forget_guest(db, organization, member).await?;
+    // Someone who accepted a new invitation meanwhile stays.
+    let sql =
+        r#"SELECT 1 FROM "member" WHERE "organizationId" = $1 AND "userId" = $2 AND "role" <> $3"#;
+    let stays = db.first(sql, &[&organization, &member, &GUEST]).await?;
+    if stays.is_none() {
+        let change = Change {
+            action: "organization.member.removed",
+            place: Place::Organization(organization),
+            target: Some(("user", member)),
+            label: None,
+            metadata: json!({}),
+        };
+        call.record(change).await;
+    }
+    Ok(())
 }
 
 async fn change_domain(call: Call, input: Value, add: bool) -> Result<Value, Error> {

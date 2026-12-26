@@ -1,25 +1,28 @@
-//! Spaces, their people and the settings they replace. Mirrors the parts of
-//! `apps/api/src/routes/spaces.ts` that take no content apart.
+//! Spaces, their people and the settings they replace. Mirrors `apps/api/src/routes/spaces.ts`,
+//! except `remove`, which stays with the TypeScript API.
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
 use serde_json::json;
 
+use super::availability::not_found;
 use super::{given, ok};
 use crate::auth::audit::{Change, Place};
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 use crate::spaces::enrollment::Enrollment;
 use crate::spaces::overrides::{self, Setting};
-use crate::spaces::{self, enter, invites, members, navigation, policy};
+use crate::spaces::{self, departure, enter, invites, members, navigation, policy};
 
-pub const PROCEDURES: [(&str, Handler); 14] = procedures![
+pub const PROCEDURES: [(&str, Handler); 16] = procedures![
     "spaces/list" => list,
     "spaces/create" => create,
     "spaces/rename" => rename,
     "spaces/members/list" => list_members,
     "spaces/members/setEnrollment" => set_enrollment,
     "spaces/members/add" => add_member,
+    "spaces/members/remove" => remove_member,
+    "spaces/members/leave" => leave,
     "spaces/invites/create" => invite,
     "spaces/invites/preview" => preview,
     "spaces/invites/accept" => accept,
@@ -143,6 +146,36 @@ async fn add_member(call: Call, input: Value) -> Result<Value, Error> {
         call.record(change).await;
     }
     Ok(ok())
+}
+
+async fn remove_member(call: Call, input: Value) -> Result<Value, Error> {
+    let (space, member) = (given(&input, "spaceId"), given(&input, "userId"));
+    enter(&call, space).await?;
+    let departure = departure::remove(&call, space, member).await?;
+    let change = Change {
+        target: Some(("user", member)),
+        ..done_in("space.member.removed", space)
+    };
+    call.record(change).await;
+    departure.finish().await;
+    Ok(ok())
+}
+
+async fn leave(call: Call, input: Value) -> Result<Value, Error> {
+    let space = given(&input, "spaceId");
+    let db = enter(&call, space).await?;
+    let departure = departure::leave(&call, space).await?;
+    call.record(done_in("space.member.left", space)).await;
+    departure.finish().await;
+    let seen = &call.actor.space_id;
+    let seen = if space == seen {
+        departure::fallback(&db, &call.actor.user_id, None).await?
+    } else {
+        Some(seen.clone())
+    };
+    let seen = seen.ok_or_else(not_found)?;
+    let shown = [("ok", Value::from(true)), ("activeSpaceId", seen.into())];
+    Ok(Object::from_iter(shown).into())
 }
 
 async fn invite(call: Call, input: Value) -> Result<Value, Error> {

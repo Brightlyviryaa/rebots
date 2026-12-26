@@ -131,12 +131,13 @@ macro_rules! procedures {
 pub(crate) use procedures;
 
 /// Procedures that depend on or change what an organization pays, which the TypeScript API still does.
-const BILLED: [&str; 5] = [
+const BILLED: [&str; 6] = [
     "apiKeys/create",
     "feedback/submit",
     "onboarding/checklist",
     "onboarding/signupSurvey",
     "organizations/invitations/accept",
+    "organizations/members/remove",
 ];
 /// Parts of the contract the TypeScript API still answers wherever organizations pay.
 const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
@@ -181,9 +182,16 @@ const PUSHED: [&str; 4] = [
     "notifications/registerWorkActivityStarts",
     "notifications/unregisterPush",
 ];
-/// Says or changes what a bot does in meetings, which the TypeScript API still knows where they
-/// are on.
-const MEETING: [&str; 3] = ["bots/archive", "bots/get", "bots/setAccess"];
+/// Says or changes what a bot does in meetings, or ends those of someone who leaves. The TypeScript
+/// API still does that where they are on.
+const MEETING: [&str; 6] = [
+    "bots/archive",
+    "bots/get",
+    "bots/setAccess",
+    "organizations/members/remove",
+    "spaces/members/leave",
+    "spaces/members/remove",
+];
 /// Signs in to a site in a protected browser, which only the TypeScript API can open.
 const PROTECTED: &str = "organizations/vault/signIn";
 /// Procedures that answer what this server offers the person. The TypeScript API still knows it
@@ -220,7 +228,7 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 48] = [
+const SEALED: [&str; 51] = [
     "bootstrap",
     "bots/create",
     "bots/createFromTemplate",
@@ -257,6 +265,7 @@ const SEALED: [&str; 48] = [
     "models/setBackups",
     "models/setDefault",
     "models/setRole",
+    "organizations/members/remove",
     "pages/get",
     "pages/setVisibility",
     "preferences/adoptTimezone",
@@ -264,6 +273,8 @@ const SEALED: [&str; 48] = [
     "routines/create",
     "routines/update",
     "spacePolicy/save",
+    "spaces/members/leave",
+    "spaces/members/remove",
     "threads/answer",
     "threads/react",
     "threads/send",

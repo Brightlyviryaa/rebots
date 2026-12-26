@@ -1,17 +1,15 @@
 //! Writes a change to a bot, and says it in the bot's chats. Mirrors
-//! `packages/db/src/bots/bot-update.ts` and the retiring of members' computers in
-//! `packages/db/src/computers/computers.ts`.
+//! `packages/db/src/bots/bot-update.ts`.
 
 use rakazo_contract::value::Value;
 use rakazo_core::client_error::Kind;
 use rakazo_db::columns::Columns;
 use rakazo_db::query::{Queries, Transaction};
 use rakazo_db::value::{Param, Timestamp};
-use serde_json::Map;
 
 use super::instructions::{self, Next};
 use super::{Control, assert_can_change, refused, thread_of};
-use crate::jobs::{self, Job};
+use crate::computers;
 use crate::organizations::lock;
 use crate::routes::space_owner;
 use crate::rpc::Call;
@@ -19,9 +17,6 @@ use crate::rpc::error::Error;
 use crate::spaces::policy::Policy;
 use crate::threads::messages::Reader;
 use crate::threads::{Event, append, locking, reads};
-
-/// How often deleting a computer is tried.
-const CLEANUP_ATTEMPTS: i16 = 20;
 
 #[derive(Default)]
 pub struct Change<'a> {
@@ -160,7 +155,7 @@ pub async fn write(
         assert_can_change(&tx, actor, bot_id, &bot).await?;
     }
     if change.private == Some(false) {
-        retire_computers(&tx, bot_id).await?;
+        computers::retire(&tx, computers::Of::Bot(bot_id)).await?;
     }
     change.assert_unlocked(call, &tx, bot_id).await?;
     if let Some(next) = change.instructions.take() {
@@ -277,34 +272,6 @@ async fn assert_idle(tx: &Transaction, bot_id: &str, switching: bool) -> Result<
     if tx.first(sql, &[&bot_id]).await?.is_some() {
         let message = "Wait for this bot to finish before changing who sees its chats.";
         return Err(refused(Kind::Conflict, message));
-    }
-    Ok(())
-}
-
-/// Takes the computers that members had in their own chats off the bot, and has a worker delete
-/// each with its machine and files. A member who comes back gets a fresh one.
-async fn retire_computers(tx: &Transaction, bot_id: &str) -> Result<(), Error> {
-    let sql = r#"UPDATE "computers" SET "scopeKey" = 'retired:' || "id", "memberBotId" = NULL
-        WHERE "memberBotId" = $1 AND "scope" = 'member' RETURNING "id", "spaceId", "userId""#;
-    for row in tx.rows(sql, &[&bot_id]).await? {
-        let id: String = row.try_get(0)?;
-        let key = format!("computer.member-cleanup:{id}");
-        let payload = [
-            ("spaceId", row.try_get(1)?),
-            ("userId", row.try_get(2)?),
-            ("computerId", id),
-        ];
-        let payload = payload.map(|(name, id)| (name.to_owned(), id.into()));
-        let job = Job {
-            attempts: Some(CLEANUP_ATTEMPTS),
-            ..Job::new(
-                "computer.member-cleanup",
-                Map::from_iter(payload),
-                &key,
-                Timestamp::now(),
-            )
-        };
-        jobs::enqueue(tx, job).await?;
     }
     Ok(())
 }

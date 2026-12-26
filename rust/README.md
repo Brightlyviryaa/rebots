@@ -144,7 +144,9 @@ them in object storage passes everything about files on.
 
 Stopping work, emptying a chat and archiving are passed on where a computer that is on has to be
 stopped too, where a lesson is being shown on its screen, or where a memory service has to forget
-the chat. Nothing is changed before that is known.
+the chat. So is taking someone out of a Space whose work is on such a computer, who controls a
+screen there, or whose browser is paired while a computer of the Space is on. Nothing is changed
+before that is known, except that someone taken out of an organization is a guest of it by then.
 
 `api/generated` holds the model catalog, what each provider of models and computers needs, the
 built-in skills and connector names; `packages/adapters/src/rust-adapter-fixtures.test.ts` writes all
@@ -452,6 +454,9 @@ All deliberate:
   mentioned.
 - Deciding on a proposed tool server does not ask for its product's page, which TypeScript reads
   and does not use there. What its tools say of themselves is stored without spaces at the end.
+- The pairing of a browser ends together with its owner's place in the Space, not after it. The
+  computers of private chats that end with it are deleted by a worker.
+- Work that lost a conflict in the database is tried again a moment later instead of at once.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

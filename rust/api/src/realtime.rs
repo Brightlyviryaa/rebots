@@ -10,6 +10,7 @@ use rakazo_db::Database;
 use rakazo_db::error::Error;
 use rakazo_db::outage::Outage;
 use rakazo_db::query::Queries;
+use rakazo_db::value::Param;
 use serde_json::json;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
@@ -146,14 +147,24 @@ impl Signals {
 
     /// Tells each full member of an organization that its members or settings changed.
     pub fn organization_changed(&self, organization_id: &str) {
+        self.members_changed(organization_id, None);
+    }
+
+    /// The same, and tells who was removed from it.
+    pub fn organization_left(&self, organization_id: &str, user_id: &str) {
+        self.members_changed(organization_id, Some(user_id.to_owned()));
+    }
+
+    fn members_changed(&self, organization_id: &str, also: Option<String>) {
         let signals = self.clone();
         let organization_id = organization_id.to_owned();
         self.tasks.spawn(inherit(async move {
             let system = signals.db.system("signal an organization's members");
             let publish = async || {
-                let sql =
-                    r#"SELECT "userId" FROM "member" WHERE "organizationId" = $1 AND "role" <> $2"#;
-                for row in system.rows(sql, &[&organization_id, &GUEST]).await? {
+                let sql = r#"SELECT "userId" FROM "member" WHERE "organizationId" = $1 AND "role" <> $2
+                    UNION SELECT $3::text WHERE $3::text IS NOT NULL"#;
+                let params: [&dyn Param; 3] = [&organization_id, &GUEST, &also];
+                for row in system.rows(sql, &params).await? {
                     let topic = format!("organization-changes:{}", row.try_get::<_, &str>(0)?);
                     signals.publish(&topic, "").await?;
                 }

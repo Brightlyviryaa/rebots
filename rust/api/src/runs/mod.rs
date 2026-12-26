@@ -1,6 +1,7 @@
 //! Has runs start. Mirrors `packages/adapters/src/runs/wakeups/wake-run.ts` and the handing over in
 //! `run-wakeup.ts` beside it.
 
+pub mod continuation;
 pub mod ended;
 pub mod stop;
 pub mod superseded;

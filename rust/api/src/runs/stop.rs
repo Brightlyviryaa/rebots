@@ -33,6 +33,8 @@ pub struct Which<'a> {
     pub card: Option<&'a str>,
     /// This run of this routine.
     pub routine: Option<(&'a str, &'a str)>,
+    /// What goes on in this Space as this person.
+    pub person: Option<(&'a str, &'a str)>,
 }
 
 /// Whether `run` is work of one of the chats the parameter holds.
@@ -47,8 +49,8 @@ pub fn of_chats(chats: &str) -> String {
 pub struct Run {
     pub id: String,
     task: String,
-    bot: String,
-    thread: String,
+    pub bot: String,
+    pub thread: String,
     trigger: String,
     /// The message it began with.
     source: Option<String>,
@@ -87,14 +89,18 @@ async fn mark(
             AND ($3::text[] IS NULL OR run."botId" = ANY($3)) AND ($4::text IS NULL
                 OR run."trigger" = 'helper' AND run."sourceMessageId" = $4)
             AND ($5::text IS NULL OR run."id" = $5 AND run."routineId" = $6)
+            AND ($8::text IS NULL OR run."spaceId" = $8 AND run."userId" = $9)
         RETURNING run."id", run."taskId", run."botId", run."threadId", run."trigger", run."sourceMessageId",
             run."routineId", (SELECT "name" FROM "routines" WHERE "id" = run."routineId"), run."createdAt""#
     );
     let (run, routine) = which.routine.unzip();
+    let (space, person) = which.person.unzip();
     let Which {
         chats, bots, card, ..
     } = which;
-    let params: [&dyn Param; 7] = [&now, &chats, &bots, &card, &run, &routine, &releases];
+    let params: [&dyn Param; 9] = [
+        &now, &chats, &bots, &card, &run, &routine, &releases, &space, &person,
+    ];
     let mut runs = Vec::new();
     for row in tx.rows(&sql, &params).await? {
         let routine: Option<String> = row.try_get(6)?;
@@ -264,7 +270,12 @@ pub async fn stop(
 
 /// Says in the run's chat that it ended. The event also takes the place of those that told how it
 /// went on, so that nobody who read them takes what comes next for old.
-async fn cancelled(call: &Call, tx: &Transaction, run: &Run, at: Timestamp) -> Result<i32, Error> {
+pub async fn cancelled(
+    call: &Call,
+    tx: &Transaction,
+    run: &Run,
+    at: Timestamp,
+) -> Result<i32, Error> {
     let event = Event {
         space_id: &call.actor.space_id,
         thread_id: &run.thread,

@@ -1455,6 +1455,7 @@ dependencies = [
  "indexmap",
  "jiff",
  "percent-encoding",
+ "rakazo-connectors",
  "rakazo-contract",
  "rakazo-core",
  "rakazo-db",
@@ -1471,6 +1472,27 @@ dependencies = [
  "unicode-normalization",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "rakazo-connectors"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "hex",
+ "hmac",
+ "http",
+ "indexmap",
+ "jiff",
+ "percent-encoding",
+ "rakazo-core",
+ "rakazo-mcp",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "url",
 ]
 
 [[package]]

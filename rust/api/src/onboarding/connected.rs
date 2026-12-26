@@ -7,15 +7,19 @@ use rakazo_contract::value::Value;
 use rakazo_db::columns::Columns;
 use rakazo_db::query::Queries;
 use rakazo_db::value::Param;
+use tokio::time::Instant;
 
+use super::LISTING;
 use super::opened;
-use crate::integrations::apps::{PRESETS, connected};
+use crate::integrations::apps::{PRESETS, called, connected};
+use crate::integrations::connected_prompt;
+use crate::integrations::connections::Id;
+use crate::integrations::connections::catalog::of_provider;
 use crate::integrations::permits::allow_signed_in;
 use crate::integrations::presets::{endpoint, preset};
 use crate::integrations::servers::app_card::{changed, give, target};
 use crate::integrations::servers::cards::{lock_assignments, lock_servers};
 use crate::integrations::servers::probe::tool_name;
-use crate::integrations::{connected_prompt, offers_apps};
 use crate::organizations::item_in;
 use crate::routes::given;
 use crate::rpc::Call;
@@ -29,8 +33,6 @@ use crate::threads::{Event, append, assert_visible, hold, locking};
 
 /// Work that goes on is recorded once for each card.
 const NONCE: &str = "app-connected:";
-/// The providers whose apps can be connected where they are set up.
-const PROVIDERS: [&str; 3] = ["composio", "pipedream", "digitalocean"];
 
 /// The run a card came from, when it is the member's own in this chat.
 struct Origin {
@@ -71,7 +73,7 @@ async fn found(
     signed_in: Option<&SignedIn<'_>>,
 ) -> Result<Option<Connected>, Error> {
     let provider = given(input, "provider");
-    let connector = input.at("connectorId").as_str().unwrap_or(PROVIDERS[0]);
+    let connector = input.at("connectorId").as_str().unwrap_or(Id::USUAL.name());
     if connector == PRESETS {
         let Some(preset) = preset(provider) else {
             return Ok(None);
@@ -90,16 +92,22 @@ async fn found(
         let is_connected = preset.is_connected(call).await?;
         return Ok(is_connected.then(|| connected(&preset.name)));
     }
-    if !PROVIDERS.contains(&connector) {
+    let Some(id) = Id::of(connector) else {
         return Ok(None);
-    }
+    };
     // Its provider says what is connected.
-    if offers_apps(call).await? {
-        return Err(Error::Elsewhere);
-    }
+    let apps = of_provider(call, id, provider, Instant::now() + LISTING).await?;
+    let app = called(&apps, provider, |app| (&app.slug, &app.name));
+    let slug = app.map_or(provider, |app| &app.slug);
+    let connected = |shared| Connected {
+        slug: slug.to_owned(),
+        name: app.map_or(provider, |app| &app.name).to_owned(),
+        shared,
+    };
     let asked = input.at("organizationConnectionId").as_str();
     let Some(asked) = asked.filter(|id| !id.is_empty()) else {
-        return Ok(None);
+        let is_connected = app.is_some_and(|app| app.connected);
+        return Ok(is_connected.then(|| connected(None)));
     };
     let sql = format!(
         r#"SELECT item."id" FROM "connections" AS item WHERE item."id" = $3 AND item."connectorId" = $4
@@ -107,14 +115,10 @@ async fn found(
         item_in("item", "$1", "$2")
     );
     let (space, user) = (&call.actor.space_id, &call.actor.user_id);
-    let params: [&dyn Param; 5] = [space, user, &asked, &connector, &provider];
+    let params: [&dyn Param; 5] = [space, user, &asked, &connector, &slug];
     let row = call.db.first(&sql, &params).await?;
     let shared: Option<String> = row.map(|row| row.try_get(0)).transpose()?;
-    Ok(shared.map(|shared| Connected {
-        slug: provider.to_owned(),
-        name: provider.to_owned(),
-        shared: Some(shared),
-    }))
+    Ok(shared.map(|shared| connected(Some(shared))))
 }
 
 /// The group chat a card is in, and its bots.

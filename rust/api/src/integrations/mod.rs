@@ -16,20 +16,8 @@ pub mod submissions;
 use rakazo_db::query::Queries;
 
 use crate::organizations::item_in;
-use crate::rpc::Call;
 use crate::rpc::error::Error;
 use crate::spaces::policy::Policy;
-
-/// Whether a provider of managed app connections is set up. Those are still the TypeScript API's.
-pub async fn offers_apps(call: &Call) -> Result<bool, Error> {
-    if call.services.site.connects_apps {
-        return Ok(true);
-    }
-    // The clients for signing in to tool servers are kept there too.
-    let sql = r#"SELECT 1 FROM "integration_provider_configs" WHERE "id" <> $1 LIMIT 1"#;
-    let clients = servers::default_clients::ROW;
-    Ok(call.db.first(sql, &[&clients]).await?.is_some())
-}
 
 /// Holds for a member's own `item` that they use in the Space. `places` names the table and column
 /// that list the Spaces it was added to. The parameters are the Space and the member.

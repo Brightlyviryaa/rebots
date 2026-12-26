@@ -152,7 +152,7 @@ impl Auth {
 }
 
 /// `URLSearchParams.set`: in the place of the first one of this name, and of no other.
-fn set_query(url: &mut Url, name: &str, value: &str) {
+pub fn set_query(url: &mut Url, name: &str, value: &str) {
     let mut pairs: Vec<(String, String)> = Vec::new();
     let mut is_set = false;
     for (known, old) in url.query_pairs() {

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use bytes::Bytes;
-use http::{Request, StatusCode};
+use http::{HeaderMap, Request, StatusCode};
 use http_body_util::LengthLimitError;
 use tokio::time::{Instant, timeout_at};
 
@@ -15,6 +15,7 @@ use crate::upstream::HttpClient;
 /// An answer whose body may have failed to arrive.
 pub struct Answered {
     pub status: StatusCode,
+    pub headers: HeaderMap,
     pub body: Result<Bytes, Failure>,
 }
 
@@ -68,13 +69,17 @@ pub async fn fetch(
         .await
         .map_err(late)?
         .map_err(|error| failed(&error))?;
-    let status = answer.status();
-    let body = match timeout_at(end, read_limited(answer.into_body(), max_bytes)).await {
+    let (head, body) = answer.into_parts();
+    let body = match timeout_at(end, read_limited(body, max_bytes)).await {
         Ok(read) => read.map_err(|error| match error.downcast::<LengthLimitError>() {
             Ok(error) => Failure::named(TOO_LONG, error.to_string()),
             Err(error) => Failure::of(error.as_ref()),
         }),
         Err(elapsed) => Err(late(elapsed)),
     };
-    Ok(Answered { status, body })
+    Ok(Answered {
+        status: head.status,
+        headers: head.headers,
+        body,
+    })
 }

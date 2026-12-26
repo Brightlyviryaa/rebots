@@ -67,6 +67,11 @@ impl Environment {
         self.0.get(name).cloned()
     }
 
+    /// What is set, by name.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+
     /// Adds the nearest `.env` at or above `from`. What the process was given wins.
     pub fn load_root(&mut self, from: &Path) -> Result<(), String> {
         let is = |name: &str, value: &str| self.0.get(name).is_some_and(|own| own == value);

@@ -20,7 +20,7 @@ fn refused(message: &str) -> Error {
     ClientError::new(Kind::Forbidden, message).into()
 }
 
-fn not_allowed() -> Error {
+pub fn not_allowed() -> Error {
     refused("This Space's owner hasn't allowed this tool")
 }
 

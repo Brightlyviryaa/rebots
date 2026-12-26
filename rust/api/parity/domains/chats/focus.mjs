@@ -98,8 +98,8 @@ export const steps = [
   dismiss("several", { name: "again" }),
   dismiss("private", { as: "bob" }),
   dismiss("hidden", { as: "bob" }),
-  // A choice of what a provider's apps are for is the TypeScript API's to answer.
-  choose("hidden", "day", { native: false, serverWide: true, before: provided }),
+  // A provider that cannot be asked offers nothing.
+  choose("hidden", "day", { serverWide: true, before: provided }),
   choose("greeted", "day", { serverWide: true, before: unprovided }),
   ...["start", "promptFocus", "dismissFocus"].map((name) => missing(`onboarding/${name}`)),
   missing("onboarding/choose", { optionId: "day" }),

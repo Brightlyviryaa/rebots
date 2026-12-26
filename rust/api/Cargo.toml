@@ -22,6 +22,7 @@ indexmap.workspace = true
 if-addrs = "0.16.0"
 jiff.workspace = true
 percent-encoding.workspace = true
+rakazo-connectors.workspace = true
 rakazo-contract.workspace = true
 rakazo-core.workspace = true
 rakazo-db.workspace = true

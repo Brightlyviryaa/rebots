@@ -4,10 +4,14 @@
 pub mod connected;
 pub mod first_bot;
 
+use std::time::Duration;
+
 use rakazo_contract::value::{Object, Value};
 use rakazo_db::query::{Queries, Transaction};
+use tokio::time::Instant;
 
-use crate::integrations;
+use crate::integrations::apps::{called, card};
+use crate::integrations::connections::catalog::of_all;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 use crate::threads::messages::Reader;
@@ -17,21 +21,48 @@ use crate::threads::{Event, Note, append, blocks::kind, hold, locking, note};
 
 /// The answer of a question that was put away.
 const DISMISSED: &str = "_dismissed";
-const OPTIONS: [(&str, &str, &str, &str); 4] = [
-    ("day", "A", "Day-to-day work", "Slack, calendar, and email"),
-    ("inbox", "B", "Inbox & email", "Email and calendar"),
-    (
-        "research",
-        "C",
-        "Research & writing",
-        "The web, notes, and docs",
-    ),
-    (
-        "everything",
-        "D",
-        "A bit of everything",
-        "Slack, calendar, and email",
-    ),
+
+/// How long providers may take to list their apps.
+const LISTING: Duration = Duration::from_secs(15);
+
+/// What a bot can be wanted for.
+struct Focus {
+    id: &'static str,
+    letter: &'static str,
+    label: &'static str,
+    summary: &'static str,
+    apps: [&'static str; 3],
+}
+
+const FOCUSES: [Focus; 4] = [
+    Focus {
+        id: "day",
+        letter: "A",
+        label: "Day-to-day work",
+        summary: "Slack, calendar, and email",
+        apps: ["slack", "gmail", "googlecalendar"],
+    },
+    Focus {
+        id: "inbox",
+        letter: "B",
+        label: "Inbox & email",
+        summary: "Email and calendar",
+        apps: ["gmail", "googlecalendar", "slack"],
+    },
+    Focus {
+        id: "research",
+        letter: "C",
+        label: "Research & writing",
+        summary: "The web, notes, and docs",
+        apps: ["hackernews", "notion", "googledocs"],
+    },
+    Focus {
+        id: "everything",
+        letter: "D",
+        label: "A bit of everything",
+        summary: "Slack, calendar, and email",
+        apps: ["slack", "gmail", "googlecalendar"],
+    },
 ];
 
 /// The bot an input names, archived or not, and the member's chat with it.
@@ -48,10 +79,9 @@ async fn add(
     call: &Call,
     tx: &Transaction,
     (bot, thread): (&str, &str),
-    block: Object,
+    blocks: Vec<Value>,
     unread: bool,
 ) -> Result<i32, Error> {
-    let blocks = vec![Value::from(block)];
     let db = &call.services.db;
     let said = Note {
         thread_id: thread,
@@ -67,21 +97,34 @@ async fn add(
     append(db, tx, event).await
 }
 
-/// Says something in the bot's name.
-async fn post(call: &Call, chat: (&str, &str), text: &str, unread: bool) -> Result<(), Error> {
-    let block = [("kind", "text"), ("text", text)].into_iter().collect();
+async fn post(
+    call: &Call,
+    chat: (&str, &str),
+    blocks: Vec<Value>,
+    unread: bool,
+) -> Result<(), Error> {
     let tx = call.db.begin(Default::default()).await?;
-    let seq = add(call, &tx, chat, block, unread).await?;
+    let seq = add(call, &tx, chat, blocks, unread).await?;
     tx.commit().await?;
     call.services.signals.thread_changed(chat.1, seq);
     Ok(())
 }
 
+/// Says something in the bot's name.
+async fn say(call: &Call, chat: (&str, &str), text: &str, unread: bool) -> Result<(), Error> {
+    let block = Object::from_iter([("kind", "text"), ("text", text)]);
+    post(call, chat, vec![block.into()], unread).await
+}
+
 /// Asks what the bot is wanted for first, unless the chat went on already.
 pub async fn prompt_focus(call: &Call, input: &Value) -> Result<(), Error> {
     let (bot, thread) = opened(call, input).await?;
-    let options = OPTIONS.map(|(id, letter, label, _)| {
-        let option = [("id", id), ("letter", letter), ("label", label)];
+    let options = FOCUSES.map(|focus| {
+        let option = [
+            ("id", focus.id),
+            ("letter", focus.letter),
+            ("label", focus.label),
+        ];
         Value::from(option.into_iter().collect::<Object>())
     });
     let block: Object = [
@@ -102,7 +145,8 @@ pub async fn prompt_focus(call: &Call, input: &Value) -> Result<(), Error> {
     if row.try_get(0)? {
         return Ok(());
     }
-    let seq = add(call, &tx, (&bot, &thread), block, false).await?;
+    let blocks = vec![block.into()];
+    let seq = add(call, &tx, (&bot, &thread), blocks, false).await?;
     tx.commit().await?;
     call.services.signals.thread_changed(&thread, seq);
     Ok(())
@@ -156,15 +200,12 @@ pub async fn dismiss_focus(call: &Call, input: &Value) -> Result<(), Error> {
     Ok(())
 }
 
-/// Answers the question and says how the bot goes on. Where apps can be connected through a
-/// provider the TypeScript API answers, as it also suggests those.
+/// Answers the question and says how the bot goes on: with the apps that help it most, where
+/// there are any to connect.
 pub async fn choose_focus(call: &Call, input: &Value, option: &str) -> Result<(), Error> {
-    let chosen = OPTIONS.iter().find(|(id, ..)| *id == option);
-    let (.., summary) = chosen.ok_or(Error::Missing)?;
+    let focus = FOCUSES.iter().find(|focus| focus.id == option);
+    let Focus { summary, apps, .. } = focus.ok_or(Error::Missing)?;
     let (bot, thread) = opened(call, input).await?;
-    if integrations::offers_apps(call).await? {
-        return Err(Error::Elsewhere);
-    }
     let chat = (bot.as_str(), thread.as_str());
     if !answer(call, chat, option, true).await? {
         return Ok(());
@@ -172,8 +213,30 @@ pub async fn choose_focus(call: &Call, input: &Value, option: &str) -> Result<()
     let text = format!(
         "Got it. {summary}. I’ll see what’s already connected so I don’t make you set something up twice."
     );
-    post(call, chat, &text, false).await?;
-    post(call, chat, "What would you like to work on first?", true).await
+    say(call, chat, &text, false).await?;
+    let offered = of_all(call, Instant::now() + LISTING).await;
+    let found = apps.iter().filter_map(|name| {
+        let found = called(&offered, name, |(_, app)| (&app.slug, &app.name));
+        found.map(|(id, app)| (app.name.as_str(), Value::from(card(id.name(), app))))
+    });
+    let (names, cards): (Vec<&str>, Vec<Value>) = found.unzip();
+    let count = match cards.len() {
+        0 => return say(call, chat, "What would you like to work on first?", true).await,
+        1 => "one",
+        2 => "two",
+        _ => "three",
+    };
+    let named = match names.as_slice() {
+        [first @ .., last] if !first.is_empty() => format!("{}, and {last}", first.join(", ")),
+        names => names.concat(),
+    };
+    let text = format!(
+        "{named} are a good place to start. Connect them here and I’ll use what you already have."
+    );
+    say(call, chat, &text, true).await?;
+    post(call, chat, cards, true).await?;
+    let text = format!("Hit those {count} and I’ll start pulling the picture.");
+    say(call, chat, &text, true).await
 }
 
 /// Whether the bot is the Space's oldest one.

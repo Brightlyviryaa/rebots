@@ -15,6 +15,7 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 | API contract: validation, wire format      | `packages/contracts`, oRPC, Zod         | `contract`   |
 | Database connections, scopes, encryption   | `packages/db/src/{database,encryption}` | `db`         |
 | Tool servers (MCP): sign-in, their tools   | `packages/adapters/src/mcp`, MCP SDK    | `mcp`        |
+| Apps connected through a provider          | `packages/adapters/src/providers`       | `connectors` |
 | Bots' pictures, marks drawn on pictures    | `packages/core/src/avatars`, sharp      | `images`     |
 | Sessions and the front of the API          | `apps/api/src/{auth,http}`              | `api`        |
 | Procedures named in `api/src/routes`       | `apps/api/src/routes`                   | `api`        |
@@ -131,7 +132,7 @@ its seed too; `[rounds] [seed]` repeats a run.
 else on, streams and upgrades included. It takes the TypeScript API's settings.
 
 It also passes on a call to a ported procedure that asks for something not ported yet, such as a
-routine that watches an app or the apps of a configured provider, and one whose session it cannot judge by reading alone: one to extend
+routine that watches an app, and one whose session it cannot judge by reading alone: one to extend
 or end, one that opens no organization yet, or one of an account that may not sign in. The
 TypeScript API has to trust the address `rakazo-api` calls from (`TRUSTED_PROXIES`), because the
 caller's address arrives in `CLIENT_IP_HEADER`.
@@ -163,8 +164,8 @@ and prints every difference in what they answer, log, signal and store. It adds 
 leaves them, so use a database made for this. Names after the folder run only those domains;
 `outage` runs only when named, because it closes the database to everyone, and so do `live-models`,
 `model-probes`, `plan-limits`, `phone-alerts`, `favicons`, `tool-servers`, `tool-sign-ins`,
-`tool-accounts`, `tool-sources` and `plugins`, because both APIs then reach only the services that
-`api/parity/providers.mjs` stands in for.
+`tool-accounts`, `tool-sources`, `plugins`, `app-connections` and `suggested-apps`, because both APIs
+then reach only the services that `api/parity/providers.mjs` stands in for.
 
 Requests to providers go through `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` when they are set, and
 the address is checked first, as in `packages/adapters/src/network`. The deployment's own services
@@ -228,6 +229,18 @@ compares what the two ask GitHub for and make of random repositories and lists:
 cargo build -p rakazo-api --example plugins
 node --import tsx api/parity/plugins.mjs target/debug/examples/plugins
 ```
+
+## Connected apps
+
+`rakazo-connectors` asks Composio, Pipedream and DigitalOcean's Action Gateway which apps there are,
+which accounts someone signed in to and what tools these have, and begins and ends sign-ins, as
+`packages/adapters/src/providers/integration` does. None of the three has an official client for
+Rust, so it speaks their HTTP interfaces itself. Running a tool is not in it.
+`api/src/integrations/connections` keeps what was connected.
+
+`api/parity/app-providers.mjs` stands in for all three, with accounts that steps finish, end or
+take away while an API is asking. The domains `app-connections` and `suggested-apps` also compare
+what both sides asked the providers for and which accounts are left there.
 
 ## Logging
 
@@ -344,6 +357,14 @@ All deliberate:
 - What GitHub answers in another shape than it documents is a plugin that cannot be read. TypeScript
   fails with a server error. Plugins that are being read share 256 MiB, and at most 1,000 that could
   not be previewed are left out of the list. What GitHub answers is read as UTF-8 whatever it says.
+- Composio is asked without its SDK, so it gets no usage reports, npm is not asked for a newer version
+  of it, and a key saved in `~/.composio` is not read. A Composio key that cannot be sent as a header
+  keeps the API from starting.
+- An answer of a provider of apps is refused when it sends the API elsewhere, is over 32 MiB (2 MiB
+  from Pipedream and DigitalOcean) or names no session or connection it began. TypeScript takes a
+  sign-in without a name at DigitalOcean for a finished one. Composio is not asked about an account
+  it did not name.
+- The end of a sign-in page is read only with its time zone.
 - A `PLUGIN_GITHUB_TOKEN` that cannot be sent as a header stops the start of the API.
 - Deciding on a proposed tool server does not ask for its product's page, which TypeScript reads
   and does not use there. What its tools say of themselves is stored without spaces at the end.

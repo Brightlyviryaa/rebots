@@ -26,6 +26,7 @@ use crate::auth::audit::{self, Caller, Change, procedure_event};
 use crate::auth::session::{Actor, Member};
 use crate::config::Site;
 use crate::favicons::Favicons;
+use crate::integrations::connections::Apps;
 use crate::integrations::plugins::marketplace::Marketplace;
 use crate::integrations::sources::device_flow::DeviceFlows;
 use crate::models::outside::Outside;
@@ -74,6 +75,8 @@ pub struct Services {
     /// Sign-ins to apps that members finish on another device.
     pub device_flows: DeviceFlows,
     pub marketplace: Marketplace,
+    /// The providers through which members connect apps.
+    pub apps: Apps,
 }
 
 /// One procedure call of a signed-in member. Work that goes on after its answer takes a copy.
@@ -132,11 +135,16 @@ const BILLED: [&str; 5] = [
 /// Parts of the contract the TypeScript API still answers wherever organizations pay.
 const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
 /// Events for a product analytics provider, which the TypeScript API still sends.
-const TRACKED: [&str; 14] = [
+const TRACKED: [&str; 19] = [
     "analytics/",
     "bots/create",
     "bots/duplicate",
     "bots/update",
+    "connections/begin",
+    "connections/catalog",
+    "connections/complete",
+    "connections/reconnectOrganization",
+    "connections/revoke",
     "externalConversations/answer",
     "models/disconnect",
     "onboarding/choose",
@@ -238,10 +246,11 @@ const SEALED: [&str; 37] = [
 ];
 
 /// Parts of the contract that read or store such secrets in all they do.
-const SEALED_PARTS: [&str; 7] = [
+const SEALED_PARTS: [&str; 8] = [
     "agentSecrets/",
     "autoReview/",
     "botSecrets/",
+    "connections/",
     "mcp/defaultClients/",
     "mcp/oauth/",
     "mcp/servers/",

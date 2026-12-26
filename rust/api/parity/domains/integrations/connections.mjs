@@ -52,9 +52,9 @@ export const steps = [
   call("catalog", "ann", { connectorId: "composio" }),
   call("tools", "ann", { connectorId: "composio", provider: "gmail" }),
   call("tools", "bob", { connectorId: "", provider: "" }),
-  // Shared ones may have to be asked for at their provider.
-  list("ann", { native: false }),
-  list("cat", { native: false }),
+  // Nobody can say whether the shared ones still work, as no provider is set up.
+  list("ann"),
+  list("cat"),
   rename("ann", "own", "  My\n mail "),
   rename("ann", "own", ""),
   rename("ann", "own", "x".repeat(200)),

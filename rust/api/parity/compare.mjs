@@ -32,7 +32,15 @@ const tagOf = (side, index) => `${side[0]}${run}${index}x`;
 // An outage takes most of a minute and everyone else's connections, and the others need stand-ins
 // for services outside, so all are run by name.
 const LIVE = [
-  ...["favicons", "live-models", "model-probes", "phone-alerts", "plan-limits"],
+  ...[
+    "app-connections",
+    "suggested-apps",
+    "favicons",
+    "live-models",
+    "model-probes",
+    "phone-alerts",
+    "plan-limits",
+  ],
   ...["plugins", "tool-accounts", "tool-servers", "tool-sign-ins", "tool-sources"],
 ];
 /** The file of each part of the contract, by its name. */
@@ -43,6 +51,10 @@ const domains = new Map(
 );
 const files = [...domains.keys()].filter((domain) => ![...LIVE, "outage"].includes(domain));
 const outside = asked.some((domain) => LIVE.includes(domain)) ? await providers() : {};
+/** What a part of the contract can only be compared with. */
+const settings = await Promise.all(
+  asked.map(async (domain) => (await import(`./domains/${domains.get(domain)}`)).settings),
+);
 const ports = { typescript: 3951, rust: 3952 };
 const data = mkdtempSync(join(tmpdir(), "rakazo-api-parity-"));
 const env = {
@@ -69,6 +81,7 @@ const env = {
   RAKAZO_UPDATER_TOKEN: UPDATER.token,
   RAKAZO_LIVE_MODEL_CATALOG: "off",
   ...outside,
+  ...Object.assign({}, ...settings),
   ...JSON.parse(PARITY_ENV),
 };
 const logs = { typescript: new Map(), rust: new Map() };
@@ -211,6 +224,7 @@ const LOGGED_ONCE = [
   "span.id",
   "http.duration_ms",
   "db.pool.wait_ms",
+  "connection.elapsed_ms",
   "model.read_ms",
   "model.sign_in.age_ms",
   "model.sign_in.elapsed_ms",
@@ -231,7 +245,11 @@ function linesOf(world, events = []) {
     if (/^[0-9A-Z]{5}$/.test(line.error?.code)) line.error = "refused by the database";
     if (line.error) line.error = line.error.message ?? line.error;
     // Zod's own account of it, or the name of the row.
-    if (/^\[\s*\{|does not match its schema$|^Invalid answer at /.test(line.error))
+    if (
+      /^\[\s*\{|does not match its schema$|^Invalid answer at |^Integration provider configuration has no usable /.test(
+        line.error,
+      )
+    )
       line.error = "refused by its schema";
     // The words of the program that reads the JSON.
     if (/^Unexpected (token|end)|^Expected .* in JSON at|at line \d+ column \d+$/.test(line.error))

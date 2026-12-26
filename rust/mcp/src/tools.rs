@@ -12,6 +12,7 @@ use crate::message::{Fields, invalid, is_object};
 #[derive(Clone, Debug)]
 pub struct Tool {
     pub name: String,
+    pub title: Option<String>,
     pub description: Option<String>,
     pub destroys: bool,
     /// Nothing where it does not say.
@@ -94,9 +95,13 @@ fn tool(value: &Value, place: String) -> Result<Tool, Failure> {
         let hints = hints.as_ref().and_then(|hints| hints.of.get(name));
         hints.and_then(Value::as_bool)
     };
-    let description = fields.of.get("description").and_then(Value::as_str);
+    let said = |name: &str| {
+        let said = fields.of.get(name).and_then(Value::as_str);
+        said.map(str::to_owned)
+    };
     Ok(Tool {
-        description: description.map(str::to_owned),
+        title: said("title"),
+        description: said("description"),
         destroys: hint("destructiveHint") == Some(true),
         only_reads: hint("readOnlyHint"),
         input: input.of.clone(),

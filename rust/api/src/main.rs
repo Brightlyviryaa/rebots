@@ -7,7 +7,7 @@ use rakazo_api::realtime::Signals;
 use rakazo_api::rpc::Services;
 use rakazo_api::rpc::labs::Deployment;
 use rakazo_api::server::{App, answer};
-use rakazo_api::{DeviceFlows, Files, Outside};
+use rakazo_api::{Apps, ChatApps, DeviceFlows, Files, Outside, Providers};
 use rakazo_contract::Contract;
 use rakazo_core::environment::Environment;
 use rakazo_core::js::{parse_number, safe_integer};
@@ -60,10 +60,10 @@ async fn run() -> Result<(), StartError> {
     let outage = Arc::new(Outage::new(log.clone()));
     let heard = outage.clone();
     let idle = whole(&environment, "DB_POOL_IDLE_MS", 0)?;
+    let pool = usize::try_from(whole(&environment, "DB_POOL_MAX", 0)?)?;
+    let pool = Some(pool).filter(|size| *size > 0).unwrap_or(POOL_SIZE);
     let options = Options {
-        pool_size: Some(usize::try_from(whole(&environment, "DB_POOL_MAX", 0)?)?)
-            .filter(|size| *size > 0)
-            .or(Some(POOL_SIZE)),
+        pool_size: Some(pool),
         idle: Some(Duration::from_millis(idle.unsigned_abs())).filter(|idle| !idle.is_zero()),
         application_name: Some("rakazo-api".into()),
         on_success: Some(Arc::new(move || heard.query_succeeded())),
@@ -78,6 +78,12 @@ async fn run() -> Result<(), StartError> {
         log: log.clone(),
         tasks: tasks.clone(),
     };
+    let key = encryption_key(&env)?;
+    let outside = Outside::from_env(&env)?;
+    let http = outside.plain.clone();
+    let providers = Providers::from_env(&env, http, log.clone(), key.clone())?;
+    let variables: Vec<&str> = environment.names().collect();
+    let chat_apps = ChatApps::from_env(&env, &variables, settings.site.models.configured);
     let services = Services {
         contract,
         warned: Default::default(),
@@ -88,16 +94,17 @@ async fn run() -> Result<(), StartError> {
         signals,
         site: settings.site.clone(),
         files: Files::new(&settings.data, db.vault().ring().clone()),
-        sealer: Arc::new(Sealer::new(encryption_key(&env)?)),
+        sealer: Arc::new(Sealer::new(key)),
         page_lists: Default::default(),
         portraits: Default::default(),
         markups: Default::default(),
         favicons: Default::default(),
         client: client.clone(),
         releases: Default::default(),
-        outside: Outside::from_env(&env)?,
+        outside,
         device_flows: DeviceFlows::new(&settings.auth_secret)?,
         marketplace: Default::default(),
+        apps: Apps::new(providers, chat_apps, pool),
     };
     let services = Arc::new(services);
     let warmed = services.clone();
@@ -108,6 +115,8 @@ async fn run() -> Result<(), StartError> {
             .best_effort("warm plugin marketplace", marketplace)
             .await;
     });
+    let warmed = services.clone();
+    tasks.spawn(async move { warmed.apps.providers.warm(&warmed).await });
     let app = App::new(settings, client, services, tasks.clone())?;
     let app = Arc::new(app);
     let mut terminate = signal(SignalKind::terminate())?;

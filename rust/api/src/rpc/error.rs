@@ -13,6 +13,7 @@ use super::Services;
 /// Seconds a client waits before it asks again while the database fails over.
 pub const RETRY_SECONDS: &str = "5";
 const DATABASE_UNAVAILABLE: &str = "db.unavailable";
+const BUSY: &str = "Try again in a moment.";
 /// Issues of one failed check that are logged.
 const LOGGED_ISSUES: usize = 10;
 
@@ -56,6 +57,8 @@ pub enum Error {
     Database(DatabaseError),
     /// A handler answered what the contract does not allow.
     Output(Vec<Issue>),
+    /// Others are asking a provider about the same accounts, or too many about any.
+    Busy,
     /// Anything else. Only the log says what it was.
     Other(Box<Failure>),
     /// What was read shows that the request is still the TypeScript API's to answer. Only a handler
@@ -148,6 +151,7 @@ impl Error {
             Self::Refused(refused) => Failure::new(refused.message).with_code(refused.code),
             Self::Missing => Failure::named("IsolationError", "Resource not found"),
             Self::Output(_) => Failure::new("Output validation failed"),
+            Self::Busy => Failure::named("ProviderTransactionBusyError", BUSY),
             Self::Elsewhere => Failure::new("Not answered here"),
         }
     }
@@ -184,6 +188,11 @@ impl Error {
                 let stack = [("error.stack", format!("IsolationError: {message}").into())];
                 log.warn(&format!("rpc {path} not found"), &stack);
                 Refused::new("NOT_FOUND", 404, message)
+            }
+            Self::Busy => {
+                enrich("error.expected", true);
+                log.warn(&format!("rpc {path} provider transaction busy"), &[]);
+                Refused::new("SERVICE_UNAVAILABLE", 503, BUSY)
             }
             Self::Client(error) => Self::told(services, &failed, error, None),
             Self::Upstream(both) => Self::told(services, &failed, both.0, Some(both.1)),

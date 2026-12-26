@@ -52,8 +52,6 @@ pub struct Site {
     pub bots_send_email: bool,
     /// Whether organizations pay for seats here.
     pub billing: bool,
-    /// Whether apps can be connected through a provider the server's settings name.
-    pub connects_apps: bool,
     /// The providers set up here that offer the same as a preset of a tool server, in its place.
     pub replacements: Vec<String>,
     /// The clients for signing in to tool servers, unless administrators saved others.
@@ -201,15 +199,6 @@ pub struct Updater {
     pub token: Secret,
 }
 
-/// The settings that let members connect apps through a provider.
-const APPS: [&str; 6] = [
-    "COMPOSIO_API_KEY",
-    "DIGITALOCEAN_ACTION_GATEWAY_TOKEN",
-    "DIGITALOCEAN_TOKEN",
-    "PIPEDREAM_CLIENT_ID",
-    "PIPEDREAM_CLIENT_SECRET",
-    "PIPEDREAM_PROJECT_ID",
-];
 const APNS: [&str; 3] = [
     "APNS_VOIP_KEY_ID",
     "APNS_VOIP_TEAM_ID",
@@ -548,9 +537,6 @@ impl Settings {
                 &env(default_clients::ENV).unwrap_or_default(),
                 default_clients::ENV,
             )?,
-            connects_apps: APPS
-                .iter()
-                .any(|name| env(name).is_some_and(|value| !value.is_empty())),
             apns: APNS
                 .iter()
                 .any(|name| env(name).is_some_and(|value| !value.is_empty())),

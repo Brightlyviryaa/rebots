@@ -1,7 +1,9 @@
 //! Cards on which someone connects an app. Mirrors `packages/core/src/integrations/app-connect.ts`
 //! and `featured-connectors.ts` beside it.
 
-use rakazo_contract::value::Value;
+use rakazo_connectors::App;
+use rakazo_contract::value::{Object, Value};
+use rakazo_core::js::{length, one_line, prefix, trim, trim_end};
 
 use crate::threads::blocks::kind;
 
@@ -14,10 +16,10 @@ pub const PRESETS: &str = "mcp_preset";
 const NAMES: [(&str, &str); 10] = [
     ("gmail", "gmail"),
     ("googlemail", "gmail"),
-    ("googlecalendar", "calendar"),
-    ("gcal", "calendar"),
-    ("googledrive", "drive"),
-    ("gdrive", "drive"),
+    ("googlecalendar", "google-calendar"),
+    ("gcal", "google-calendar"),
+    ("googledrive", "google-drive"),
+    ("gdrive", "google-drive"),
     ("slack", "slack"),
     ("slackbot", "slack"),
     ("notion", "notion"),
@@ -31,16 +33,67 @@ pub fn key(name: &str) -> String {
     kept.collect()
 }
 
-fn is_same(one: &str, other: &str) -> bool {
-    let known = |name: &str| {
-        let key = key(name);
-        NAMES
-            .iter()
-            .find(|(name, _)| *name == key)
-            .map(|(_, id)| id)
+/// The app that is meant, where it is one that is offered first.
+pub fn featured(name: &str) -> Option<&'static str> {
+    let key = key(name);
+    let known = NAMES.iter().find(|(name, _)| *name == key);
+    known.map(|(_, id)| *id)
+}
+
+/// The app that is called so in a list of apps, by its slug and name.
+pub fn called<'a, T>(
+    apps: &'a [T],
+    name: &str,
+    names: impl Fn(&'a T) -> (&'a str, &'a str),
+) -> Option<&'a T> {
+    let name = trim(name).to_lowercase();
+    let exact = apps.iter().find(|app| {
+        let (slug, title) = names(app);
+        slug.to_lowercase() == name || title.to_lowercase() == name
+    });
+    exact.or_else(|| apps.iter().find(|app| is_same(names(app).0, &name)))
+}
+
+/// What the apps are for that people are asked to connect first.
+const PURPOSES: [(&str, &str); 6] = [
+    ("slack", "Search, read, and send messages."),
+    ("gmail", "Search, read, draft, and send email."),
+    ("googlecalendar", "Search events and schedule meetings."),
+    ("notion", "Search and edit pages and databases."),
+    ("googledocs", "Draft and edit documents."),
+    ("hackernews", "Search stories and discussions."),
+];
+const MOST_WORDS: usize = 200;
+
+/// The card on which someone connects an app of a provider.
+pub fn card(connector: &str, app: &App) -> Object {
+    let known = PURPOSES.iter().find(|(slug, _)| is_same(&app.slug, slug));
+    let purpose = known.map(|(_, purpose)| (*purpose).to_owned());
+    let purpose = purpose.unwrap_or_else(|| {
+        let words = one_line(app.description.as_deref().unwrap_or_default());
+        match length(&words) > MOST_WORDS {
+            true => format!("{}…", trim_end(prefix(&words, MOST_WORDS - 1))),
+            false => words,
+        }
+    });
+    let status = match app.connected {
+        true => "connected",
+        false => "pending",
     };
+    Object::from_iter([
+        ("kind", Value::from("app_connect")),
+        ("connectorId", connector.into()),
+        ("provider", app.slug.clone().into()),
+        ("name", app.name.clone().into()),
+        ("description", purpose.into()),
+        ("logo", app.logo.clone().into()),
+        ("status", status.into()),
+    ])
+}
+
+fn is_same(one: &str, other: &str) -> bool {
     one.to_lowercase() == other.to_lowercase()
-        || known(one).is_some_and(|app| known(other) == Some(app))
+        || featured(one).is_some_and(|app| featured(other) == Some(app))
 }
 
 /// The card as it is once the app is connected, unless it is another app's or already was.

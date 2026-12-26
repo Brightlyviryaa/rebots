@@ -85,15 +85,20 @@ export const allows =
       [world.id("org"), ...columns],
     );
 
-const CLIENTS = "mcp-oauth-default-clients";
-export const clientsRow = (text) => stored(text, `integration-provider:${CLIENTS}`);
-/** Sets what administrators saved as everyone's clients, which the whole server has one of. */
-export const defaultClients = (sealed) => async (world) => {
-  await world.owner.query(`DELETE FROM "integration_provider_configs" WHERE "id" = $1`, [CLIENTS]);
-  if (sealed !== undefined)
+/** Sets what administrators saved for a provider, which the whole server has one of. Text is stored
+ * as it is, and nothing removes it. */
+export const configured = (id, config) => async (world) => {
+  await world.owner.query(`DELETE FROM "integration_provider_configs" WHERE "id" = $1`, [id]);
+  if (config !== undefined)
     await world.insert("integration_provider_configs", {
-      ...{ id: CLIENTS, ciphertext: sealed, updatedAt: ago(1) },
+      ...{ id, updatedAt: ago(1) },
+      ciphertext:
+        typeof config === "string" ? config : stored(json(config), `integration-provider:${id}`),
     });
 };
+const CLIENTS = "mcp-oauth-default-clients";
+export const clientsRow = (text) => stored(text, `integration-provider:${CLIENTS}`);
+/** The same for everyone's clients. */
+export const defaultClients = (sealed) => configured(CLIENTS, sealed);
 /** Asks in another Space than the one of the session. */
 export const within = (space) => (world) => ({ "x-rakazo-space-id": world.id(space) });

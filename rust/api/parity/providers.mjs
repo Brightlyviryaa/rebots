@@ -5,6 +5,7 @@ import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as apps from "./app-providers.mjs";
 import { authority, certificate } from "./certificates.mjs";
 import * as github from "./github.mjs";
 import { SITES, visit } from "./sites.mjs";
@@ -20,6 +21,7 @@ const HOSTS = [
   ...tools.NAMES,
   ...sources.NAMES,
   ...github.NAMES,
+  ...apps.NAMES,
 ];
 
 /** Every request, with who asked in its key. */
@@ -204,6 +206,7 @@ const PUSHED = {
 
 function answer(method, host, path, headers, body) {
   if (host in SITES) return visit(host, path);
+  if (apps.isProvider(host)) return apps.answer({ method, host, path, headers, body });
   if (host === "exp.host") {
     const { to } = JSON.parse(body);
     return used({ ...PUSHED, none: PUSHED.missing }, to.match(/-(\w+)]$/)?.[1], to);
@@ -284,7 +287,7 @@ export async function start() {
   const serve = (request, response) => {
     const chunks = [];
     request.on("data", (chunk) => chunks.push(chunk));
-    request.on("end", () => {
+    request.on("end", async () => {
       const { host, ...headers } = request.headers;
       const body = Buffer.concat(chunks).toString();
       if (tools.isTool(host)) {
@@ -293,14 +296,19 @@ export async function start() {
         response.end(told.body);
         return;
       }
-      const [status, value, extra] = answer(request.method, host, request.url, headers, body);
+      const told = await answer(request.method, host, request.url, headers, body);
+      const [status, value, extra] = told;
       const sent = ["authorization", "accept", "content-type", "chatgpt-account-id", "originator"];
       sent.push("x-api-key", "anthropic-version", "anthropic-beta", "x-more", "x-other");
       if (host in SITES) sent.push("user-agent");
       const kept = Object.fromEntries(sent.map((name) => [name, headers[name]]));
       const line = JSON.stringify([request.method, host, request.url, kept, body]);
       // Both APIs read the lists of plugins whatever is compared.
-      if (!github.isGitHub(host)) asked.push(line);
+      if (!github.isGitHub(host) && !apps.isProvider(host)) asked.push(line);
+      if (!status) {
+        response.destroy();
+        return;
+      }
       const { chunked, wait = "0", ...more } = extra ?? {};
       const isText = typeof value === "string" || Buffer.isBuffer(value);
       const text = isText ? value : JSON.stringify(value);

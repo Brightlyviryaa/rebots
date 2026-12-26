@@ -28,9 +28,9 @@ const run = randomBytes(3).toString("hex");
 const sides = ["typescript", "rust"];
 /** What the ids of one side's part of the contract start with. */
 const tagOf = (side, index) => `${side[0]}${run}${index}x`;
-// An outage takes most of a minute and everyone else's connections, and live models need stand-ins
-// for their providers, so both are run by name.
-const LIVE = ["live-models", "model-probes", "plan-limits"];
+// An outage takes most of a minute and everyone else's connections, and the others need stand-ins
+// for services outside, so all are run by name.
+const LIVE = ["live-models", "model-probes", "phone-alerts", "plan-limits"];
 /** The file of each part of the contract, by its name. */
 const domains = new Map(
   readdirSync(new URL("domains/", import.meta.url), { recursive: true })
@@ -229,6 +229,9 @@ function linesOf(world, events = []) {
     // Zod's own account of it, or the name of the row.
     if (/^\[\s*\{|does not match its schema$/.test(line.error))
       line.error = "refused by its schema";
+    // Each says in its own words why it cannot read a picture, or that an answer was cut off.
+    if (line.message === "notification avatar") line.error = "not drawn";
+    if (line.error === "error reading a body from connection") line.error = "terminated";
     if (line["error.stack"]) line["error.stack"] = line["error.stack"].split("\n")[0];
     return JSON.parse(world.plain(JSON.stringify(line)));
   });
@@ -342,9 +345,10 @@ async function runStep(domain, step) {
       const logged = lines.map((line) => JSON.stringify(line));
       // The Rust API opens a secret once where the TypeScript API opens it again.
       const texts = step.rereads ? [...new Set(logged)] : logged;
-      // What a call reads side by side is logged in no order.
-      if (step.unorderedLog) texts.sort();
-      return shown(side, texts.join("\n"));
+      if (!step.unorderedLog) return shown(side, texts.join("\n"));
+      // What a call does side by side is logged in no order, and lines after an error say so.
+      const bare = texts.map((text) => text.replace('"error.reported":true,', ""));
+      return shown(side, bare.sort().join("\n"));
     });
   }
   if (!step.crossed) checks += 1;

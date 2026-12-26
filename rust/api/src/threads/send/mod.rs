@@ -411,7 +411,7 @@ async fn dispatch(
     if given.quote.is_some() && given.reply.is_none() {
         return refused("replyQuote requires replyToMessageId.");
     }
-    if alerts::reach_devices(call, &reader, given).await? {
+    if alerts::reach_desktops(call, &reader, given).await? {
         return Err(Error::Elsewhere);
     }
     let ready = Ready {

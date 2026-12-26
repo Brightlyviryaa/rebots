@@ -2,7 +2,6 @@
 //! `packages/db/src/bots/bot-repository.ts` and `bots.duplicate` in `apps/api/src/routes/bots.ts`.
 
 use rakazo_contract::value::Value;
-use rakazo_core::bot_avatar::{Asked, organic, seeded};
 use rakazo_core::client_error::Kind;
 use rakazo_core::failure::Failure;
 use rakazo_core::js::{prefix, trim};
@@ -11,6 +10,7 @@ use rakazo_core::random;
 use rakazo_db::query::{Options, Queries};
 use rakazo_db::row_id;
 use rakazo_db::value::{Name, Param, Timestamp};
+use rakazo_images::avatars::choice::{Asked, organic, seeded};
 
 use super::refused;
 use crate::computers::assign::{self, For};

@@ -1,4 +1,4 @@
-// Stands in for model providers. Both APIs reach it as their HTTPS proxy, and it ends TLS itself
+// Stands in for model providers and Expo's push service. Both APIs reach it as their HTTPS proxy, and it ends TLS itself
 // with a certificate made for the run. What it answers is in the key or the token it is sent.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,7 +11,7 @@ const PORT = 3954;
 const HOSTS = [
   ...["api.groq.com", "openrouter.ai", "chatgpt.com", "auth.openai.com", "api.openai.com"],
   ...["models.example.com", "ollama.com", "api.deepinfra.com", "api.concentrate.ai"],
-  ...["api.anthropic.com", "platform.claude.com"],
+  ...["api.anthropic.com", "platform.claude.com", "exp.host"],
 ];
 
 /** Every request, with who asked in its key. */
@@ -168,7 +168,37 @@ function used(answers, word, token) {
   return (answers[word] ?? answers.none)(times.get(token));
 }
 
+const ticket = (value) => [200, { data: value }];
+const failed = (error, message) => ({ status: "error", message, details: { error } });
+/** What becomes of a push, by the word the phone's token ends in. */
+const PUSHED = {
+  taken: () => ticket({ status: "ok", id: "ticket-taken" }),
+  listed: () => ticket([null, { status: "ok", id: "ticket-listed" }, { status: "ok", id: "no" }]),
+  unnamed: () => ticket({ status: "ok" }),
+  null: () => [200, null],
+  odd: () => ticket("taken"),
+  gone: () => ticket(failed("DeviceNotRegistered", "It is gone")),
+  late: (time) => (time < 2 ? [429, { errors: [{ code: "TOO_MANY" }] }] : PUSHED.taken()),
+  later: (time) => (time < 3 ? ticket([failed("MessageRateExceeded")]) : PUSHED.taken()),
+  latest: () => ticket(failed("MessageRateExceeded")),
+  down: () => [502, "down"],
+  cut: () => [200, "{", { "content-length": "4000" }],
+  blank: () => [200, ""],
+  html: () => [200, "<html>"],
+  huge: () => [200, { data: { status: "ok", id: "x".repeat(70_000) } }],
+  refused: () => [401, { error: "no" }],
+  unknown: () => [200, { errors: [{ code: "UNAUTHORIZED", message: "Who?" }] }],
+  errors: () => [400, { errors: [{ message: "First" }, { code: "SECOND" }] }],
+  worded: () => ticket([failed("MessageTooBig", "Too big"), failed("MessageTooBig")]),
+  plain: () => ticket({ status: "error" }),
+  missing: () => [404, {}],
+};
+
 function answer(host, path, headers, body) {
+  if (host === "exp.host") {
+    const { to } = JSON.parse(body);
+    return used({ ...PUSHED, none: PUSHED.missing }, to.match(/-(\w+)]$/)?.[1], to);
+  }
   const token = headers.authorization?.replace("Bearer ", "") ?? "";
   const word = token.split("-").at(-1);
   if (host === "api.anthropic.com") return used(SPENT, word, token);

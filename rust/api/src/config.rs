@@ -53,6 +53,8 @@ pub struct Site {
     pub billing: bool,
     /// Whether the server reaches Apple's notification service itself.
     pub apns: bool,
+    /// What Expo wants to see from a project that restricts who may send.
+    pub expo_token: Option<Secret>,
     /// Whether a provider of product analytics is chosen.
     pub analytics: bool,
     /// Addresses whose accounts administer this server.
@@ -512,6 +514,7 @@ impl Settings {
                     .split(',')
                     .any(|key| trim(key) == "trial-model-picker")
             }),
+            expo_token: optional(env, "EXPO_ACCESS_TOKEN").map(Secret::new),
             apns: APNS
                 .iter()
                 .any(|name| env(name).is_some_and(|value| !value.is_empty())),

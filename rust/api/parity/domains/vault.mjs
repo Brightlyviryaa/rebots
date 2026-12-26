@@ -247,6 +247,8 @@ const bots =
 /** An item whose bots are named by the world. */
 const chosen = (name, more, names, extra) => ({
   ...saved(name, undefined, {}, extra),
+  // Neither reads the chosen bots in an order.
+  unordered: true,
   name: `vault/put ${name} ${JSON.stringify(more)} ${names}`,
   input: (world) => ({
     destination: { name, origin: site(name), auth: LOGIN },

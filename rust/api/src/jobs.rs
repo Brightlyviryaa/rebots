@@ -31,7 +31,8 @@ fn correlated(mut payload: Map<String, Value>) -> Value {
 pub struct Job<'a> {
     pub name: &'a str,
     pub payload: Map<String, Value>,
-    pub key: &'a str,
+    /// By which a job takes the place of the one that waits, and can be taken back.
+    pub key: Option<&'a str>,
     pub at: Timestamp,
     /// Jobs of one queue run one after another.
     pub queue: Option<&'a str>,
@@ -42,9 +43,17 @@ pub struct Job<'a> {
 impl<'a> Job<'a> {
     pub fn new(name: &'a str, payload: Map<String, Value>, key: &'a str, at: Timestamp) -> Self {
         Self {
+            key: Some(key),
+            ..Self::unnamed(name, payload, at)
+        }
+    }
+
+    /// One that waits beside any other like it.
+    pub fn unnamed(name: &'a str, payload: Map<String, Value>, at: Timestamp) -> Self {
+        Self {
             name,
             payload,
-            key,
+            key: None,
             at,
             queue: None,
             attempts: None,

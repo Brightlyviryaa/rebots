@@ -4,12 +4,12 @@
 use std::collections::HashMap;
 
 use rakazo_contract::value::{Object, Value};
-use rakazo_core::sealed::digest;
 use rakazo_db::Row;
 use rakazo_db::query::{Queries, Scoped};
 use rakazo_db::value::{Param, Timestamp};
 
 use super::home_organization;
+use crate::http::avatars;
 use crate::organizations::listing::hidden;
 use crate::organizations::{GUEST, Role, live, role};
 use crate::roster::elsewhere::{self, Places};
@@ -20,24 +20,6 @@ use crate::rpc::error::Error;
 
 /// A deletion that got no further for this long may be started again.
 const DELETION_CLAIM: i64 = 5 * 60_000;
-/// The longest avatar an app may save.
-const AVATAR_MAX: usize = 200_000;
-
-/// Whether an avatar is a photo an app may save, and not drawn from a color.
-fn is_photo(color: &str) -> bool {
-    let kind = color.strip_prefix("data:image/");
-    let Some((kind, data)) = kind.and_then(|rest| rest.split_once(";base64,")) else {
-        return false;
-    };
-    let digits = data.trim_end_matches('=');
-    color.len() <= AVATAR_MAX
-        && ["png", "jpeg", "webp", "gif"].contains(&kind)
-        && data.len() - digits.len() <= 2
-        && !digits.is_empty()
-        && digits
-            .bytes()
-            .all(|digit| digit.is_ascii_alphanumeric() || matches!(digit, b'+' | b'/'))
-}
 
 pub struct Asked {
     /// Name the file of a photo instead of answering the photo.
@@ -54,7 +36,7 @@ struct Placed {
 }
 
 /// The organizations whose Spaces one inbox shows, when the person wants one for all of theirs.
-async fn organizations(
+pub async fn organizations(
     db: &Scoped,
     user: &str,
     active: &str,
@@ -145,26 +127,12 @@ fn by_space(items: Vec<Value>) -> BySpace {
     spaces
 }
 
-/// The address a photo is read from, which changes with the photo.
-fn avatar_file(space: &str, bot: &str, color: &str) -> Option<String> {
-    let safe = |id: &str| {
-        let safe = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_');
-        !id.is_empty() && id.bytes().all(safe)
-    };
-    if !is_photo(color) || !safe(space) || !safe(bot) {
-        return None;
-    }
-    let version = digest(color);
-    let version = version.get(..32)?;
-    Some(format!("/api/v1/bot-avatars/{space}/{bot}/{version}"))
-}
-
 /// Names the files of the photos of a Space's bots, wherever the roster shows them.
 pub fn name_files(space: &str, bots: &mut [Value], groups: &mut [Value]) {
     let name = |bot: &mut Object, id: &str| {
         let id = bot.get(id).and_then(Value::as_str).unwrap_or_default();
         let color = bot.get("color").and_then(Value::as_str).unwrap_or_default();
-        if let Some(file) = avatar_file(space, id, color) {
+        if let Some(file) = avatars::file(space, id, color) {
             bot.insert("color", file);
         }
     };

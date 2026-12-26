@@ -14,6 +14,7 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 | Updater                                    | `infra/updater`                         | `updater`    |
 | API contract: validation, wire format      | `packages/contracts`, oRPC, Zod         | `contract`   |
 | Database connections, scopes, encryption   | `packages/db/src/{database,encryption}` | `db`         |
+| Bots' pictures                             | `packages/core/src/avatars`, sharp      | `images`     |
 | Sessions and the front of the API          | `apps/api/src/{auth,http}`              | `api`        |
 | Procedures named in `api/src/routes`       | `apps/api/src/routes`                   | `api`        |
 | Other procedures, webhooks, bot API, MCP   | `apps/api`                              | not started  |
@@ -145,6 +146,10 @@ but the last, so run it with `vitest -u` after changing those lists.
 errors and older skills depend on how it reads what is not quite YAML. `core/parity/yaml.mjs` and
 `core/parity/skills.mjs` compare the two.
 
+`images/generated` holds the artwork of bots' avatars, which
+`packages/core/src/avatars/rust-avatar-fixtures.test.ts` writes. `images/parity` compares what the
+two choose, draw and make small.
+
 A new part of the contract is a module in `api/src/routes` that names its procedures, and a file in
 `api/parity/domains` that calls them:
 
@@ -156,7 +161,7 @@ This runs both APIs on one migrated database, which `DATABASE_URL` and `DATABASE
 and prints every difference in what they answer, log, signal and store. It adds people and Spaces and
 leaves them, so use a database made for this. Names after the folder run only those domains;
 `outage` runs only when named, because it closes the database to everyone, and so do `live-models`,
-`model-probes` and `plan-limits`, because both APIs then reach only the model servers that
+`model-probes`, `plan-limits` and `phone-alerts`, because both APIs then reach only the services that
 `api/parity/providers.mjs` stands in for.
 
 Requests to providers go through `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` when they are set, and
@@ -232,6 +237,9 @@ All deliberate:
 - A skill's name with a NUL is stored without it. TypeScript fails.
 - A card that asks for a secret can be answered beside a block that the release cannot read, and one
   that changed while the secret was being sealed is tried again. TypeScript fails.
+- A bot's small picture looks the same but is not the same file. A colorful drawing can be larger, up
+  to 64 pixels where TypeScript has room for 40, and comes with the picture for an open notification
+  more often.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

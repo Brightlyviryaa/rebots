@@ -22,7 +22,7 @@ pub struct Device<'a> {
 
 /// Each token's lock is taken in the order of these names, and rows only after them all, so two
 /// devices registering at once never wait for each other.
-async fn lock(tx: &Transaction, kind: &str, key: &str) -> Result<(), Error> {
+pub(super) async fn lock(tx: &Transaction, kind: &str, key: &str) -> Result<(), Error> {
     let sql = "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))::text";
     tx.rows(sql, &[&format!("{kind}:{key}")]).await?;
     Ok(())

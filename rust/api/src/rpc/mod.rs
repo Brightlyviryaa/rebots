@@ -26,6 +26,7 @@ use crate::auth::session::{Actor, Member};
 use crate::config::Site;
 use crate::models::outside::Outside;
 use crate::pages::lists::PageLists;
+use crate::push::portraits::Portraits;
 use crate::realtime::Signals;
 use crate::releases::Releases;
 use crate::routes;
@@ -57,6 +58,8 @@ pub struct Services {
     /// Encrypts the credentials members store.
     pub sealer: Arc<Sealer>,
     pub page_lists: PageLists,
+    /// How bots look in notifications.
+    pub portraits: Portraits,
     /// Asks other services.
     pub client: HttpClient,
     pub releases: Releases,

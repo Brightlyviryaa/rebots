@@ -1,8 +1,8 @@
 // Has TypeScript and Rust choose the id and color of new bots beside the same others, with the
 // same random numbers, and prints every difference.
 //
-//   cargo build -p rakazo-core --example bot_avatar
-//   node --import tsx core/parity/bot_avatar.mjs target/debug [rounds]
+//   cargo build -p rakazo-images --example bot_avatar
+//   node --import tsx images/parity/bot_avatar.mjs target/debug [rounds]
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 

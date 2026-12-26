@@ -338,10 +338,11 @@ export async function seed(world) {
     userId: world.id("sue"),
     botId: world.id("phones-bot"),
   });
+  await world.session("sol", "sol", "phones-org");
   await world.insert("push_registrations", {
     userId: world.id("sol"),
     tokenDigest: world.id("digest"),
-    sessionId: "session",
+    sessionId: world.id("session-sol"),
     ciphertext: "text",
     updatedAt: ago(1),
   });
@@ -739,7 +740,8 @@ export const steps = [
     as: "sue",
     headers: (world) => ({ "x-rakazo-space-id": world.id("phones") }),
     input: (world) => ({ botId: world.id("phones-bot"), ...given }),
-    ...HANDED,
+    // The phone is told after the answer, and first the bot's picture is drawn.
+    goesOn: 2_000,
   })),
   {
     call: "threads/send",

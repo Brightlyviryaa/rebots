@@ -3,10 +3,15 @@
 
 use std::collections::HashSet;
 
+use rakazo_db::Database;
 use rakazo_db::query::Queries;
 use rakazo_db::value::Param;
 
+use crate::auth::session::Actor;
+use crate::organizations::GUEST;
 use crate::rpc::error::Error;
+use crate::spaces::home_organization;
+use crate::spaces::navigation::organizations;
 
 /// A group needs this many bots that are not archived to be listed.
 pub const GROUP_MIN: i64 = 2;
@@ -27,6 +32,31 @@ const UNREAD: &str = r#"state."unread" AND (state."snoozedUntil" IS NULL OR stat
             AND chat."spaceId" = thread."spaceId" AND chat."archivedAt" IS NULL
             AND (SELECT count(*) FROM "chat_group_members" AS member JOIN "bots" AS bot ON bot."id" = member."botId"
                 WHERE member."groupId" = chat."id" AND bot."archivedAt" IS NULL) >= $2))"#;
+
+/// How many chats the inbox lists as unread for a person who is in this Space, in every Space that
+/// shows around it.
+pub async fn unread(db: &Database, user_id: &str, space_id: &str) -> Result<i64, Error> {
+    let db = db.system("count unread inbox chats across the member's Spaces");
+    let actor = Actor {
+        user_id: user_id.to_owned(),
+        space_id: space_id.to_owned(),
+    };
+    let home = home_organization(&db, &actor).await?;
+    let around = match organizations(&db, user_id, &home).await? {
+        Some(inbox) => inbox.into_keys().collect(),
+        None => vec![home],
+    };
+    let sql = format!(
+        r#"SELECT count(*) FROM "space_members" AS placed
+        JOIN "member" AS own ON own."organizationId" = placed."organizationId" AND own."userId" = placed."userId"
+        JOIN "threads" AS thread ON thread."spaceId" = placed."spaceId"
+        JOIN "thread_reads" AS state ON state."threadId" = thread."id" AND state."userId" = placed."userId"
+        WHERE placed."userId" = $1 AND (placed."organizationId" = ANY($3) OR own."role" = $4) AND {UNREAD}"#
+    );
+    let params: [&dyn Param; 4] = [&user_id, &GROUP_MIN, &around, &GUEST];
+    let row = db.first(&sql, &params).await?;
+    Ok(row.map_or(Ok(0), |row| row.try_get(0))?)
+}
 
 /// The organizations with an unread chat in a Space the person belongs to.
 pub async fn unread_organizations(

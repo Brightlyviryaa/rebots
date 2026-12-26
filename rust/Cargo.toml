@@ -1,5 +1,5 @@
 [workspace]
-members = ["api", "contract", "core", "db", "malloc", "supervisor", "updater", "web"]
+members = ["api", "contract", "core", "db", "images", "malloc", "supervisor", "updater", "web"]
 resolver = "3"
 
 [workspace.package]
@@ -25,6 +25,7 @@ percent-encoding = "2.3.2"
 rakazo-contract = { path = "contract" }
 rakazo-core = { path = "core" }
 rakazo-db = { path = "db" }
+rakazo-images = { path = "images" }
 rakazo-malloc = { path = "malloc" }
 regex = "1.13.2"
 regress = { version = "0.12.0", features = ["prohibit-unsafe", "utf16"] }

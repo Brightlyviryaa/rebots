@@ -5,7 +5,7 @@
 
 use std::io::{BufRead, Write, stdin, stdout};
 
-use rakazo_core::bot_avatar::{Asked, organic, seeded};
+use rakazo_images::avatars::choice::{Asked, organic, seeded};
 type Line = (
     Vec<(String, String)>,
     bool,

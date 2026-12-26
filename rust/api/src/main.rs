@@ -90,6 +90,7 @@ async fn run() -> Result<(), StartError> {
         files: Files::new(&settings.data, db.vault().ring().clone()),
         sealer: Arc::new(Sealer::new(encryption_key(&env)?)),
         page_lists: Default::default(),
+        portraits: Default::default(),
         client: client.clone(),
         releases: Default::default(),
         outside: Outside::from_env(&env)?,

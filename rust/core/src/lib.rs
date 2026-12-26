@@ -4,7 +4,6 @@ pub mod answer;
 pub mod approvals;
 pub mod attachments;
 pub mod body;
-pub mod bot_avatar;
 pub mod client_error;
 pub mod connection_errors;
 pub mod dates;

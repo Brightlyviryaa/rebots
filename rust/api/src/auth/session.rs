@@ -45,6 +45,24 @@ pub enum Identity {
     Undecided,
 }
 
+/// Whose request it is, whatever Space it acts in.
+pub struct Person {
+    pub user_id: String,
+    session_id: String,
+    /// The one the session opens.
+    organization: Option<String>,
+    labs: Vec<String>,
+    /// The session is old enough to be extended by its use.
+    due: bool,
+}
+
+pub enum Presenter {
+    Person(Person),
+    Stranger,
+    /// As for an identity.
+    Undecided,
+}
+
 pub struct Sessions {
     secret: Secret,
     /// Cookies get this prefix when the sign-in address is HTTPS.
@@ -52,6 +70,9 @@ pub struct Sessions {
     /// Whether accounts have to be verified before they may sign in.
     verified_only: bool,
 }
+
+/// Only the TypeScript API can tell who it is.
+struct Unclear;
 
 struct Presented {
     token: String,
@@ -69,15 +90,15 @@ impl Sessions {
         }
     }
 
-    fn presented(&self, headers: &HeaderMap) -> Result<Option<Presented>, Identity> {
+    fn presented(&self, headers: &HeaderMap) -> Result<Option<Presented>, Unclear> {
         if headers.get_all(COOKIE).iter().count() > 1 {
-            return Err(Identity::Undecided);
+            return Err(Unclear);
         }
         let cookies = joined(headers, COOKIE).unwrap_or_default();
         let name = |name: &str| format!("{}better-auth.{name}", self.prefix);
         // Left by an older release; the answer has to clear it.
         if any_named(&cookies, &name("session_data")) {
-            return Err(Identity::Undecided);
+            return Err(Unclear);
         }
         let authorization = joined(headers, AUTHORIZATION);
         let bearer = authorization.as_deref().and_then(|value| {
@@ -95,7 +116,7 @@ impl Sessions {
                 };
                 // Better Auth falls back to a cookie sent along with a bearer it does not accept.
                 if signed(&bearer, &self.secret).is_none() {
-                    return Err(Identity::Undecided);
+                    return Err(Unclear);
                 }
                 Some(bearer)
             }
@@ -111,11 +132,12 @@ impl Sessions {
         }))
     }
 
-    pub async fn identify(&self, db: &Database, headers: &HeaderMap) -> Result<Identity, Error> {
+    /// The person who signed in.
+    pub async fn person(&self, db: &Database, headers: &HeaderMap) -> Result<Presenter, Error> {
         let presented = match self.presented(headers) {
             Ok(Some(presented)) => presented,
-            Ok(None) => return Ok(Identity::Stranger),
-            Err(undecided) => return Ok(undecided),
+            Ok(None) => return Ok(Presenter::Stranger),
+            Err(Unclear) => return Ok(Presenter::Undecided),
         };
         let system = db.system("read the session a request presents");
         let found = system
@@ -129,7 +151,7 @@ impl Sessions {
             )
             .await?;
         let Some(row) = found else {
-            return Ok(Identity::Undecided);
+            return Ok(Presenter::Undecided);
         };
         let user_id: String = row.try_get(0)?;
         let expires: Timestamp = row.try_get(1)?;
@@ -137,16 +159,39 @@ impl Sessions {
         let email: String = row.try_get(3)?;
         let verified: bool = row.try_get(4)?;
         let deactivated: bool = row.try_get(5)?;
-        let labs = row.try_get::<_, Option<_>>(6)?.unwrap_or_default();
-        let session_id: String = row.try_get(7)?;
         let refused = trim(&email).to_lowercase().ends_with(MESSAGING_SUFFIX)
             || deactivated
             || (self.verified_only && !verified);
         let now = Timestamp::now().0;
-        let due = expires.0 - LASTS_MS + EXTENDED_AFTER_MS <= now && !presented.brief;
-        if refused || expires.0 < now || due {
-            return Ok(Identity::Undecided);
+        if refused || expires.0 < now {
+            return Ok(Presenter::Undecided);
         }
+        Ok(Presenter::Person(Person {
+            user_id,
+            session_id: row.try_get(7)?,
+            organization,
+            labs: row.try_get::<_, Option<_>>(6)?.unwrap_or_default(),
+            due: expires.0 - LASTS_MS + EXTENDED_AFTER_MS <= now && !presented.brief,
+        }))
+    }
+
+    /// The person who signed in, as a member of the Space that the request names or the session
+    /// opens.
+    pub async fn identify(&self, db: &Database, headers: &HeaderMap) -> Result<Identity, Error> {
+        let person = match self.person(db, headers).await? {
+            Presenter::Person(person) if person.due => return Ok(Identity::Undecided),
+            Presenter::Person(person) => person,
+            Presenter::Stranger => return Ok(Identity::Stranger),
+            Presenter::Undecided => return Ok(Identity::Undecided),
+        };
+        let Person {
+            user_id,
+            session_id,
+            organization,
+            labs,
+            ..
+        } = person;
+        let system = db.system("find the Space a request acts in");
         // A background request may outlive the browser account that started it.
         let expected = joined(headers, "x-rakazo-expected-user-id");
         if expected.is_some_and(|expected| expected != user_id) {

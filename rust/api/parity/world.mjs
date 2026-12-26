@@ -133,7 +133,9 @@ export class World {
       if (!value || typeof value !== "object" || Array.isArray(value)) return value;
       return Object.fromEntries(Object.entries(value).sort(([one], [two]) => (one < two ? -1 : 1)));
     };
-    return JSON.parse(this.content([["open", model, column, this.tag]]), sorted);
+    const opened = JSON.parse(this.content([["open", model, column, this.tag]]), sorted);
+    // One request can add several in the same millisecond.
+    return opened.every((one) => typeof one === "string") ? opened.sort() : opened;
   }
 
   content(rows) {

@@ -1546,6 +1546,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rakazo-mcp"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "flate2",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rakazo-core",
+ "regex",
+ "rustls",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "url",
+]
+
+[[package]]
 name = "rakazo-supervisor"
 version = "0.1.0"
 dependencies = [

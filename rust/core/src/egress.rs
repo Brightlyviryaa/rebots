@@ -28,13 +28,14 @@ use crate::hosts::{
     address, is_cloud_metadata_host, is_link_local_address, is_non_public_ip, normalize,
 };
 use crate::js::{is_space, trim};
+use crate::logging::error_code;
 use crate::sites::is_public_suffix;
 use crate::upstream::KEEPALIVE;
 
 /// How long each address of a host with several gets before the next is tried.
 const ATTEMPT: Duration = Duration::from_secs(2);
-/// How long the whole way to a service may take.
-const CONNECT: Duration = Duration::from_secs(30);
+/// How long the whole way to a service may take, where nothing else is said.
+pub const CONNECT: Duration = Duration::from_secs(30);
 /// The longest head a proxy answers a request for a tunnel with.
 const MAX_HEAD: usize = 16 * 1024;
 const BY_NAME: &str = "RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS";
@@ -56,8 +57,54 @@ impl fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
+/// An address that did not take the connection.
+#[derive(Debug)]
+pub struct Unreached {
+    pub address: SocketAddr,
+    error: io::Error,
+}
+
+impl fmt::Display for Unreached {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let code = error_code(&self.error);
+        write!(formatter, "connect {code} {}", at(&self.address))
+    }
+}
+
+impl std::error::Error for Unreached {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
+/// An address as Node writes it, without the brackets of IPv6.
+fn at(address: &SocketAddr) -> String {
+    format!("{}:{}", address.ip(), address.port())
+}
+
+/// No way to the service was open in time.
+#[derive(Debug)]
+pub struct TooSlow {
+    host: String,
+    port: u16,
+    limit: Duration,
+}
+
+impl fmt::Display for TooSlow {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let limit = self.limit.as_millis();
+        let Self { host, port, .. } = self;
+        write!(
+            formatter,
+            "Connect Timeout Error (attempted address: {host}:{port}, timeout: {limit}ms)"
+        )
+    }
+}
+
+impl std::error::Error for TooSlow {}
+
 /// Says why none of a host's addresses may be connected to.
-pub type Check = fn(&[IpAddr]) -> Result<(), &'static str>;
+pub type Check = fn(&str, &[IpAddr]) -> Result<(), &'static str>;
 
 fn models(addresses: &[IpAddr]) -> Result<(), &'static str> {
     if addresses.is_empty() {
@@ -71,7 +118,7 @@ fn models(addresses: &[IpAddr]) -> Result<(), &'static str> {
 }
 
 /// Lets through what a model server of the operator's own network may be on.
-pub fn private_models(addresses: &[IpAddr]) -> Result<(), &'static str> {
+pub fn private_models(_: &str, addresses: &[IpAddr]) -> Result<(), &'static str> {
     models(addresses)?;
     let is_outside = |address: &IpAddr| {
         !is_non_public_ip(*address) || is_link_local_address(&address.to_string())
@@ -83,7 +130,7 @@ pub fn private_models(addresses: &[IpAddr]) -> Result<(), &'static str> {
 }
 
 /// Lets a model provider's public addresses through, and nothing on this server's own network.
-pub fn public_models(addresses: &[IpAddr]) -> Result<(), &'static str> {
+pub fn public_models(_: &str, addresses: &[IpAddr]) -> Result<(), &'static str> {
     models(addresses)?;
     if addresses.iter().copied().any(is_non_public_ip) {
         return Err("Public model server hostname resolved to a private address");
@@ -92,7 +139,7 @@ pub fn public_models(addresses: &[IpAddr]) -> Result<(), &'static str> {
 }
 
 /// Lets through what anybody can reach, for an address that a person, a model or a page gave.
-pub fn public_pages(addresses: &[IpAddr]) -> Result<(), &'static str> {
+pub fn public_pages(_: &str, addresses: &[IpAddr]) -> Result<(), &'static str> {
     // What a proxy that answers names itself gives out in their place.
     let is_stand_in = |address: &IpAddr| match address {
         IpAddr::V4(address) => matches!(address.octets(), [198, 18 | 19, ..]),
@@ -331,11 +378,14 @@ type Failed = Box<dyn std::error::Error + Send + Sync>;
 pub struct Egress {
     pub proxies: Arc<Proxies>,
     pub check: Option<Check>,
+    /// How long a way to a service may take.
+    pub limit: Duration,
     /// How a proxy that is itself behind HTTPS is spoken to.
     pub tls: Arc<rustls::ClientConfig>,
 }
 
-async fn resolve(host: &str) -> io::Result<Vec<IpAddr>> {
+/// The addresses a name stands for, or the one it is.
+pub async fn resolve(host: &str) -> io::Result<Vec<IpAddr>> {
     if let Some(address) = address(host) {
         return Ok(vec![address]);
     }
@@ -352,10 +402,11 @@ async fn resolve(host: &str) -> io::Result<Vec<IpAddr>> {
     Ok(found.map(|found| found.ip()).collect())
 }
 
-async fn dial(addresses: &[IpAddr], port: u16) -> io::Result<TcpStream> {
-    let mut last = io::Error::from(io::ErrorKind::HostUnreachable);
+async fn dial(addresses: &[IpAddr], port: u16) -> Result<TcpStream, Failed> {
+    let mut first = None;
     for (index, address) in addresses.iter().enumerate() {
-        let connecting = TcpStream::connect(SocketAddr::new(*address, port));
+        let address = SocketAddr::new(*address, port);
+        let connecting = TcpStream::connect(address);
         // The last address gets all the time that is left.
         let connected = if index + 1 == addresses.len() {
             connecting.await
@@ -370,10 +421,13 @@ async fn dial(addresses: &[IpAddr], port: u16) -> io::Result<TcpStream> {
                 socket2::SockRef::from(&stream).set_tcp_keepalive(&keepalive)?;
                 return Ok(stream);
             }
-            Err(error) => last = error,
+            Err(error) => first = first.or(Some(Unreached { address, error })),
         }
     }
-    Err(last)
+    Err(match first {
+        Some(unreached) => unreached.into(),
+        None => io::Error::from(io::ErrorKind::HostUnreachable).into(),
+    })
 }
 
 /// Asks a proxy for a tunnel. Nothing else has been sent, so nothing may follow its answer yet.
@@ -422,7 +476,7 @@ impl Egress {
             _ => resolve(bare).await?,
         };
         if let Some(check) = self.check {
-            check(&addresses).map_err(|reason| Refused {
+            check(bare, &addresses).map_err(|reason| Refused {
                 host: bare.into(),
                 reason,
             })?;
@@ -470,10 +524,22 @@ impl Service<Uri> for Egress {
 
     fn call(&mut self, uri: Uri) -> Self::Future {
         let egress = self.clone();
+        let limit = self.limit;
+        let late = TooSlow {
+            host: uri.host().unwrap_or_default().to_owned(),
+            port: uri
+                .port_u16()
+                .unwrap_or(if uri.scheme_str() == Some("https") {
+                    443
+                } else {
+                    80
+                }),
+            limit,
+        };
         Box::pin(async move {
-            match timeout(CONNECT, egress.connect(uri)).await {
+            match timeout(limit, egress.connect(uri)).await {
                 Ok(connected) => connected,
-                Err(_) => Err(io::Error::from(io::ErrorKind::TimedOut).into()),
+                Err(_) => Err(late.into()),
             }
         })
     }
@@ -529,13 +595,13 @@ mod tests {
 
     #[test]
     fn only_public_addresses_serve_a_public_name() {
-        let check = |address: &str| public_models(&[address.parse().unwrap()]);
+        let check = |address: &str| public_models("a.test", &[address.parse().unwrap()]);
         assert!(check("93.184.216.34").is_ok());
         for near in ["127.0.0.1", "10.0.0.8", "169.254.169.254", "::1", "fd00::1"] {
             assert!(check(near).is_err(), "{near}");
         }
-        assert!(public_models(&[]).is_err());
-        let check = |address: &str| private_models(&[address.parse().unwrap()]);
+        assert!(public_models("a.test", &[]).is_err());
+        let check = |address: &str| private_models("a.test", &[address.parse().unwrap()]);
         assert!(check("10.0.0.8").is_ok() && check("::1").is_ok());
         for far in ["93.184.216.34", "169.254.169.254", "169.254.1.1", "fe80::1"] {
             assert!(check(far).is_err(), "{far}");

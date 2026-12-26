@@ -14,6 +14,7 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 | Updater                                    | `infra/updater`                         | `updater`    |
 | API contract: validation, wire format      | `packages/contracts`, oRPC, Zod         | `contract`   |
 | Database connections, scopes, encryption   | `packages/db/src/{database,encryption}` | `db`         |
+| Asking tool servers (MCP) for their tools  | `packages/adapters/src/mcp`, MCP SDK    | `mcp`        |
 | Bots' pictures, marks drawn on pictures    | `packages/core/src/avatars`, sharp      | `images`     |
 | Sessions and the front of the API          | `apps/api/src/{auth,http}`              | `api`        |
 | Procedures named in `api/src/routes`       | `apps/api/src/routes`                   | `api`        |
@@ -168,6 +169,24 @@ Requests to providers go through `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` when
 the address is checked first, as in `packages/adapters/src/network`. The deployment's own services
 are reached without a proxy.
 
+## Tool servers
+
+`rakazo-mcp` connects to tool servers over HTTP and reads their tools. It takes the place of the MCP
+SDK and of `packages/adapters/src/mcp/{mcp-transport,remote-mcp,mcp-request-mode}.ts`. Nothing uses
+it yet, and calling a tool, signing in and starting a server as a command are not in it. Addresses,
+redirects, sizes and times have the limits TypeScript has. Dropping a session ends its connections
+and everything that runs beside them.
+
+`parity/sessions.mjs` connects both sides to the same good and hostile servers and compares the
+tools or the failure, every request the servers saw, and the log:
+
+```sh
+cd rust
+cargo build -p rakazo-mcp --example mcp_sessions
+node --import tsx mcp/parity/sessions.mjs target/debug/examples/mcp_sessions
+WRONG=1000 node --import tsx mcp/parity/sessions.mjs target/debug/examples/mcp_sessions
+```
+
 ## Logging
 
 `core/src/logging` writes the lines `packages/logging` writes and redacts them with the same
@@ -248,6 +267,16 @@ All deliberate:
   few damaged pictures are refused by only one of the two. An empty file is refused; TypeScript fails.
 - The log line about a tool server left out of the list, because its row is broken, says what is wrong
   in Zod's messages instead of its codes.
+- When a tool server's answer has the wrong shape, the message names the first wrong place in a few
+  words instead of listing Zod's findings. For JSON that goes wrong after its first word, and for a
+  failed encryption handshake, the reason is worded differently.
+- Requests to tool servers do not send `Accept-Language` and `Sec-Fetch-Mode`, and do not offer
+  Brotli. An event whose last line ends in a lone carriage return at the very end is still read.
+- Opening a tool server's own event stream signs in at most once. TypeScript signs in again for as
+  long as the server refuses and signing in works. At most 8 answers to the server's own requests are
+  under way at once.
+- The log does not yet tell when a tool's output schema cannot be used to check its results, because
+  nothing checks them yet.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

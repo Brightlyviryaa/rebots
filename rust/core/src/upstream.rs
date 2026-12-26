@@ -10,7 +10,7 @@ use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
 
 use crate::body::Body;
-use crate::egress::{Check, Egress, Proxies};
+use crate::egress::{CONNECT, Check, Egress, Proxies};
 
 pub type Connector = HttpsConnector<Egress>;
 pub type HttpClient = Client<Connector, Body>;
@@ -43,6 +43,7 @@ pub fn trusted_roots(
 }
 
 /// Whose certificates this process believes.
+#[derive(Clone)]
 pub struct Trust(Arc<rustls::ClientConfig>);
 
 impl Trust {
@@ -61,9 +62,20 @@ impl Trust {
 
     /// Connects through `proxies`, and only to addresses that `check` lets through.
     pub fn connector(&self, proxies: Proxies, check: Option<Check>) -> Connector {
+        self.connector_within(Arc::new(proxies), check, CONNECT)
+    }
+
+    /// As [`Self::connector`], for ways that must be open within `limit`.
+    pub fn connector_within(
+        &self,
+        proxies: Arc<Proxies>,
+        check: Option<Check>,
+        limit: Duration,
+    ) -> Connector {
         let egress = Egress {
-            proxies: Arc::new(proxies),
+            proxies,
             check,
+            limit,
             tls: self.0.clone(),
         };
         HttpsConnectorBuilder::new()

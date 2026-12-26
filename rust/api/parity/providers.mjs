@@ -1,11 +1,11 @@
 // Stands in for model providers and Expo's push service. Both APIs reach it as their HTTPS proxy, and it ends TLS itself
 // with a certificate made for the run. What it answers is in the key or the token it is sent.
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { authority, certificate } from "./certificates.mjs";
 import { SITES, visit } from "./sites.mjs";
 
 const PORT = 3954;
@@ -264,55 +264,14 @@ export function token(plan, account, extra = {}) {
 }
 const renewed = (given, account) => ({ access_token: token(given.split("-").at(-1), account) });
 
-function certificates(folder) {
-  const file = (name) => join(folder, name);
-  const run = (...args) => execFileSync("openssl", args, { stdio: "ignore" });
-  const key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"];
-  run(
-    "req",
-    "-x509",
-    ...key,
-    "-keyout",
-    file("ca.key"),
-    "-out",
-    file("ca.pem"),
-    "-days",
-    "2",
-    "-subj",
-    "/CN=Parity",
-    "-addext",
-    "keyUsage=critical,keyCertSign",
-  );
-  run("req", ...key, "-keyout", file("key.pem"), "-out", file("request.pem"), "-subj", "/CN=fake");
-  writeFileSync(file("names"), `subjectAltName=${HOSTS.map((host) => `DNS:${host}`).join(",")}`);
-  run(
-    "x509",
-    "-req",
-    "-in",
-    file("request.pem"),
-    "-CA",
-    file("ca.pem"),
-    "-CAkey",
-    file("ca.key"),
-    "-CAcreateserial",
-    "-days",
-    "2",
-    "-extfile",
-    file("names"),
-    "-out",
-    file("cert.pem"),
-  );
-  return {
-    ca: file("ca.pem"),
-    key: readFileSync(file("key.pem")),
-    cert: readFileSync(file("cert.pem")),
-  };
-}
-
 /** Starts it, and answers the settings by which an API reaches it. */
 export async function start() {
   const folder = mkdtempSync(join(tmpdir(), "rakazo-providers-"));
-  const { ca, key, cert } = certificates(folder);
+  const ca = authority(folder);
+  const { key, cert } = certificate(
+    folder,
+    HOSTS.map((host) => `DNS:${host}`),
+  );
   process.on("exit", () => rmSync(folder, { recursive: true, force: true }));
   const serve = (request, response) => {
     const chunks = [];

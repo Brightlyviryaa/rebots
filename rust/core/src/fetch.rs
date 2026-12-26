@@ -28,6 +28,10 @@ const BLOCKED: [u16; 82] = [
     6669, 6679, 6697, 10080,
 ];
 
+pub fn is_blocked_port(port: u16) -> bool {
+    BLOCKED.contains(&port)
+}
+
 /// The name of a failure to connect because the address must not be asked.
 pub const REFUSED: &str = "EgressRefused";
 
@@ -55,7 +59,7 @@ pub async fn fetch(
     max_bytes: usize,
 ) -> Result<Answered, Failure> {
     let port = request.uri().port_u16();
-    if port.is_some_and(|port| BLOCKED.contains(&port)) {
+    if port.is_some_and(is_blocked_port) {
         return Err(Failure::new("fetch failed").caused_by(Failure::new("bad port")));
     }
     let end = Instant::now() + limit;

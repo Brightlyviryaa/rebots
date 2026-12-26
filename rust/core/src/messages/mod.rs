@@ -6,3 +6,4 @@ pub mod credentials;
 pub mod links;
 pub mod mentions;
 pub mod quotes;
+pub mod redaction;

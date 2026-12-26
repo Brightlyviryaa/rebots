@@ -592,20 +592,9 @@ impl Known {
     fn redacted(&self, text: &str) -> String {
         let mut spans: Vec<Range<usize>> = Vec::new();
         if let Some(anywhere) = &self.anywhere {
-            let mut found: Vec<Range<usize>> = anywhere
-                .find_overlapping_iter(text)
-                .map(|found| found.range())
-                .collect();
-            found.sort_by_key(|found| (found.start, found.end));
-            for found in found {
-                // Those that only touch stay apart.
-                match spans.last_mut().filter(|last| found.start < last.end) {
-                    Some(last) => last.end = last.end.max(found.end),
-                    None => spans.push(found),
-                }
-            }
+            spans = stretches(anywhere, text);
         }
-        let text = replaced(text, spans);
+        let text = replaced(text, spans, MARKER);
         let Some(alone) = &self.alone else {
             return text;
         };
@@ -613,7 +602,7 @@ impl Known {
             .find_iter(&plain(&text))
             .map(|found| found.range())
             .collect();
-        replaced(&text, spans)
+        replaced(&text, spans, MARKER)
     }
 
     fn occurs(&self, text: &str) -> bool {
@@ -625,8 +614,23 @@ impl Known {
     }
 }
 
+/// What the values cover, in order. Those that overlap make one stretch, and those that only
+/// touch stay apart.
+pub(crate) fn stretches(values: &AhoCorasick, text: &str) -> Vec<Range<usize>> {
+    let mut stretches: Vec<Range<usize>> = Vec::new();
+    // They come by where they end.
+    for found in values.find_overlapping_iter(text) {
+        let mut found = found.range();
+        while let Some(last) = stretches.pop_if(|last| last.end > found.start) {
+            found.start = found.start.min(last.start);
+        }
+        stretches.push(found);
+    }
+    stretches
+}
+
 /// The long unbroken lines of a value of several, such as the body of a private key.
-fn long_lines(value: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn long_lines(value: &str) -> impl Iterator<Item = &str> {
     let several = value.contains(['\r', '\n']);
     let lines = value.split(['\r', '\n']).map(trim);
     lines.filter(move |line| several && length(line) >= 16 && !line.contains(is_space))
@@ -643,12 +647,12 @@ fn escaped(form: &str) -> String {
     escaped
 }
 
-fn replaced(text: &str, spans: Vec<Range<usize>>) -> String {
+pub(crate) fn replaced(text: &str, spans: Vec<Range<usize>>, marker: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut offset = 0;
     for span in spans {
         output.push_str(text.get(offset..span.start).unwrap_or_default());
-        output.push_str(MARKER);
+        output.push_str(marker);
         offset = span.end;
     }
     output.push_str(text.get(offset..).unwrap_or_default());

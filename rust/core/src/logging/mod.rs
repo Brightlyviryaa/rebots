@@ -173,6 +173,10 @@ impl Logger {
         let context = current();
         let mut merged = context.bindings;
         for (key, value) in bindings {
+            // Nothing in place of something says that the line must not carry it.
+            if value.is_null() && merged.shift_remove(*key).is_some() {
+                continue;
+            }
             merged.insert((*key).to_owned(), value.clone());
         }
         let mut event = Map::new();
@@ -267,6 +271,9 @@ fn error_summary(message: &str, code: Option<&str>) -> String {
 /// The name of a failure that has no errno.
 pub const UNKNOWN: &str = "UNKNOWN";
 
+/// What connecting over IPv6 gives where there is none.
+const NO_SUCH_FAMILY: i32 = 97;
+
 /// A socket or file failure's errno name, as Node reports it.
 pub fn error_code(error: &(dyn std::error::Error + 'static)) -> &'static str {
     let mut next = Some(error);
@@ -284,6 +291,8 @@ pub fn error_code(error: &(dyn std::error::Error + 'static)) -> &'static str {
                 ErrorKind::NetworkUnreachable => "ENETUNREACH",
                 ErrorKind::StorageFull => "ENOSPC",
                 ErrorKind::ReadOnlyFilesystem => "EROFS",
+                ErrorKind::AddrNotAvailable => "EADDRNOTAVAIL",
+                _ if io.raw_os_error() == Some(NO_SUCH_FAMILY) => "EAFNOSUPPORT",
                 _ => "",
             };
             if !code.is_empty() {

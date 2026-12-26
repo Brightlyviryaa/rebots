@@ -37,6 +37,7 @@ use crate::releases::Releases;
 use crate::routes;
 use crate::storage::Files;
 use crate::stored::Warned;
+use crate::vault::logins::Logins;
 use error::{Error, Refused};
 use labs::Deployment;
 
@@ -77,6 +78,8 @@ pub struct Services {
     pub marketplace: Marketplace,
     /// The providers through which members connect apps.
     pub apps: Apps,
+    /// The password managers whose logins members may use.
+    pub logins: Logins,
 }
 
 /// One procedure call of a signed-in member. Work that goes on after its answer takes a copy.
@@ -246,18 +249,17 @@ const SEALED: [&str; 37] = [
 ];
 
 /// Parts of the contract that read or store such secrets in all they do.
-const SEALED_PARTS: [&str; 8] = [
+const SEALED_PARTS: [&str; 9] = [
     "agentSecrets/",
     "autoReview/",
     "botSecrets/",
     "connections/",
+    "credentialProviders/",
     "mcp/defaultClients/",
     "mcp/oauth/",
     "mcp/servers/",
     "vault/",
 ];
-/// Asks the services that keep logins what they hold first, which the TypeScript API still does.
-const PROVIDED: &str = "vault/list";
 
 /// Files in object storage, which the TypeScript API still reads and writes.
 const STORED: &str = "artifacts/";
@@ -350,7 +352,6 @@ impl Rpc {
             || site.bots_send_email && path == SENT_BY_BOT
             || site.apns && PUSHED.contains(&path)
             || site.meetings && MEETING.contains(&path)
-            || site.login_providers && path == PROVIDED
             || site.object_storage && path.starts_with(STORED)
             || site.secrets_elsewhere && sealed();
         self.handlers.contains_key(path) && !elsewhere

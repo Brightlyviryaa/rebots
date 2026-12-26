@@ -40,6 +40,7 @@ const LIVE = [
     "model-probes",
     "phone-alerts",
     "plan-limits",
+    "provider-logins",
   ],
   ...["plugins", "tool-accounts", "tool-servers", "tool-sign-ins", "tool-sources"],
 ];
@@ -223,6 +224,7 @@ const LOGGED_ONCE = [
   "trace.id",
   "span.id",
   "http.duration_ms",
+  "ms",
   "db.pool.wait_ms",
   "connection.elapsed_ms",
   "model.read_ms",

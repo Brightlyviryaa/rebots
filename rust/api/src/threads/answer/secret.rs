@@ -149,6 +149,7 @@ fn item<'a>(
             bot,
             replaces: card.at("replaces").at("id").as_str(),
         }),
+        provided: None,
     }
 }
 

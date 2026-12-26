@@ -501,6 +501,17 @@ export const steps = [
     about("botSecrets/remove", as, bot, { name: "by-bot" }),
   ]),
 
+  // Logins of a provider, on a server that names none.
+  ...[
+    ["status"],
+    ["logins", {}],
+    ["connect", { label: "a", origin: "https://a.example" }],
+    ["createPairing", { connectionId: "a" }],
+    ["sync", { connectionId: "a" }],
+    ["disconnect", { connectionId: "a" }],
+    ["saveLogin", { name: "provider", title: "x" }],
+  ].map(([name, input]) => at(`credentialProviders/${name}`, "ann", input)),
+
   // As Space variables.
   at("agentSecrets/list", "ann"),
   at("agentSecrets/list", "ann", undefined, own),

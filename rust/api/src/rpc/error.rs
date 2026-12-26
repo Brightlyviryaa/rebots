@@ -6,6 +6,7 @@ use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::failure::Failure;
 use rakazo_core::logging::{current, enrich};
 use rakazo_db::error::Error as DatabaseError;
+use rakazo_db::lease::LeaseError;
 use rakazo_db::query::Retryable;
 
 use super::Services;
@@ -109,6 +110,15 @@ impl Retryable for Error {
             Self::Database(error) => error.can_run_again(),
             Self::Conflict(_) => true,
             _ => false,
+        }
+    }
+}
+
+impl From<LeaseError> for Error {
+    fn from(error: LeaseError) -> Self {
+        match error {
+            LeaseError::Database(error) => error.into(),
+            error => Failure::from(error).into(),
         }
     }
 }

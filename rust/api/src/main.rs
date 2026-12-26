@@ -7,7 +7,7 @@ use rakazo_api::realtime::Signals;
 use rakazo_api::rpc::Services;
 use rakazo_api::rpc::labs::Deployment;
 use rakazo_api::server::{App, answer};
-use rakazo_api::{Apps, ChatApps, DeviceFlows, Files, Outside, Providers};
+use rakazo_api::{Apps, ChatApps, DeviceFlows, Files, Logins, Outside, Providers};
 use rakazo_contract::Contract;
 use rakazo_core::environment::Environment;
 use rakazo_core::js::{parse_number, safe_integer};
@@ -105,6 +105,7 @@ async fn run() -> Result<(), StartError> {
         device_flows: DeviceFlows::new(&settings.auth_secret)?,
         marketplace: Default::default(),
         apps: Apps::new(providers, chat_apps, pool),
+        logins: Logins::from_env(&env),
     };
     let services = Arc::new(services);
     let warmed = services.clone();

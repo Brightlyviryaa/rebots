@@ -1,6 +1,8 @@
 //! `vault/*`, `botSecrets/*` and `agentSecrets/*`: what a member keeps for their bots. Mirrors
 //! `apps/api/src/routes/bots.ts` and `apps/api/src/bots/agent-secrets.ts`.
 
+pub mod providers;
+
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_db::query::Queries;
@@ -20,7 +22,7 @@ use crate::vault::bots::{Choice, homes};
 use crate::vault::destination::{self, is_exported, kind, variable};
 use crate::vault::items::Labels;
 use crate::vault::save::{Place, Save, put};
-use crate::vault::{Refusal, Scope, activity, import, items};
+use crate::vault::{Refusal, Scope, activity, import, items, logins};
 
 pub const PROCEDURES: [(&str, Handler); 13] = procedures![
     "agentSecrets/list" => variables,
@@ -47,7 +49,10 @@ fn scope<'a>(call: &'a Call, input: &Value) -> Scope<'a> {
 }
 
 async fn list(call: Call, input: Value) -> Result<Value, Error> {
-    Ok(items::list(&scope(&call, &input), None).await?.into())
+    let scope = scope(&call, &input);
+    // Logins that a provider fills are brought in step first.
+    logins::refresh(&scope).await;
+    Ok(items::list(&scope, None).await?.into())
 }
 
 /// The bots an account item can be limited to, in the caller's Spaces that use the account's vault.
@@ -246,6 +251,7 @@ async fn put_variable(call: Call, input: Value) -> Result<Value, Error> {
         new: false,
         import: None,
         asked: None,
+        provided: None,
     };
     let saved = save.store().await.map_err(Refusal::into_error)?;
     Ok(shown(&name, saved.created, saved.updated))

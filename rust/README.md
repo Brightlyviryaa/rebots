@@ -242,6 +242,16 @@ Rust, so it speaks their HTTP interfaces itself. Running a tool is not in it.
 take away while an API is asking. The domains `app-connections` and `suggested-apps` also compare
 what both sides asked the providers for and which accounts are left there.
 
+## Logins from a member's password manager
+
+`api/src/vault/logins` speaks the protocol of `docs/external-credentials.md`: it signs each request
+for a provider's list, checks and decrypts the answer, and brings a member's vaults in step with
+it. A test runs the protocol's own examples, `ecp1-vectors.json`. Filling a login into a page and
+saving one at the provider belong to the run engine.
+
+`api/parity/login-gateway.mjs` stands in for a provider and gives every wrong answer that the
+protocol can refuse; the domain `provider-logins` compares what both sides then say and keep.
+
 ## Logging
 
 `core/src/logging` writes the lines `packages/logging` writes and redacts them with the same

@@ -73,7 +73,7 @@ impl hkdf::KeyType for Length {
     }
 }
 
-pub(crate) fn derive(
+pub fn derive(
     secret: &[u8],
     salt: &[u8],
     info: &[u8],
@@ -94,7 +94,7 @@ pub(crate) fn random<const LENGTH: usize>() -> Result<[u8; LENGTH], Failure> {
     Ok(bytes)
 }
 
-pub(crate) fn cipher(key: &[u8]) -> Result<LessSafeKey, Failure> {
+pub fn cipher(key: &[u8]) -> Result<LessSafeKey, Failure> {
     UnboundKey::new(&AES_256_GCM, key)
         .map(LessSafeKey::new)
         .map_err(|_| Failure::new("A content key must be 32 bytes"))
@@ -115,7 +115,7 @@ pub(crate) fn seal(key: &LessSafeKey, aad: &[u8], plain: &[u8]) -> Result<Vec<u8
 }
 
 /// Opens `iv | ciphertext | tag`. Nothing says why it does not open.
-pub(crate) fn open(key: &LessSafeKey, aad: &[u8], mut sealed: Vec<u8>) -> Option<Vec<u8>> {
+pub fn open(key: &LessSafeKey, aad: &[u8], mut sealed: Vec<u8>) -> Option<Vec<u8>> {
     let iv: [u8; IV_BYTES] = sealed.get(..IV_BYTES)?.try_into().ok()?;
     let nonce = Nonce::assume_unique_for_key(iv);
     let length = key

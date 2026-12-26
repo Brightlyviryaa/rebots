@@ -6,6 +6,7 @@ pub mod bots;
 pub mod destination;
 pub mod import;
 pub mod items;
+pub mod logins;
 pub mod save;
 mod values;
 

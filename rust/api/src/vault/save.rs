@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use rakazo_contract::value::Value;
 use rakazo_core::js;
@@ -9,12 +10,14 @@ use rakazo_core::locks::hold;
 use rakazo_core::random;
 use rakazo_db::Row;
 use rakazo_db::content::crypto::key_id;
+use rakazo_db::lease::{Lease, assert_held};
 use rakazo_db::query::{Options, Queries, Transaction, retry_conflicts};
 use rakazo_db::value::{Param, Timestamp};
 
 use super::bots::choose;
 use super::destination::{self, Destination, kind, page_site, variable};
 use super::items::{Checked, Labels, default_title, new_name, one, relabel};
+use super::logins::Login;
 use super::values::{self, SEALED, Sealed, Unopened};
 use super::{CHANGED, HELD, Refusal, Scope, Vault};
 use crate::rpc::error::Error;
@@ -52,6 +55,15 @@ pub struct Asked<'a> {
     pub replaces: Option<&'a str>,
 }
 
+/// A login that a provider fills, whose value only points at it.
+#[derive(Clone, Copy)]
+pub struct Provided<'a> {
+    /// The login it is to replace, while that is still what was read.
+    pub over: Option<&'a Login>,
+    /// Saves only while this is still held.
+    pub lease: Option<&'a Lease>,
+}
+
 pub struct Save<'a> {
     pub scope: &'a Scope<'a>,
     pub place: Place<'a>,
@@ -61,6 +73,7 @@ pub struct Save<'a> {
     pub new: bool,
     pub import: Option<&'a Import>,
     pub asked: Option<Asked<'a>>,
+    pub provided: Option<Provided<'a>>,
 }
 
 /// When a saved item was made and last changed.
@@ -95,6 +108,9 @@ impl Save<'_> {
         retry_conflicts(|| async {
             let prepared = self.prepare().await?;
             let tx = self.scope.call.db.begin(Options::default()).await?;
+            if let Some(lease) = self.provided.and_then(|provided| provided.lease) {
+                assert_held(&tx, lease.key(), lease.fence(), Duration::ZERO).await?;
+            }
             let saved = self.write(&tx, &prepared).await?;
             tx.commit().await?;
             Ok::<_, Refusal>(saved)
@@ -132,6 +148,13 @@ impl Save<'_> {
         destination: &Destination,
         before: Option<&Before>,
     ) -> Result<(), Refusal> {
+        if let Some(read) = self.provided.and_then(|provided| provided.over)
+            && !before.is_some_and(|before| {
+                before.sealed.id == read.id && before.sealed.stored == read.stored
+            })
+        {
+            return Err(Refusal::Taken);
+        }
         if let Some(before) = before {
             if self.new {
                 return Err(Refusal::Taken);
@@ -268,7 +291,10 @@ impl Save<'_> {
         let kind = destination.kind();
         self.labels
             .check(self.scope, Some(kind), &destination.origin)?;
-        let mut value = values::canonical(contract, kind, self.value)?;
+        let mut value = match self.provided {
+            Some(_) => self.value.to_owned(),
+            None => values::canonical(contract, kind, self.value)?,
+        };
         if !matches!(kind, "login" | "card" | "contact") {
             destination.check_carries(&value)?;
         }
@@ -290,14 +316,20 @@ impl Save<'_> {
         let mut keeps_key = false;
         if let (Some(mut login), Some(before)) = (login, &before) {
             let saved = self.read_saved(&before.sealed).await?;
-            if saved.as_deref().is_some_and(values::is_external) {
-                let message =
-                    "This login fills from a credential provider. Change it in its settings.";
-                return Err(Refusal::given(message));
+            let is_external = saved.as_deref().is_some_and(values::is_external);
+            if is_external != self.provided.is_some() {
+                return Err(Refusal::given(match is_external {
+                    true => {
+                        "This login fills from a credential provider. Change it in its settings."
+                    }
+                    false => "A credential with this name already exists.",
+                }));
             }
             // A login saved without its authenticator key keeps the saved one; an empty key removes it.
             let given: Value = js::parse_json(self.value).unwrap_or_default();
-            keeps_key = !moves && !given.as_object().is_some_and(|given| given.contains("otp"));
+            keeps_key = self.provided.is_none()
+                && !moves
+                && !given.as_object().is_some_and(|given| given.contains("otp"));
             let saved = saved.and_then(|saved| values::login(contract, &saved).ok());
             let key = saved.filter(|_| keeps_key);
             if let Some(key) = key.as_ref().map(|saved| saved.at("otp"))
@@ -479,6 +511,7 @@ pub async fn create(
             new: true,
             import,
             asked: None,
+            provided: None,
         };
         match save.store().await {
             Ok(_) => return Ok(name),
@@ -519,6 +552,7 @@ pub async fn put(
             new: false,
             import: None,
             asked: None,
+            provided: None,
         };
         save.store().await?;
         return Ok(one(scope, place.name).await?);

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import * as apps from "./app-providers.mjs";
 import { authority, certificate } from "./certificates.mjs";
 import * as github from "./github.mjs";
+import * as logins from "./login-gateway.mjs";
 import { SITES, visit } from "./sites.mjs";
 import * as tools from "./tool-servers.mjs";
 import * as sources from "./tool-sources.mjs";
@@ -22,6 +23,7 @@ const HOSTS = [
   ...sources.NAMES,
   ...github.NAMES,
   ...apps.NAMES,
+  ...logins.NAMES,
 ];
 
 /** Every request, with who asked in its key. */
@@ -207,6 +209,7 @@ const PUSHED = {
 function answer(method, host, path, headers, body) {
   if (host in SITES) return visit(host, path);
   if (apps.isProvider(host)) return apps.answer({ method, host, path, headers, body });
+  if (logins.isGateway(host)) return logins.answer({ method, host, path, headers, body });
   if (host === "exp.host") {
     const { to } = JSON.parse(body);
     return used({ ...PUSHED, none: PUSHED.missing }, to.match(/-(\w+)]$/)?.[1], to);
@@ -304,7 +307,8 @@ export async function start() {
       const kept = Object.fromEntries(sent.map((name) => [name, headers[name]]));
       const line = JSON.stringify([request.method, host, request.url, kept, body]);
       // Both APIs read the lists of plugins whatever is compared.
-      if (!github.isGitHub(host) && !apps.isProvider(host)) asked.push(line);
+      const isKept = [github.isGitHub, apps.isProvider, logins.isGateway].some((is) => is(host));
+      if (!isKept) asked.push(line);
       if (!status) {
         response.destroy();
         return;
@@ -327,7 +331,7 @@ export async function start() {
   proxy.on("connect", ({ url }, socket) => {
     socket.on("error", () => socket.destroy());
     socket.write("HTTP/1.1 200 OK\r\n\r\n");
-    (url.endsWith(":80") ? proxy : inner).emit("connection", socket);
+    (/:80(80)?$/.test(url) ? proxy : inner).emit("connection", socket);
   });
   await new Promise((resolve) => proxy.listen(PORT, "127.0.0.1", resolve));
   proxy.unref();

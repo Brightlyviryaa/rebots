@@ -72,8 +72,6 @@ pub struct Site {
     pub updater: Option<Updater>,
     /// Whether another store than the database keeps members' secrets.
     pub secrets_elsewhere: bool,
-    /// Whether services outside this server may keep the values of members' logins.
-    pub login_providers: bool,
     /// Whether credentials may go to plain HTTP servers on the owner's own network.
     pub private_http_secrets: bool,
     /// The public origin that other services post to, where the deployment publishes one.
@@ -494,7 +492,6 @@ impl Settings {
                 trim(&env("SECRET_STORE").unwrap_or_default()),
                 "" | "encrypted"
             ),
-            login_providers: optional(env, "RAKAZO_CREDENTIAL_PROVIDER_ORIGINS").is_some(),
             private_http_secrets: env("RAKAZO_SECRETS_ALLOW_PRIVATE_HTTP").as_deref() == Some("1"),
             inbound_origin: inbound_origin(env)?,
             api_keys: KeyLimits {

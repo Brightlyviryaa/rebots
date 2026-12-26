@@ -16,6 +16,7 @@ import {
 } from "./bots/bot-secrets.js";
 import { BotTemplateContentSchema } from "./bots/bot-template.js";
 import { BuiltinToolNameSchema } from "./bots/builtin-tools.js";
+import { ExternalLoginReference, ProviderCatalogItem } from "./bots/external-credentials.js";
 import { NavLinkSchema } from "./clients/nav-links.js";
 import { ServerUpdateRunSchema } from "./clients/server-updates.js";
 import { ComputerHomeInventorySchema, ComputerSaveLimitSchema } from "./computers/computer.js";
@@ -57,6 +58,8 @@ export const rustShapes: Record<string, ZodType> = {
     apiProtocol: ModelApiProtocolSchema.optional(),
     headers: ModelHeadersSchema.optional(),
   }),
+  "logins/item": ProviderCatalogItem,
+  "logins/pointer": ExternalLoginReference,
   "model/settings": ModelSettingsSchema,
   "native-device/operation": NativeDeviceOperation,
   "page/collection": PageCollectionBindingSchema,

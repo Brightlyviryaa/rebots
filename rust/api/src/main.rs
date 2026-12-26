@@ -18,6 +18,7 @@ use rakazo_core::serve::{OnStop, raise_file_limit, serve};
 use rakazo_core::upstream;
 use rakazo_db::outage::Outage;
 use rakazo_db::{Database, Options};
+use rakazo_malloc::return_large_buffers;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
@@ -120,6 +121,7 @@ async fn run() -> Result<(), StartError> {
 }
 
 fn main() -> ExitCode {
+    return_large_buffers();
     raise_file_limit();
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,

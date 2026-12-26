@@ -17,7 +17,7 @@ use crate::rpc::error::Error;
 const SCAN: i64 = 50;
 
 /// Whether a card asks to allow an action, with the choices that takes.
-fn asks_approval(block: &Value) -> bool {
+pub fn asks_approval(block: &Value) -> bool {
     let actions = block.at("actions").as_array().unwrap_or_default();
     let named = |id: &str| {
         let mut actions = actions.iter();

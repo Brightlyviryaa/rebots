@@ -1,6 +1,7 @@
 //! What every Rakazo service written in Rust shares.
 
 pub mod answer;
+pub mod approvals;
 pub mod attachments;
 pub mod body;
 pub mod bot_avatar;

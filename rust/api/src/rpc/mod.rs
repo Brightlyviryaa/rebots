@@ -119,15 +119,17 @@ const BILLED: [&str; 5] = [
 /// Parts of the contract the TypeScript API still answers wherever organizations pay.
 const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
 /// Events for a product analytics provider, which the TypeScript API still sends.
-const TRACKED: [&str; 10] = [
+const TRACKED: [&str; 12] = [
     "analytics/",
     "bots/create",
     "bots/duplicate",
     "bots/update",
+    "externalConversations/answer",
     "models/disconnect",
     "routines/create",
     "routines/remove",
     "routines/update",
+    "threads/answer",
     "threads/followUp",
     "threads/send",
 ];
@@ -179,13 +181,14 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 30] = [
+const SEALED: [&str; 32] = [
     "bootstrap",
     "bots/create",
     "bots/ensureWebhookSecret",
     "bots/revealWebhookSecret",
     "bots/rotateWebhookSecret",
     "bots/update",
+    "externalConversations/answer",
     "me",
     "models/credentials",
     "models/deployment/get",
@@ -206,6 +209,7 @@ const SEALED: [&str; 30] = [
     "routines/create",
     "routines/update",
     "spacePolicy/save",
+    "threads/answer",
     "threads/react",
     "threads/send",
     "threads/sendWithRoutines",

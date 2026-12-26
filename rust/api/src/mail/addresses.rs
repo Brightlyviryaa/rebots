@@ -113,27 +113,39 @@ pub async fn allow(
     allow: bool,
 ) -> Result<Vec<String>, Error> {
     let tx: Transaction = call.db.begin(Options::default()).await?;
+    let allowed = allow_in(call, &tx, &bot.id, &[address.to_owned()], allow).await?;
+    tx.commit().await?;
+    Ok(allowed)
+}
+
+/// The same for several addresses, along with what else the transaction does.
+pub async fn allow_in(
+    call: &Call,
+    tx: &Transaction,
+    bot: &str,
+    addresses: &[String],
+    allow: bool,
+) -> Result<Vec<String>, Error> {
     let sql = r#"SELECT address."allowedRecipients" FROM "bot_email_addresses" AS address
         JOIN "bots" AS bot ON bot."id" = address."botId"
         WHERE address."botId" = $1 AND bot."spaceId" = $2 AND bot."userId" = $3 AND bot."archivedAt" IS NULL
         FOR UPDATE OF address"#;
     let of = &call.actor;
-    let row = tx.first(sql, &[&bot.id, &of.space_id, &of.user_id]).await?;
+    let row = tx.first(sql, &[&bot, &of.space_id, &of.user_id]).await?;
     let missing = || refused(Kind::NotFound, "This bot has no mailbox.");
     let mut allowed: Vec<String> = row.ok_or_else(missing)?.try_get(0)?;
-    if allow && !may_allow(call, &tx).await? {
+    if allow && !may_allow(call, tx).await? {
         let message = "Saving email recipients is disabled.";
         return Err(refused(Kind::Forbidden, message));
     }
     if allow {
-        allowed.push(address.to_owned());
+        allowed.extend_from_slice(addresses);
         let mut seen = std::collections::HashSet::new();
         allowed.retain(|address| seen.insert(address.clone()));
     } else {
-        allowed.retain(|held| held != address);
+        allowed.retain(|held| !addresses.contains(held));
     }
     let sql = r#"UPDATE "bot_email_addresses" SET "allowedRecipients" = $2 WHERE "botId" = $1"#;
-    tx.execute(sql, &[&bot.id, &allowed]).await?;
-    tx.commit().await?;
+    tx.execute(sql, &[&bot, &allowed]).await?;
     Ok(allowed)
 }

@@ -1127,6 +1127,7 @@ dependencies = [
  "rakazo-contract",
  "rakazo-core",
  "rakazo-db",
+ "rakazo-malloc",
  "regress",
  "rustix",
  "serde",
@@ -1223,6 +1224,13 @@ dependencies = [
  "unicode-script",
  "url",
  "zeroize",
+]
+
+[[package]]
+name = "rakazo-malloc"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

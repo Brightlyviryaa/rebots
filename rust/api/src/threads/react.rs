@@ -146,13 +146,8 @@ async fn turn(
             if asked.as_ref() != Some(&parent.id) {
                 return Ok(None);
             }
-            let answer = Answer {
-                run: &run.id,
-                card: &parent.id,
-                text,
-                message: None,
-            };
-            let goes_on = commit(call, tx, reader, &answer).await?;
+            let answer = Answer::typed(&run.id, &parent.id, text, None);
+            let goes_on = commit(call, tx, reader, &answer, None).await?.is_some();
             if goes_on {
                 link(tx, message, &run.id).await?;
             }

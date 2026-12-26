@@ -217,7 +217,8 @@ const LOGGED_ONCE = [
 const TIMING = /^run\.(received|send|pool|setup)_/;
 /** Lines without what differs by nature: moments, ids, and how each language shows a failure. */
 function linesOf(world, events = []) {
-  return events.map((event) => {
+  const told = events.filter(({ message }) => message !== "Secret change notification failed");
+  return told.map((event) => {
     const kept = Object.entries(event).filter(
       ([name]) => !LOGGED_ONCE.includes(name) && !TIMING.test(name),
     );

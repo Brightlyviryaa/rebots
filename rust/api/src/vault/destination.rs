@@ -81,6 +81,13 @@ impl Destination {
         kind(&self.auth)
     }
 
+    /// Whether an item here can be saved for the other destination: only a login moves, and only to
+    /// another site that keeps what it is sent private.
+    pub fn can_move_to(&self, other: &Self) -> bool {
+        let same = self.name == other.name && self.auth == other.auth;
+        same && self.kind() == "login" && other.origin.starts_with("https://")
+    }
+
     /// Refuses a value that no request to the site, or no command, could carry.
     pub fn check_carries(&self, value: &str) -> Result<(), Refusal> {
         let carried = match self.kind() {

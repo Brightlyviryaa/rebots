@@ -10,9 +10,10 @@ use rakazo_db::row_id;
 use rakazo_db::value::{Param, Timestamp};
 
 use super::{given, ok};
-use crate::rpc::error::Error;
+use crate::rpc::error::{Error, Refused};
 use crate::rpc::{Call, Handler, procedures};
 use crate::stored::StoredShape;
+use crate::threads::answer::{self, Answer};
 use crate::threads::blocks::{Blocks, kind, may_read, present};
 use crate::threads::messages::Reader;
 use crate::threads::pages::{self, Asked};
@@ -22,8 +23,9 @@ use crate::threads::{
     tool_questions,
 };
 
-pub const PROCEDURES: [(&str, Handler); 24] = procedures![
+pub const PROCEDURES: [(&str, Handler); 25] = procedures![
     "threads/addCartItem" => add_cart_item,
+    "threads/answer" => answer,
     "threads/answerToolQuestion" => answer_tool_question,
     "threads/cart" => cart,
     "threads/clearCart" => clear_cart,
@@ -330,6 +332,21 @@ async fn mute(call: Call, input: Value) -> Result<Value, Error> {
     match &target.chat {
         Chat::Bot(bot) => reads::mute_bot(&call.db, &reader, &bot.id, muted).await?,
         Chat::Group { .. } => reads::mute(&call.db, &reader, muted).await?,
+    }
+    Ok(ok())
+}
+
+async fn answer(call: Call, input: Value) -> Result<Value, Error> {
+    let target = Target::get(&call, &input).await?;
+    target.assert_shown(&input)?;
+    answer_card(&call, &target.thread, &input).await
+}
+
+/// Answers a card of a chat of the member.
+pub async fn answer_card(call: &Call, thread: &str, input: &Value) -> Result<Value, Error> {
+    if !answer::give(call, thread, &Answer::given(input)).await? {
+        let message = "This prompt is no longer awaiting an answer";
+        return Err(Refused::new("CONFLICT", 409, message).into());
     }
     Ok(ok())
 }

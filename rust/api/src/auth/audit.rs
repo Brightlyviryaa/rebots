@@ -291,6 +291,8 @@ impl<'a> Row<'a> {
             .metadata
             .get("kind")
             .and_then(|kind| kind.as_str());
+        let run = self.event.metadata.get("runId");
+        let run = run.and_then(|run| run.as_str());
         let vault = kind.is_some_and(|kind| VAULT_ITEMS.contains(&kind));
         let account = self
             .event
@@ -315,8 +317,8 @@ impl<'a> Row<'a> {
         system
             .execute(
                 r#"INSERT INTO "audit_events" ("id", "organizationId", "spaceId", "spaceName", "actorType", "actorId",
-                    "actorLabel", "action", "targetType", "outcome", "ip", "userAgent", "metadata", "createdAt")
-                VALUES ($1, $2, $3, $4, 'user', $5, $6, $7, $8, 'success', $9, $10, $11, $12)"#,
+                    "actorLabel", "action", "targetType", "outcome", "ip", "userAgent", "metadata", "createdAt", "runId")
+                VALUES ($1, $2, $3, $4, 'user', $5, $6, $7, $8, 'success', $9, $10, $11, $12, $13)"#,
                 &[
                     &row_id::create()?,
                     &landing.organization,
@@ -330,6 +332,7 @@ impl<'a> Row<'a> {
                     &self.user_agent,
                     &metadata,
                     &Timestamp::now(),
+                    &run,
                 ],
             )
             .await?;

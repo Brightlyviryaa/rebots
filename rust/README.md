@@ -230,12 +230,15 @@ All deliberate:
 - A `SKILL.md` that asks for YAML 1.1, or for values such as `!!binary` that JSON does not have, is
   refused, and so is one with over 100 levels. Half an emoji written as an escape is read as `\ufffd`.
 - A skill's name with a NUL is stored without it. TypeScript fails.
+- A card that asks for a secret can be answered beside a block that the release cannot read, and one
+  that changed while the secret was being sealed is tried again. TypeScript fails.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 
 ## Rules
 
-- No `unsafe`, and no `unwrap`, `expect`, `panic` or unchecked indexing outside tests.
+- No `unsafe`, and no `unwrap`, `expect`, `panic` or unchecked indexing outside tests. Only `malloc`
+  calls the C library, to have large buffers go back to the system once they are freed.
 - Anything read from outside has a size limit or is streamed in fixed-size pieces.
 - A spawned task has an owner: hold it in `OwnedTask`, or spawn it on the web server's `App::tasks`
   with the connection's `kill` token. `web/tests/lifecycle.rs` checks that nothing outlives its

@@ -7,30 +7,42 @@ use rakazo_db::query::{Queries, Scoped};
 use rakazo_db::text::{stored, stored_json};
 use rakazo_db::value::{Param, Timestamp};
 
+use super::threads::answer_card;
 use super::{given, text};
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 use crate::threads::blocks::{kind, present};
 use crate::threads::messages::{self, COLUMNS, Message, Reader};
 
-pub const PROCEDURES: [(&str, Handler); 3] = procedures![
+pub const PROCEDURES: [(&str, Handler); 4] = procedures![
+    "externalConversations/answer" => answer,
     "externalConversations/asks" => asks,
     "externalConversations/botChoices" => bot_choices,
     "externalConversations/updatePolicy" => update_policy,
 ];
 
-/// What the linking member still has to answer, which only they may read.
-async fn asks(call: Call, input: Value) -> Result<Value, Error> {
+/// The thread of a chat the member linked, and what the chat is called.
+async fn own(call: &Call, input: &Value) -> Result<(String, String), Error> {
     let actor = &call.actor;
     let sql = r#"SELECT thread."id", coalesce(held."displayName", bot."name")
         FROM "external_conversations" AS held
         JOIN "bots" AS bot ON bot."id" = held."botId"
         JOIN "threads" AS thread ON thread."externalConversationId" = held."id"
         WHERE held."id" = $1 AND held."spaceId" = $2 AND held."userId" = $3"#;
-    let id = given(&input, "externalConversationId");
+    let id = given(input, "externalConversationId");
     let params: [&dyn Param; 3] = [&id, &actor.space_id, &actor.user_id];
     let row = call.db.first(sql, &params).await?.ok_or(Error::Missing)?;
-    let (thread, title): (String, String) = (row.try_get(0)?, row.try_get(1)?);
+    Ok((row.try_get(0)?, row.try_get(1)?))
+}
+
+async fn answer(call: Call, input: Value) -> Result<Value, Error> {
+    let (thread, _) = own(&call, &input).await?;
+    answer_card(&call, &thread, &input).await
+}
+
+/// What the linking member still has to answer, which only they may read.
+async fn asks(call: Call, input: Value) -> Result<Value, Error> {
+    let (thread, title) = own(&call, &input).await?;
     let reader = Reader::of(&call, &thread);
     // A background helper's card sits under the message that started it.
     let sql = format!(

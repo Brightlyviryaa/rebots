@@ -23,6 +23,7 @@ percent-encoding.workspace = true
 rakazo-contract.workspace = true
 rakazo-core.workspace = true
 rakazo-db.workspace = true
+rakazo-malloc.workspace = true
 regress.workspace = true
 rustix.workspace = true
 serde = { workspace = true, features = ["derive"] }

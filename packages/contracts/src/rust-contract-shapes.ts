@@ -22,6 +22,7 @@ import { ComputerHomeInventorySchema, ComputerSaveLimitSchema } from "./computer
 import { DeviceActionId, DeviceActions } from "./devices/device-actions.js";
 import { RunStatus } from "./ids.js";
 import { ScopedBatchAction } from "./integrations/approvals.js";
+import { OutgoingDraftValues } from "./integrations/outgoing-draft.js";
 import { MeetingTurnSchema } from "./meetings/meetings.js";
 import {
   ModelApiProtocolSchema,
@@ -38,10 +39,12 @@ import { NativeDeviceOperation, NativeDeviceResults } from "./native-device/nati
  */
 export const rustShapes: Record<string, ZodType> = {
   "approval/action": ScopedBatchAction,
+  "approval/batch": z.array(z.union([z.string(), ScopedBatchAction])),
   "audit/value": AuditEventMetadataSchema.valueType,
   "bot/template": BotTemplateContentSchema,
   "computer/inventory": ComputerHomeInventorySchema.nullable(),
   "computer/save-limit": ComputerSaveLimitSchema.nullable(),
+  "draft/answer": z.strictObject({ outgoingDraft: OutgoingDraftValues }),
   "email/attachments": StoredEmailAttachmentsSchema,
   "meeting/turns": MeetingTurnSchema.array(),
   "model/cache": ModelContextLimitsSchema.shape.cacheCapabilities,

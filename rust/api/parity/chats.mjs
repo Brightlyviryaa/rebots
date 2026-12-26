@@ -45,6 +45,9 @@ export const atWork = (me, other) => {
   };
 };
 
+/** Names what belongs to a chat, and the chat's bot or group itself. */
+const within = (world, id) => (part) => world.id(part === undefined ? id : `${id}-${part}`);
+
 /** What a run may ask `me`, or `other`, before it goes on. */
 export const asking = (me, other) => {
   const HI = said(me, text("Hi"));
@@ -112,14 +115,15 @@ export const asking = (me, other) => {
 
 /**
  * A domain's chats in the Space `space` of `owner`: each with a bot of its own, unless `group` names
- * bots of others.
+ * bots of others. One whose rows name each other is a function of what names its parts.
  */
 export const chats = ({ space, owner, all }) => {
   const named = (name) => `${space}-${name.replaceAll(" ", "-")}`;
   let place = 0;
 
-  async function add(world, name, chat) {
+  async function add(world, name, it) {
     const id = named(name);
+    const chat = typeof it === "function" ? it(within(world, id), world) : it;
     const {
       owner: columns = {},
       group,
@@ -228,7 +232,7 @@ export const chats = ({ space, owner, all }) => {
         payload: json(payload),
         createdAt: new Date(NOW - DAY + place++),
       });
-    for (const [kind, of = kind, status = of] of chat.effects ?? [])
+    for (const [kind, of = kind, status = of, more] of chat.effects ?? [])
       await world.insert("external_effects", {
         id: world.id(`${id}-effect-${kind}`),
         spaceId: world.id(space),
@@ -243,6 +247,7 @@ export const chats = ({ space, owner, all }) => {
         result: { kept: 1 },
         createdAt: new Date(NOW - DAY + place++),
         updatedAt: ago(1),
+        ...more,
       });
     for (const [seq, run] of chat.steering ?? [])
       await world.insert("steering_messages", {
@@ -313,6 +318,8 @@ export const chats = ({ space, owner, all }) => {
 
   return {
     named,
+    /** The id of a part of a chat. */
+    part: (world, name, part) => within(world, named(name))(part),
     /** Adds them, and answers which columns to seal. */
     async seed(world) {
       place = 0;

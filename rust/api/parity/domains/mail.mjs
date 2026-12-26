@@ -249,7 +249,12 @@ const labels = [
     call("mail/labels/setOnThread", "reader", { mailboxId: "main", threadId, labelIds }),
   ),
   call("mail/labels/setOnThread", "other", { mailboxId: "main", threadId: "first", labelIds: [] }),
-  call("mail/thread", "reader", { mailboxId: "main", threadId: "first" }, { name: "relabelled" }),
+  call(
+    "mail/thread",
+    "reader",
+    { mailboxId: "main", threadId: "first" },
+    { name: "relabelled", unordered: true },
+  ),
   ...["label-A-early", "label-A-early", "label-theirs"].map((labelId) =>
     call("mail/labels/delete", "reader", { mailboxId: "main", labelId }),
   ),

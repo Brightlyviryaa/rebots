@@ -44,6 +44,14 @@ pub struct Import {
     pub expected: Option<Holder>,
 }
 
+/// The card of a bot that a person answered with an item.
+#[derive(Clone, Copy)]
+pub struct Asked<'a> {
+    pub bot: &'a str,
+    /// The saved login that the card is to replace for another site.
+    pub replaces: Option<&'a str>,
+}
+
 pub struct Save<'a> {
     pub scope: &'a Scope<'a>,
     pub place: Place<'a>,
@@ -52,6 +60,7 @@ pub struct Save<'a> {
     /// Refuses to replace an item with the name, also one saved at the same time.
     pub new: bool,
     pub import: Option<&'a Import>,
+    pub asked: Option<Asked<'a>>,
 }
 
 /// When a saved item was made and last changed.
@@ -68,10 +77,10 @@ struct Before {
     auth: Value,
 }
 
-struct Prepared<'a> {
+/// An item with its value sealed, ready to be written.
+pub struct Prepared {
     vault: Vault,
     destination: Destination,
-    labels: Checked<'a>,
     /// What was saved under the name when the value was prepared.
     before: Option<Before>,
     /// The value holds the key of the saved login, so it is only right for that login's value.
@@ -129,7 +138,9 @@ impl Save<'_> {
             }
             let services = &self.scope.call.services;
             let saved = Destination::new(services, &before.name, &before.origin, &before.auth)?;
-            if saved != *destination {
+            let replaces = self.asked.and_then(|asked| asked.replaces);
+            let moves = replaces == Some(&before.sealed.id) && saved.can_move_to(destination);
+            if saved != *destination && !moves {
                 let message = "Remove the existing credential before changing its destination";
                 return Err(Refusal::given(message));
             }
@@ -204,8 +215,49 @@ impl Save<'_> {
         Ok(())
     }
 
+    /// Refuses an item for a bot that may not use the one saved under the name.
+    async fn check_hidden(&self, db: &impl Queries, vault: &Vault) -> Result<(), Refusal> {
+        let Some(asked) = self.asked else {
+            return Ok(());
+        };
+        let sql = format!(
+            r#"SELECT item."policy" = 'off' FROM "vault_credentials" AS item WHERE {HELD} AND "name" = $3
+                AND (item."policy" = 'off' OR EXISTS (SELECT 1 FROM "vault_credential_limits" AS held
+                        WHERE held."credentialId" = item."id" AND held."spaceId" = $4)
+                    AND NOT EXISTS (SELECT 1 FROM "vault_credential_bots" AS chosen
+                        WHERE chosen."credentialId" = item."id" AND chosen."botId" = $5))"#
+        );
+        let space = &self.scope.call.actor.space_id;
+        let params: [&dyn Param; 5] = [
+            &vault.user_id,
+            &vault.space_id,
+            &self.place.name,
+            space,
+            &asked.bot,
+        ];
+        let Some(hidden) = db.first(&sql, &params).await? else {
+            return Ok(());
+        };
+        Err(Refusal::given(match hidden.try_get(0)? {
+            true => "This item is blocked for bots. Allow it in the Vault, or dismiss the request.",
+            false => {
+                "This bot can't use this item. Change it in the Vault, or dismiss the request."
+            }
+        }))
+    }
+
+    /// Whether a bot's card moves the saved login to another site.
+    fn moves(&self, before: Option<&Before>, destination: &Destination) -> Result<bool, Refusal> {
+        let Some(before) = before.filter(|_| self.asked.is_some()) else {
+            return Ok(false);
+        };
+        let services = &self.scope.call.services;
+        let saved = Destination::new(services, &before.name, &before.origin, &before.auth)?;
+        Ok(saved.origin != destination.origin)
+    }
+
     /// Checks and seals the value before anything is locked, since a key takes a while to make.
-    async fn prepare(&self) -> Result<Prepared<'_>, Refusal> {
+    pub async fn prepare(&self) -> Result<Prepared, Refusal> {
         let call = self.scope.call;
         let contract = &call.services.contract;
         if self.value.is_empty() || js::length(self.value) > LONGEST {
@@ -214,8 +266,7 @@ impl Save<'_> {
         let Place { name, origin, auth } = self.place;
         let destination = Destination::new(&call.services, name, origin, auth)?;
         let kind = destination.kind();
-        let labels = self
-            .labels
+        self.labels
             .check(self.scope, Some(kind), &destination.origin)?;
         let mut value = values::canonical(contract, kind, self.value)?;
         if !matches!(kind, "login" | "card" | "contact") {
@@ -224,6 +275,8 @@ impl Save<'_> {
         self.scope.check_in_use(&call.db).await?;
         let vault = self.scope.vault(&call.db).await?;
         let before = self.before(&call.db, &vault, "").await?;
+        self.check_hidden(&call.db, &vault).await?;
+        let moves = self.moves(before.as_ref(), &destination)?;
         let login = kind == "login";
         let login = login
             .then(|| values::login(contract, &value).ok())
@@ -244,7 +297,7 @@ impl Save<'_> {
             }
             // A login saved without its authenticator key keeps the saved one; an empty key removes it.
             let given: Value = js::parse_json(self.value).unwrap_or_default();
-            keeps_key = !given.as_object().is_some_and(|given| given.contains("otp"));
+            keeps_key = !moves && !given.as_object().is_some_and(|given| given.contains("otp"));
             let saved = saved.and_then(|saved| values::login(contract, &saved).ok());
             let key = saved.filter(|_| keeps_key);
             if let Some(key) = key.as_ref().map(|saved| saved.at("otp"))
@@ -263,7 +316,6 @@ impl Save<'_> {
         Ok(Prepared {
             vault,
             destination,
-            labels,
             before,
             keeps_key,
             username,
@@ -273,11 +325,7 @@ impl Save<'_> {
     }
 
     /// Another command item read from the same variable.
-    async fn check_variable(
-        &self,
-        tx: &Transaction,
-        prepared: &Prepared<'_>,
-    ) -> Result<(), Refusal> {
+    async fn check_variable(&self, tx: &Transaction, prepared: &Prepared) -> Result<(), Refusal> {
         if prepared.destination.kind() != "command" {
             return Ok(());
         }
@@ -299,11 +347,10 @@ impl Save<'_> {
         Ok(())
     }
 
-    async fn write(&self, tx: &Transaction, prepared: &Prepared<'_>) -> Result<Saved, Refusal> {
+    pub async fn write(&self, tx: &Transaction, prepared: &Prepared) -> Result<Saved, Refusal> {
         let Prepared {
             vault,
             destination,
-            labels,
             before,
             ..
         } = prepared;
@@ -318,6 +365,7 @@ impl Save<'_> {
             return Err(Refusal::Lost(CHANGED));
         }
         let now = self.before(tx, vault, " FOR UPDATE").await?;
+        self.check_hidden(tx, vault).await?;
         let username = prepared.username.as_deref();
         self.check_repeats(tx, vault, &destination.origin, username)
             .await?;
@@ -337,27 +385,36 @@ impl Save<'_> {
             return Err(Refusal::Lost(OVERTAKEN));
         }
         let (id, at) = (&prepared.id, Timestamp::now());
+        let kind = Some(destination.kind());
+        let labels = self.labels.check(self.scope, kind, &destination.origin)?;
         let Checked {
             title,
             note,
             policy,
-            also_on,
+            mut also_on,
         } = labels;
+        // A card shows neither the codes nor the other sites of a login, which were for its old site.
+        if self.moves(now.as_ref(), destination)? {
+            also_on = Some(Vec::new());
+        }
+        let stays_stopped = self.asked.is_some();
         let row = if now.is_some() {
             // The owner's own save may carry a mended key, so its codes are typed again.
-            let sql = r#"UPDATE "vault_credentials" SET "origin" = $2, "ciphertext" = $3, "codesStoppedAt" = NULL,
+            let sql = r#"UPDATE "vault_credentials" SET "origin" = $2, "ciphertext" = $3,
+                    "codesStoppedAt" = CASE WHEN $9 THEN "codesStoppedAt" END,
                     "title" = coalesce($4, "title"), "note" = coalesce($5, "note"), "policy" = coalesce($6, "policy"),
                     "alsoOn" = coalesce($7, array_remove("alsoOn", $2)), "updatedAt" = $8
                 WHERE "id" = $1 RETURNING "createdAt", "updatedAt""#;
-            let params: [&dyn Param; 8] = [
+            let params: [&dyn Param; 9] = [
                 id,
                 &destination.origin,
                 &prepared.ciphertext,
-                title,
-                note,
-                policy,
-                also_on,
+                &title,
+                &note,
+                &policy,
+                &also_on,
                 &at,
+                &stays_stopped,
             ];
             tx.first(sql, &params).await?
         } else {
@@ -375,10 +432,10 @@ impl Save<'_> {
                 &destination.origin,
                 &auth,
                 &prepared.ciphertext,
-                title,
-                note,
-                policy,
-                also_on,
+                &title,
+                &note,
+                &policy,
+                &also_on,
                 &at,
             ];
             tx.first(sql, &params).await?
@@ -421,6 +478,7 @@ pub async fn create(
             labels,
             new: true,
             import,
+            asked: None,
         };
         match save.store().await {
             Ok(_) => return Ok(name),
@@ -460,6 +518,7 @@ pub async fn put(
             labels,
             new: false,
             import: None,
+            asked: None,
         };
         save.store().await?;
         return Ok(one(scope, place.name).await?);

@@ -245,6 +245,7 @@ async fn put_variable(call: Call, input: Value) -> Result<Value, Error> {
         labels: &Labels::default(),
         new: false,
         import: None,
+        asked: None,
     };
     let saved = save.store().await.map_err(Refusal::into_error)?;
     Ok(shown(&name, saved.created, saved.updated))

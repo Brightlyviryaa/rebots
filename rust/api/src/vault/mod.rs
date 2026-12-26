@@ -89,7 +89,8 @@ impl Refusal {
                 (Kind::BadRequest, message.into())
             }
             Self::Given(message) => (Kind::BadRequest, message),
-            Self::Later(message) | Self::Lost(message) => (Kind::Conflict, message.into()),
+            Self::Later(message) => (Kind::Conflict, message.into()),
+            Self::Lost(message) => return Error::Conflict(message),
             Self::Taken => {
                 return Failure::new("A credential with this name is already saved").into();
             }

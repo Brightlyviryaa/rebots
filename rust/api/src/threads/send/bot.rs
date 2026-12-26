@@ -117,13 +117,9 @@ impl Post<'_> {
             replies_to: self.words.reply.to.as_deref(),
         };
         if let Some(card) = answered(tx, reader, &run.id, typed).await? {
-            let answer = Answer {
-                run: &run.id,
-                card: &card,
-                text,
-                message: Some(&message.id),
-            };
-            if commit(self.call, tx, reader, &answer).await? {
+            let answer = Answer::typed(&run.id, &card, text, Some(&message.id));
+            let goes_on = commit(self.call, tx, reader, &answer, None).await?;
+            if goes_on.is_some() {
                 return Ok(true);
             }
         }

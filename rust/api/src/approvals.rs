@@ -20,9 +20,9 @@ use crate::organizations::lock;
 use crate::rpc::error::Error;
 use crate::spaces::overrides::{Holder, Setting, lock_settings};
 
-const ALWAYS_ALLOW: &str = "always_allow";
+pub const ALWAYS_ALLOW: &str = "always_allow";
 /// The start of a rule's value that names one action of one connection.
-const ACTION: &str = "connection-tool:";
+pub const ACTION: &str = "connection-tool:";
 
 /// Tools the owner decides on every time: what they do is final, or reaches a stranger.
 const ASKED_EACH_TIME: [&str; 6] = [
@@ -42,7 +42,7 @@ static CONTINUES: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 /// Whether a tool can be allowed for good.
-fn can_always_run(tool: &str) -> bool {
+pub fn can_always_run(tool: &str) -> bool {
     let name = trim(tool).to_lowercase();
     let continues = CONTINUES
         .as_ref()
@@ -276,68 +276,100 @@ pub async fn save(
     (effect, kind, value): (&str, &str, &str),
     wanted: Wanted<'_>,
 ) -> Result<Rule, Error> {
-    let value = &*stored(value);
-    let (space, user) = (&actor.space_id, &actor.user_id);
     let tx = db.begin(Options::default()).await?;
-    if effect == ALWAYS_ALLOW {
-        if kind == "tool" && !can_always_run(value) {
-            let message = "This tool requires approval each time and cannot be always allowed.";
-            return Err(ClientError::new(Kind::BadRequest, message).into());
-        }
-        if !allows_for_good(&tx, space).await? {
-            return Err(not_allowed("permanent approvals").into());
-        }
-    }
-    let holder = wanted.hold(&tx, actor).await?;
-    let own_target = target(contract, kind, value);
-    let owner = match holder {
-        Holder::Account => format!("account:{user}"),
-        Holder::Space => format!("{space}:{user}"),
+    let given = Given {
+        effect,
+        kind,
+        value,
+        keeps_stricter: false,
     };
-    let key = format!("approval-rule:{owner}:{kind}:{own_target}");
-    lock(&tx, &key).await?;
-
-    let (table, own) = rules_of(holder);
-    let sql = format!(r#"SELECT {RULE} FROM "{table}" WHERE {own} AND "matchKind" = $3"#);
-    let rows = tx.rows(&sql, &[space, user, &kind]).await?;
-    let (mut saved, mut replaced) = (None, Vec::new());
-    for row in &rows {
-        let rule = Rule::read(row)?;
-        if rule.effect == effect && rule.value == value {
-            saved = Some(rule);
-        } else if target(contract, kind, &rule.value) == own_target {
-            replaced.push(rule.id);
-        }
-    }
-    let sql = format!(r#"DELETE FROM "{table}" WHERE "id" = ANY($1)"#);
-    tx.execute(&sql, &[&replaced]).await?;
-    if let Some(saved) = saved {
-        tx.commit().await?;
-        return Ok(saved);
-    }
-    let (id, now) = (row_id::create()?, Timestamp::now());
-    let sql = match holder {
-        Holder::Account => {
-            r#"INSERT INTO "user_action_approval_rules"
-                ("id", "userId", "effect", "matchKind", "matchValue", "createdAt")
-            SELECT $1, $3, $4, $5, $6, $7 WHERE $2::text IS NOT NULL"#
-        }
-        Holder::Space => {
-            r#"INSERT INTO "action_approval_rules"
-                ("id", "spaceId", "createdByUserId", "effect", "matchKind", "matchValue", "createdAt")
-            VALUES ($1, $2, $3, $4, $5, $6, $7)"#
-        }
-    };
-    let params: [&dyn Param; 7] = [&id, space, user, &effect, &kind, &value, &now];
-    tx.execute(sql, &params).await?;
+    let rule = given.save(&tx, contract, actor, wanted).await?;
     tx.commit().await?;
-    Ok(Rule {
-        id,
-        effect: effect.into(),
-        kind: kind.into(),
-        value: value.into(),
-        created_at: now,
-    })
+    Ok(rule)
+}
+
+/// A rule to save.
+pub struct Given<'a> {
+    pub effect: &'a str,
+    pub kind: &'a str,
+    pub value: &'a str,
+    /// It leaves a rule for the same target that asks or refuses, and is refused itself.
+    pub keeps_stricter: bool,
+}
+
+impl Given<'_> {
+    pub async fn save(
+        &self,
+        tx: &Transaction,
+        contract: &Contract,
+        actor: &Actor,
+        wanted: Wanted<'_>,
+    ) -> Result<Rule, Error> {
+        let Self { effect, kind, .. } = *self;
+        let value = &*stored(self.value);
+        let (space, user) = (&actor.space_id, &actor.user_id);
+        if effect == ALWAYS_ALLOW {
+            if kind == "tool" && !can_always_run(value) {
+                let message = "This tool requires approval each time and cannot be always allowed.";
+                return Err(ClientError::new(Kind::BadRequest, message).into());
+            }
+            if !allows_for_good(tx, space).await? {
+                return Err(not_allowed("permanent approvals").into());
+            }
+        }
+        let holder = wanted.hold(tx, actor).await?;
+        let own_target = target(contract, kind, value);
+        let owner = match holder {
+            Holder::Account => format!("account:{user}"),
+            Holder::Space => format!("{space}:{user}"),
+        };
+        let key = format!("approval-rule:{owner}:{kind}:{own_target}");
+        lock(tx, &key).await?;
+
+        let (table, own) = rules_of(holder);
+        let sql = format!(r#"SELECT {RULE} FROM "{table}" WHERE {own} AND "matchKind" = $3"#);
+        let rows = tx.rows(&sql, &[space, user, &kind]).await?;
+        let (mut saved, mut replaced) = (None, Vec::new());
+        for row in &rows {
+            let rule = Rule::read(row)?;
+            if rule.effect == effect && rule.value == value {
+                saved = Some(rule);
+            } else if target(contract, kind, &rule.value) == own_target {
+                if self.keeps_stricter && rule.effect != ALWAYS_ALLOW {
+                    let message = "Your approval settings ask about every site. Change that rule in settings to allow every site.";
+                    return Err(ClientError::new(Kind::Conflict, message).into());
+                }
+                replaced.push(rule.id);
+            }
+        }
+        let sql = format!(r#"DELETE FROM "{table}" WHERE "id" = ANY($1)"#);
+        tx.execute(&sql, &[&replaced]).await?;
+        if let Some(saved) = saved {
+            return Ok(saved);
+        }
+        let (id, now) = (row_id::create()?, Timestamp::now());
+        let sql = match holder {
+            Holder::Account => {
+                r#"INSERT INTO "user_action_approval_rules"
+                    ("id", "userId", "effect", "matchKind", "matchValue", "createdAt")
+                SELECT $1, $3, $4, $5, $6, $7 WHERE $2::text IS NOT NULL"#
+            }
+            Holder::Space => {
+                r#"INSERT INTO "action_approval_rules"
+                    ("id", "spaceId", "createdByUserId", "effect", "matchKind", "matchValue", "createdAt")
+                VALUES ($1, $2, $3, $4, $5, $6, $7)"#
+            }
+        };
+        let params: [&dyn Param; 7] = [&id, space, user, &effect, &kind, &value, &now];
+        tx.execute(sql, &params).await?;
+        Ok(Rule {
+            id,
+            effect: effect.into(),
+            kind: kind.into(),
+            value: value.into(),
+            created_at: now,
+        })
+    }
 }
 
 /// Saves what of the mode is given; the rest stays, or is the default at first.

@@ -1,4 +1,11 @@
-import { createCipheriv, createHash, hkdfSync, randomBytes, scryptSync } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  hkdfSync,
+  randomBytes,
+  scryptSync,
+} from "node:crypto";
 import { ago, ENCRYPTION_KEY } from "../world.mjs";
 
 function gcm(key, text, bound) {
@@ -14,6 +21,14 @@ export function stored(text, id) {
   const key = scryptSync(ENCRYPTION_KEY, salt, 32, { N: 16384, r: 8, p: 1 });
   const { iv, sealed, tag } = gcm(key, text, id);
   return `v2:${Buffer.concat([salt, iv, tag, sealed]).toString("base64")}`;
+}
+/** What such a value holds. */
+export function opened(stored, id) {
+  const whole = Buffer.from(stored.slice("v2:".length), "base64");
+  const [salt, iv, tag] = [whole.subarray(0, 16), whole.subarray(16, 28), whole.subarray(28, 44)];
+  const key = scryptSync(ENCRYPTION_KEY, salt, 32, { N: 16384, r: 8, p: 1 });
+  const cipher = createDecipheriv("aes-256-gcm", key, iv).setAAD(Buffer.from(id)).setAuthTag(tag);
+  return Buffer.concat([cipher.update(whole.subarray(44)), cipher.final()]).toString();
 }
 /** As it once did. */
 export function first(text) {

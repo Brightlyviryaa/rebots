@@ -97,8 +97,18 @@ async fn run() -> Result<(), StartError> {
         releases: Default::default(),
         outside: Outside::from_env(&env)?,
         device_flows: DeviceFlows::new(&settings.auth_secret)?,
+        marketplace: Default::default(),
     };
-    let app = App::new(settings, client, Arc::new(services), tasks.clone())?;
+    let services = Arc::new(services);
+    let warmed = services.clone();
+    tasks.spawn(async move {
+        let marketplace = warmed.marketplace.warm(&warmed);
+        warmed
+            .log
+            .best_effort("warm plugin marketplace", marketplace)
+            .await;
+    });
+    let app = App::new(settings, client, services, tasks.clone())?;
     let app = Arc::new(app);
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;

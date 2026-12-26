@@ -108,21 +108,26 @@ pub fn told(failure: Failure) -> Error {
 /// Refuses an address that this server must not ask, that no server has, or that shows a
 /// credential to everyone who sees it.
 pub async fn check(call: &Call, address: Option<&str>) -> Result<(), Error> {
-    let Some(address) = address.filter(|address| !address.is_empty()) else {
-        return Ok(());
-    };
+    match address.filter(|address| !address.is_empty()) {
+        Some(address) => checked(call, address).await.map_err(told),
+        None => Ok(()),
+    }
+}
+
+/// The same with the failure as it is.
+pub async fn checked(call: &Call, address: &str) -> Result<(), Failure> {
     let network = network(&Asker::of(call));
     let url = inspect(address, &network).await.map_err(|failure| {
         let is_unknown = failure.code.as_deref() == Some("ENOTFOUND");
-        told(match is_unknown {
+        match is_unknown {
             true => setup("Connector URL host could not be found").caused_by(failure),
             false => failure,
-        })
+        }
     })?;
     match credential_in(&url) {
         Some(name) => {
             let message = format!("Put {name} in a header instead of the server URL");
-            Err(told(setup(message)))
+            Err(setup(message))
         }
         None => Ok(()),
     }

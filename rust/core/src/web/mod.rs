@@ -5,4 +5,4 @@ pub mod html;
 pub mod icons;
 mod read;
 
-pub use read::{Page, Reading, read};
+pub use read::{Page, Reading, ask, read};

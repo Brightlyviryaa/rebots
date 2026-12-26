@@ -1,6 +1,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import {
+  CURATED_SKILL_PACKS,
   HIDDEN_PRODUCT_CHANGELOG_IDS,
   MCP_SOURCE_PRESETS,
   mcpAppLogo,
@@ -25,6 +26,7 @@ import {
   listPiCatalog,
 } from "./runtime/pi/models/pi-models.js";
 import { BUILTIN_AGENT_SKILLS } from "./tools/builtin-skills.prompt.js";
+import { resolveBundledSkillPack } from "./tools/curated-skills.prompt.js";
 
 const FOLDER = "../../../rust/api/generated";
 // What the environment adds to the catalog, which the Rust backend works out itself.
@@ -228,4 +230,14 @@ it("gives the Rust backend the tool servers offered by name", async () => {
     });
   });
   await expect(`[\n${presets.join(",\n")}\n]\n`).toMatchFileSnapshot(`${FOLDER}/presets.json`);
+});
+
+it("gives the Rust backend the skill packs offered by name", async () => {
+  const packs = CURATED_SKILL_PACKS.map((entry) => ({
+    entry,
+    content: resolveBundledSkillPack(entry.source)?.files[0]?.content,
+  }));
+  await expect(`${JSON.stringify(packs, null, 2)}\n`).toMatchFileSnapshot(
+    `${FOLDER}/skill-packs.json`,
+  );
 });

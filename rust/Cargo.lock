@@ -1442,7 +1442,9 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 name = "rakazo-api"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.22.1",
+ "bytes",
  "futures-util",
  "hex",
  "hmac",

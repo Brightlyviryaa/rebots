@@ -80,6 +80,12 @@ static BUILTINS: LazyLock<Vec<[String; 3]>> = LazyLock::new(|| {
     skills.collect()
 });
 
+/// Whether a skill that comes with the server has this name.
+pub fn is_builtin(name: &str) -> bool {
+    let name = name.to_lowercase();
+    BUILTINS.iter().any(|[own, ..]| own.to_lowercase() == name)
+}
+
 fn builtins() -> impl Iterator<Item = Skill> {
     BUILTINS.iter().map(|[name, description, content]| Skill {
         id: format!("{BUILTIN}{name}"),

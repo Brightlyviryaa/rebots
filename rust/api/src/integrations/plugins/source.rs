@@ -19,7 +19,7 @@ fn holds_control(text: &str) -> bool {
 }
 
 /// Refuses a path that leaves the plugin's folder.
-fn check_path(path: &str) -> Result<(), &'static str> {
+pub fn check_path(path: &str) -> Result<(), &'static str> {
     let leaves = |part: &str| part.is_empty() || part == "." || part == "..";
     let is_odd = path.contains(['\\', '%', '#', '?']) || holds_control(path);
     if is_odd || path.split('/').any(leaves) {
@@ -103,6 +103,14 @@ impl Source {
             reference,
             folder,
         })
+    }
+
+    /// It as an address that `parse` reads, at this version.
+    pub fn address(&self, reference: Option<&str>) -> String {
+        let reference = reference.map(|reference| format!("@{reference}"));
+        let folder = self.folder.as_ref().map(|folder| format!("#{folder}"));
+        let (reference, folder) = (reference.unwrap_or_default(), folder.unwrap_or_default());
+        format!("{}{reference}{folder}", self.git)
     }
 
     /// The page on which a person can look at it.

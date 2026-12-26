@@ -39,6 +39,7 @@ mod time_zones;
 mod updater;
 mod vault;
 
+pub use integrations::plugins;
 pub use integrations::sources::device_flow::DeviceFlows;
 pub use models::outside::Outside;
 pub use storage::Files;

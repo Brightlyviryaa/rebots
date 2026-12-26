@@ -3,12 +3,12 @@
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_db::Row;
-use rakazo_db::query::{Queries, retry_conflicts};
+use rakazo_db::query::{Queries, Transaction, retry_conflicts};
 use rakazo_db::value::{Param, Timestamp};
 
 use super::install_in;
 use super::presets::offered;
-use super::servers::cards::tell;
+use super::servers::cards::{Told, tell};
 use super::servers::remove::Doomed;
 use crate::auth::session::Actor;
 use crate::availability::Availability;
@@ -19,7 +19,7 @@ use crate::stored::Column;
 use crate::threads::blocks::present;
 use crate::threads::locking;
 
-const CONFIG: Column = Column {
+pub const CONFIG: Column = Column {
     table: "capability_installs",
     name: "config",
     procedure: "capabilities/list",
@@ -82,6 +82,23 @@ pub async fn presets(call: &Call) -> Result<Value, Error> {
     Ok(presets.into())
 }
 
+/// Removes the servers that a plugin added.
+pub async fn remove_servers(call: &Call, tx: &Transaction, id: &str) -> Result<Vec<Told>, Error> {
+    let sql =
+        r#"SELECT "id", "secretId", "organizationId" FROM "mcp_servers" WHERE "installId" = $1"#;
+    let mut doomed = Doomed::default();
+    for (index, row) in tx.rows(sql, &[&id]).await?.iter().enumerate() {
+        let owner: Option<String> = row.try_get(2)?;
+        if index > 0 && owner != doomed.organization {
+            return Err(Error::Missing);
+        }
+        doomed.organization = owner;
+        doomed.servers.push(row.try_get(0)?);
+        doomed.secrets.extend(row.try_get::<_, Option<String>>(1)?);
+    }
+    doomed.remove(call, tx).await
+}
+
 /// Removes an install with its secret and, for a plugin, the servers and skills it added. One that
 /// is gone already is no mistake.
 pub async fn remove(call: &Call, id: &str) -> Result<(), Error> {
@@ -105,22 +122,11 @@ pub async fn remove(call: &Call, id: &str) -> Result<(), Error> {
         };
         let owner: Option<String> = row.try_get(2)?;
         if owner.is_some() && owner != organization {
-            return Err(admin_required().into());
+            return Err(Error::from(admin_required()));
         }
         let mut told = Vec::new();
         if row.try_get::<_, &str>(0)? == "plugin" {
-            let sql = r#"SELECT "id", "secretId", "organizationId" FROM "mcp_servers" WHERE "installId" = $1"#;
-            let mut doomed = Doomed::default();
-            for (index, row) in tx.rows(sql, &[&id]).await?.iter().enumerate() {
-                let owner: Option<String> = row.try_get(2)?;
-                if index > 0 && owner != doomed.organization {
-                    return Err(Error::Missing);
-                }
-                doomed.organization = owner;
-                doomed.servers.push(row.try_get(0)?);
-                doomed.secrets.extend(row.try_get::<_, Option<String>>(1)?);
-            }
-            told = doomed.remove(call, &tx).await?;
+            told = remove_servers(call, &tx, id).await?;
             let sql = r#"DELETE FROM "agent_skills" WHERE "installId" = $1"#;
             tx.execute(sql, &[&id]).await?;
         }

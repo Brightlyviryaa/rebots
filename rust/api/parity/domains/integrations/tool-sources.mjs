@@ -63,7 +63,7 @@ const skills = (query) => ({
 });
 const begins = (word, extra) => ({
   ...{ call: "capabilities/deviceFlow/begin", as: "ann", name: `begin ${word}` },
-  ...{ input: { presetId: " github " }, each: begin(word), drawn: /(?<="sessionToken":")[\w-]+/ },
+  ...{ input: { presetId: " github " }, each: begin(word) },
   ...extra,
 });
 const session = (more, by) => (world) => {
@@ -92,7 +92,7 @@ export const steps = [
     .map((word) => skills(word)),
 
   add("a plugin of the organization's", { organization: true, source: PETS }),
-  add("a plugin", { kind: "plugin", source: "nothing" }, { native: false }),
+  add("a plugin", { kind: "plugin", source: "nothing" }),
   alike(add("a skill", { kind: "skill", source: " s ", config: { b: [1.5, 1e21], a: "\u0000" } })),
   add("a skill with a credential", { kind: "skill", source: "s", credential: "x" }),
   add("a skill without one", { kind: "skill", source: "s", credential: "  ", config: undefined }),

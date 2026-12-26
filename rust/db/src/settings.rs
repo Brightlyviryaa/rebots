@@ -5,7 +5,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
+use percent_encoding::{percent_decode_str, utf8_percent_encode};
+use rakazo_core::js::ADDRESS;
 use tokio_postgres::Config;
 use tokio_postgres::config::{SslMode, SslNegotiation};
 use url::Url;
@@ -14,28 +15,6 @@ use crate::scope::BypassKey;
 
 type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
-/// What `encodeURI` leaves as it is.
-const URI: AsciiSet = NON_ALPHANUMERIC
-    .remove(b';')
-    .remove(b',')
-    .remove(b'/')
-    .remove(b'?')
-    .remove(b':')
-    .remove(b'@')
-    .remove(b'&')
-    .remove(b'=')
-    .remove(b'+')
-    .remove(b'$')
-    .remove(b'-')
-    .remove(b'_')
-    .remove(b'.')
-    .remove(b'!')
-    .remove(b'~')
-    .remove(b'*')
-    .remove(b'\'')
-    .remove(b'(')
-    .remove(b')')
-    .remove(b'#');
 const DUMMY_HOST: &str = "___DUMMY___";
 const SSL_FILES: [&str; 3] = ["sslcert", "sslkey", "sslrootcert"];
 
@@ -92,7 +71,7 @@ fn normalized(text: &str) -> Cow<'_, str> {
     if !text.contains(' ') && !has_stray_percent(text) {
         return Cow::Borrowed(text);
     }
-    let encoded = utf8_percent_encode(text, &URI).to_string();
+    let encoded = utf8_percent_encode(text, ADDRESS).to_string();
     let mut kept = String::with_capacity(encoded.len());
     let mut rest = encoded.as_str();
     while let Some(at) = rest.find("%25") {

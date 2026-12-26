@@ -2,7 +2,7 @@ import { VALUES } from "./wrong.mjs";
 
 // Descriptions of APIs and the settings people enter for them, put together at random.
 
-const choose = (pick) => {
+export const choose = (pick) => {
   const one = (...list) => list[pick(list.length)];
   return {
     one,

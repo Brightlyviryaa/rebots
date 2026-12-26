@@ -15,6 +15,7 @@ use serde_json::{Map, json};
 
 use crate::integrations::capabilities::{COLUMNS, shown};
 use crate::integrations::permits::{self, Own};
+use crate::integrations::plugins;
 use crate::integrations::presets::{self, Preset};
 use crate::integrations::servers::address::{network, told};
 use crate::models::outside::Asker;
@@ -89,7 +90,7 @@ async fn server(
 pub async fn install(call: &Call, input: &Value) -> Result<Value, Error> {
     let kind = given(input, "kind");
     if kind == "plugin" {
-        return Err(Error::Elsewhere);
+        return plugins::install::install(call, input).await;
     }
     if input.at("organization").is_truthy() {
         let message = "Only plugins can be shared here.";

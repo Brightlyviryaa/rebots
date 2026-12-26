@@ -21,8 +21,9 @@ use crate::auth::audit;
 use crate::rpc::Call;
 
 const PORTS: &[u16] = &[80, 443];
-const PAGE: Reading = Reading {
+const PAGE: Reading<'static> = Reading {
     accept: None,
+    authorization: None,
     limit: Duration::from_millis(2_500),
     most_bytes: 256 * 1024,
     cut: true,
@@ -30,7 +31,7 @@ const PAGE: Reading = Reading {
     ports: Some(PORTS),
 };
 /// Many sites declare only a large icon for phones.
-const ICON: Reading = Reading {
+const ICON: Reading<'static> = Reading {
     accept: Some("image/png,image/x-icon,image/*;q=0.8"),
     cut: false,
     ..PAGE
@@ -111,7 +112,7 @@ impl Default for Favicons {
 }
 
 /// Reads a public address. That one was refused for leading into a private network is recorded.
-async fn fetched(call: &Call, address: &str, reading: &Reading) -> Option<Page> {
+async fn fetched(call: &Call, address: &str, reading: &Reading<'_>) -> Option<Page> {
     let services = &call.services;
     match read(&services.outside.pages, address, reading).await {
         Ok(page) => Some(page),

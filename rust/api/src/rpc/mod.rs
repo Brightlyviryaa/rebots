@@ -26,6 +26,7 @@ use crate::auth::audit::{self, Caller, Change, procedure_event};
 use crate::auth::session::{Actor, Member};
 use crate::config::Site;
 use crate::favicons::Favicons;
+use crate::integrations::plugins::marketplace::Marketplace;
 use crate::integrations::sources::device_flow::DeviceFlows;
 use crate::models::outside::Outside;
 use crate::pages::lists::PageLists;
@@ -72,6 +73,7 @@ pub struct Services {
     pub outside: Outside,
     /// Sign-ins to apps that members finish on another device.
     pub device_flows: DeviceFlows,
+    pub marketplace: Marketplace,
 }
 
 /// One procedure call of a signed-in member. Work that goes on after its answer takes a copy.
@@ -147,7 +149,8 @@ const TRACKED: [&str; 14] = [
     "threads/send",
 ];
 /// Procedures that send email where a provider is configured, which the TypeScript API still does.
-const EMAILED: [&str; 3] = [
+const EMAILED: [&str; 4] = [
+    "marketplace/review",
     "organizations/invitations/create",
     "organizations/invitations/createMany",
     "spaces/invites/create",
@@ -194,7 +197,7 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 35] = [
+const SEALED: [&str; 37] = [
     "bootstrap",
     "bots/create",
     "bots/ensureWebhookSecret",
@@ -203,6 +206,8 @@ const SEALED: [&str; 35] = [
     "bots/update",
     "capabilities/deviceFlow/poll",
     "capabilities/install",
+    "capabilities/pluginParts",
+    "capabilities/pluginPreview",
     "capabilities/remove",
     "externalConversations/answer",
     "me",

@@ -3,9 +3,10 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use percent_encoding::utf8_percent_encode;
 use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_core::failure::Failure;
+use rakazo_core::js::COMPONENT;
 use rakazo_core::random;
 use rakazo_core::sealed::digest;
 use rakazo_db::error::Error as DatabaseError;
@@ -18,17 +19,6 @@ use crate::config::Site;
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Services};
 
-/// What JavaScript's `encodeURIComponent` leaves as it is.
-const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
-    .remove(b'-')
-    .remove(b'_')
-    .remove(b'.')
-    .remove(b'!')
-    .remove(b'~')
-    .remove(b'*')
-    .remove(b'\'')
-    .remove(b'(')
-    .remove(b')');
 const SLUG_MAX: usize = 60;
 const UNREAD: &str = "page link token load";
 

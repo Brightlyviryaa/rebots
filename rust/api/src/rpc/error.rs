@@ -93,6 +93,13 @@ impl Error {
     }
 }
 
+impl Error {
+    /// Whether the caller is told that something else is in the way.
+    pub fn is_conflict(&self) -> bool {
+        matches!(self, Self::Client(error) if error.kind == Kind::Conflict)
+    }
+}
+
 impl Retryable for Error {
     fn can_run_again(&self) -> bool {
         match self {

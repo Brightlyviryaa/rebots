@@ -111,6 +111,8 @@ pub struct Outside {
     pub servers: HttpClient,
     /// Reads the pages that people and models link to.
     pub pages: HttpClient,
+    /// Has GitHub let this server ask more often.
+    pub github: Option<HeaderValue>,
     /// Asks one that has to be on it, or on the operator's.
     pub near: HttpClient,
     /// Whether an operator lets this server ask for lists at all.
@@ -122,6 +124,17 @@ pub struct Outside {
     pub renewals: Renewals,
     /// How much of their subscriptions members used.
     pub plans: Plans,
+}
+
+fn github(env: Env) -> Result<Option<HeaderValue>, String> {
+    let token = env("PLUGIN_GITHUB_TOKEN").unwrap_or_default();
+    let token = trim(&token);
+    if token.is_empty() {
+        return Ok(None);
+    }
+    let header = header("authorization", &format!("Bearer {token}"));
+    let (_, value) = header.map_err(|_| "PLUGIN_GITHUB_TOKEN cannot be sent")?;
+    Ok(Some(value))
 }
 
 impl Outside {
@@ -138,6 +151,7 @@ impl Outside {
             plain: client(trust.connector(Proxies::of_node(env)?, None)),
             servers: client(trust.connector(Proxies::from_env(env)?, Some(public_models))),
             pages: client(trust.connector(Proxies::from_env(env)?, Some(public_pages))),
+            github: github(env)?,
             near: client(trust.connector(Proxies::default(), Some(private_models))),
             lists,
             by_key: Cache::new(LISTS),

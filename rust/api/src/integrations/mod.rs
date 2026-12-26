@@ -7,7 +7,7 @@ pub mod capabilities;
 pub mod connected_prompt;
 pub mod connections;
 pub mod permits;
-pub mod plugin_source;
+pub mod plugins;
 pub mod presets;
 pub mod servers;
 pub mod sources;
@@ -61,10 +61,14 @@ pub fn server_shared_in(item: &str) -> String {
     )
 }
 
-/// The same for a row of "capability_installs".
+/// The same as `own_server` for a row of "capability_installs".
+pub fn own_install(item: &str) -> String {
+    own_in(item, ("capability_install_spaces", "installId"))
+}
+
+/// The same as `server_in` for a row of "capability_installs".
 pub fn install_in(item: &str) -> String {
-    let own = own_in(item, ("capability_install_spaces", "installId"));
-    format!("({own} OR {})", item_in(item, "$1", "$2"))
+    format!("({} OR {})", own_install(item), item_in(item, "$1", "$2"))
 }
 
 /// What the Space's owner and the organization's admins let members' bots use.

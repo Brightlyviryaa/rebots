@@ -163,7 +163,7 @@ and prints every difference in what they answer, log, signal and store. It adds 
 leaves them, so use a database made for this. Names after the folder run only those domains;
 `outage` runs only when named, because it closes the database to everyone, and so do `live-models`,
 `model-probes`, `plan-limits`, `phone-alerts`, `favicons`, `tool-servers`, `tool-sign-ins`,
-`tool-accounts` and `tool-sources`, because both APIs then reach only the services that
+`tool-accounts`, `tool-sources` and `plugins`, because both APIs then reach only the services that
 `api/parity/providers.mjs` stands in for.
 
 Requests to providers go through `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` when they are set, and
@@ -218,6 +218,15 @@ compares what the two make of random descriptions:
 ```sh
 cargo build -p rakazo-mcp --example api_sources
 node --import tsx mcp/parity/sources.mjs target/debug/examples/api_sources
+```
+
+`api/src/integrations/plugins` reads plugins from public repositories and the lists of them, as
+`packages/adapters/src/integrations/plugin-{connectors,marketplace}.ts` do. `parity/plugins.mjs`
+compares what the two ask GitHub for and make of random repositories and lists:
+
+```sh
+cargo build -p rakazo-api --example plugins
+node --import tsx api/parity/plugins.mjs target/debug/examples/plugins
 ```
 
 ## Logging
@@ -332,6 +341,12 @@ All deliberate:
   TypeScript fails.
 - Signing in to an app on another device does not go where the app redirects to, and an answer over
   1,000,000 bytes is refused. The token of such a sign-in is refused when anything was added to it.
+- What GitHub answers in another shape than it documents is a plugin that cannot be read. TypeScript
+  fails with a server error. Plugins that are being read share 256 MiB, and at most 1,000 that could
+  not be previewed are left out of the list. What GitHub answers is read as UTF-8 whatever it says.
+- A `PLUGIN_GITHUB_TOKEN` that cannot be sent as a header stops the start of the API.
+- Deciding on a proposed tool server does not ask for its product's page, which TypeScript reads
+  and does not use there. What its tools say of themselves is stored without spaces at the end.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

@@ -6,6 +6,7 @@ import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { authority, certificate } from "./certificates.mjs";
+import * as github from "./github.mjs";
 import { SITES, visit } from "./sites.mjs";
 import * as tools from "./tool-servers.mjs";
 import * as sources from "./tool-sources.mjs";
@@ -18,6 +19,7 @@ const HOSTS = [
   ...Object.keys(SITES),
   ...tools.NAMES,
   ...sources.NAMES,
+  ...github.NAMES,
 ];
 
 /** Every request, with who asked in its key. */
@@ -206,6 +208,7 @@ function answer(method, host, path, headers, body) {
     const { to } = JSON.parse(body);
     return used({ ...PUSHED, none: PUSHED.missing }, to.match(/-(\w+)]$/)?.[1], to);
   }
+  if (github.isGitHub(host)) return github.answer({ method, host, path, headers, body });
   if (sources.isSource(host)) return sources.answer({ method, host, path, headers, body });
   const token = headers.authorization?.replace("Bearer ", "") ?? "";
   const word = token.split("-").at(-1);
@@ -295,7 +298,9 @@ export async function start() {
       sent.push("x-api-key", "anthropic-version", "anthropic-beta", "x-more", "x-other");
       if (host in SITES) sent.push("user-agent");
       const kept = Object.fromEntries(sent.map((name) => [name, headers[name]]));
-      asked.push(JSON.stringify([request.method, host, request.url, kept, body]));
+      const line = JSON.stringify([request.method, host, request.url, kept, body]);
+      // Both APIs read the lists of plugins whatever is compared.
+      if (!github.isGitHub(host)) asked.push(line);
       const { chunked, wait = "0", ...more } = extra ?? {};
       const isText = typeof value === "string" || Buffer.isBuffer(value);
       const text = isText ? value : JSON.stringify(value);

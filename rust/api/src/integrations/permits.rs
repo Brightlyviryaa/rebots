@@ -30,6 +30,8 @@ pub enum Own {
     Server,
     /// With servers in it.
     Plugin,
+    /// With nothing but skills.
+    PluginSkills,
     Api,
 }
 
@@ -38,10 +40,10 @@ pub async fn assert_personal(db: &impl Queries, space: &str, own: Own) -> Result
         FROM "spaces" AS space JOIN "organization" AS organization ON organization."id" = space."organizationId"
         WHERE space."id" = $1"#;
     let row = db.first(sql, &[&space]).await?.ok_or(Error::Missing)?;
-    if own != Own::Api && !row.try_get::<_, bool>(0)? {
+    if matches!(own, Own::Server | Own::Plugin) && !row.try_get::<_, bool>(0)? {
         return Err(refused("Your organization only allows shared MCP servers."));
     }
-    if own == Own::Plugin && !row.try_get::<_, bool>(1)? {
+    if matches!(own, Own::Plugin | Own::PluginSkills) && !row.try_get::<_, bool>(1)? {
         return Err(refused("Your organization only allows shared plugins."));
     }
     if own == Own::Api && !row.try_get::<_, bool>(2)? {

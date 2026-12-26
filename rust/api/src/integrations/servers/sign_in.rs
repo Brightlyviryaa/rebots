@@ -6,9 +6,10 @@ use std::collections::{HashMap, HashSet};
 
 use futures_util::future::try_join_all;
 use rakazo_contract::value::Value;
-use rakazo_core::js::parse_json;
 use rakazo_db::query::Queries;
 use rakazo_db::value::Param;
+use rakazo_mcp::oauth::issuers::GOOGLE;
+use rakazo_mcp::oauth::material::{Fields, Material, is_given, object, text};
 
 use super::default_clients::{self, Clients};
 use super::{Server, server_in};
@@ -16,9 +17,6 @@ use crate::integrations::presets::google_servers;
 use crate::organizations::item_in;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
-
-/// The only authorization server whose clients serve further servers of a member.
-const GOOGLE: &str = "https://accounts.google.com/";
 
 /// Holds for a secret that a server the member uses here keeps: their own, or their
 /// organization's. The parameters are the Space and the member.
@@ -30,7 +28,10 @@ pub fn secret_in(secret: &str) -> String {
 }
 
 /// What these secrets hold. One that cannot be read holds nothing.
-pub async fn materials(call: &Call, secrets: &[String]) -> Result<HashMap<String, Value>, Error> {
+pub async fn materials(
+    call: &Call,
+    secrets: &[String],
+) -> Result<HashMap<String, Material>, Error> {
     if secrets.is_empty() {
         return Ok(HashMap::new());
     }
@@ -44,19 +45,10 @@ pub async fn materials(call: &Call, secrets: &[String]) -> Result<HashMap<String
     let opened = rows.iter().map(async |row| {
         let (id, stored): (String, &str) = (row.try_get(0)?, row.try_get(1)?);
         let opened = call.services.sealer.open(stored, &id).await;
-        let material = opened.ok().and_then(|text| parse_json(&text).ok());
-        let material = material.map(|material: serde_json::Value| Value::from(material));
-        Ok((id, material.unwrap_or(Value::Undefined)))
+        let material = opened.map(|text| Material::read(&text));
+        Ok((id, material.unwrap_or_default()))
     });
     try_join_all(opened).await.map(HashMap::from_iter)
-}
-
-fn holds(entries: &Value) -> bool {
-    match entries {
-        Value::Object(entries) => !entries.is_empty(),
-        Value::Array(entries) => !entries.is_empty(),
-        _ => false,
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -80,38 +72,38 @@ pub struct SignIn {
     pub default_client: bool,
 }
 
-fn or_null(value: &Value) -> Value {
-    match value {
-        Value::Undefined => Value::Null,
-        value => value.clone(),
-    }
+/// A client's part, or null.
+fn part(client: Option<&Fields>, name: &str) -> Value {
+    let part = client.and_then(|client| client.get(name));
+    part.map_or(Value::Null, |part| Value::from(part.clone()))
+}
+
+/// Whether requests carry a header of the server's own.
+pub fn has_headers(material: &Material) -> bool {
+    let headers = object(&material.fields, "headers");
+    headers.is_some_and(|headers| headers.values().any(|value| is_given(Some(value))))
 }
 
 impl SignIn {
-    pub fn of(material: &Value, defaults: &Clients, endpoint: Option<&str>) -> Self {
-        let (client, oauth) = (material.at("oauthClient"), material.at("oauth"));
-        let status = if oauth.at("tokens").is_truthy() {
+    pub fn of(material: &Material, defaults: &Clients, endpoint: Option<&str>) -> Self {
+        let status = if material.tokens().is_some() {
             Status::Connected
-        } else if oauth.is_truthy() {
+        } else if material.oauth.is_some() {
             Status::Reconnect
         } else {
             Status::Unused
         };
-        let bound = client.at("authorization_server");
-        let found = oauth.at("discoveryState").at("authorizationServerUrl");
-        let bearer = material.at("secret").is_truthy();
-        let headers = material.at("headers").as_object();
-        let kept = ["args", "env", "files", "headers"];
+        let client = material.client();
         Self {
             status,
-            client: or_null(client.at("client_id")),
-            authorization_server: or_null(if bound.is_nullish() { found } else { bound }),
-            credential: bearer
-                || kept.iter().any(|name| holds(material.at(name)))
-                || client.is_truthy()
-                || oauth.is_truthy(),
-            bearer,
-            headers: headers.is_some_and(|headers| headers.values().any(Value::is_truthy)),
+            client: part(client, "client_id"),
+            authorization_server: match part(client, "authorization_server") {
+                Value::Null => part(material.discovery(), "authorizationServerUrl"),
+                bound => bound,
+            },
+            credential: material.holds_credential(),
+            bearer: is_given(material.fields.get("secret")),
+            headers: has_headers(material),
             default_client: defaults.apply(material, endpoint),
         }
     }
@@ -121,7 +113,7 @@ impl SignIn {
         let secret = server.secret.as_slice();
         let materials = materials(call, secret).await?;
         let material = secret.first().and_then(|id| materials.get(id));
-        let material = material.unwrap_or(&Value::Undefined);
+        let material = &material.cloned().unwrap_or_default();
         let defaults = default_clients::load(call).await?;
         let mut found = Self::of(material, &defaults, server.endpoint.as_deref());
         if server.account_of.is_none()
@@ -134,23 +126,24 @@ impl SignIn {
     }
 }
 
+/// Whether the server is signed in to with a client or a credential of its own.
+fn has_own(material: &Material) -> bool {
+    let headers = object(&material.fields, "headers");
+    material.client().is_some()
+        || material.tokens().is_some()
+        || material.registered().is_some()
+        || is_given(material.fields.get("secret"))
+        || headers.is_some_and(|headers| !headers.is_empty())
+}
+
 /// Whether the client of another of the member's Google servers serves this one as well.
 async fn can_reuse(
     call: &Call,
     server: &Server,
-    material: &Value,
+    material: &Material,
     defaults: &Clients,
 ) -> Result<bool, Error> {
-    let oauth = material.at("oauth");
-    let has_own = [
-        material.at("oauthClient"),
-        oauth.at("tokens"),
-        oauth.at("clientInformation"),
-        material.at("secret"),
-    ]
-    .iter()
-    .any(|own| own.is_truthy())
-        || holds(material.at("headers"));
+    let has_own = has_own(material);
     let google = google_servers();
     let endpoint = server.endpoint.as_ref();
     let Some(endpoint) = endpoint.filter(|endpoint| google.contains(endpoint)) else {
@@ -173,18 +166,16 @@ async fn can_reuse(
     let secrets = rows.iter().map(|row| Ok(row.try_get(0)?));
     let secrets = secrets.collect::<Result<Vec<String>, Error>>()?;
     let materials = materials(call, &secrets).await?;
-    let clients = materials
-        .values()
-        .map(|material| material.at("oauthClient"));
-    Ok(is_one_client(clients.map(|client| {
-        (client.at("client_id"), client.at("authorization_server"))
+    let clients = materials.values().filter_map(Material::client);
+    Ok(is_one_client(clients.filter_map(|client| {
+        let server = text(client, "authorization_server")?;
+        Some((text(client, "client_id")?, server))
     })))
 }
 
 /// Whether exactly one client of Google's is among these. Several may be kept apart on purpose.
-pub fn is_one_client<'a>(clients: impl Iterator<Item = (&'a Value, &'a Value)>) -> bool {
-    let clients =
-        clients.filter(|(client, server)| client.is_truthy() && server.as_str() == Some(GOOGLE));
-    let clients: HashSet<_> = clients.filter_map(|(client, _)| client.as_str()).collect();
+pub fn is_one_client<'a>(clients: impl Iterator<Item = (&'a str, &'a str)>) -> bool {
+    let clients = clients.filter(|(client, server)| !client.is_empty() && *server == GOOGLE);
+    let clients: HashSet<_> = clients.map(|(client, _)| client).collect();
     clients.len() == 1
 }

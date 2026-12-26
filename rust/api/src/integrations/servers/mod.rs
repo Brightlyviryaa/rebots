@@ -16,6 +16,7 @@ use rakazo_contract::value::{Object, Value};
 use rakazo_db::Row;
 use rakazo_db::query::Queries;
 use rakazo_db::value::{Param, Timestamp};
+use rakazo_mcp::oauth::material::Material;
 use serde_json::Value as Json;
 
 use self::sign_in::{SignIn, Status, is_one_client, materials};
@@ -295,10 +296,11 @@ pub async fn list(call: &Call) -> Result<Value, Error> {
         .collect();
     let materials = materials(call, &secrets).await?;
     let defaults = default_clients::load(call).await?;
+    let none = Material::default();
     let mut shown = Vec::with_capacity(servers.len());
     for server in &servers {
         let material = server.secret.as_ref().and_then(|id| materials.get(id));
-        let material = material.unwrap_or(&Value::Undefined);
+        let material = material.unwrap_or(&none);
         let sign_in = SignIn::of(material, &defaults, server.endpoint.as_deref());
         let one = Value::from(server.shown(call, &sign_in, organization.as_deref()));
         match call.services.contract.shape("mcp/server", &one) {
@@ -381,8 +383,8 @@ fn offer_sign_in(servers: &mut [Object]) {
                     && own.is_some_and(|own| google_servers().contains(&own))
             });
             is_one_client(others.filter_map(|other| {
-                let client = other.get("oauthClientId")?;
-                Some((client, other.get("oauthAuthorizationServer")?))
+                let part = |name: &str| other.get(name).and_then(Value::as_str);
+                Some((part("oauthClientId")?, part("oauthAuthorizationServer")?))
             }))
         } else {
             false

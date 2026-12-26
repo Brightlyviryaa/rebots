@@ -14,5 +14,6 @@ pub mod oauth;
 pub mod remote;
 pub mod request_mode;
 pub mod session;
+pub mod settings;
 pub mod tools;
 pub mod wire;

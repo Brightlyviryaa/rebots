@@ -21,6 +21,7 @@ use rakazo_mcp::oauth::material::{Grant, GrantKey, Material, Merge, now};
 use rakazo_mcp::oauth::sign_in::{Defer, Settings, SignIn, Store, Work};
 use rakazo_mcp::oauth::{CREDENTIAL, needs_client, secrets};
 use rakazo_mcp::session::{Client, Server, Session};
+use rakazo_mcp::settings;
 use rakazo_mcp::tools::Limits;
 use rakazo_mcp::wire::Transport;
 use serde_json::{Value, json};
@@ -312,6 +313,29 @@ fn read(case: &Value) -> Value {
     })
 }
 
+/// What an update makes of what is kept.
+fn change(case: &Value) -> Value {
+    let settings = settings::Settings::read(case["entered"].as_object().unwrap());
+    let kept = material(&case["stored"]);
+    let (moves, changes_command) = (case["moves"] == true, case["changesCommand"] == true);
+    let update = settings.update(&kept, moves, changes_command);
+    let now = settings::Now {
+        transport: case["now"]["transport"].as_str().unwrap(),
+        command: case["now"]["command"].as_str(),
+    };
+    let (env, files) = settings.given();
+    let has_client = matches!(settings.client, settings::Client::Given(_));
+    json!({
+        "update": match &update {
+            settings::Update::Keep => json!({ "action": "keep" }),
+            settings::Update::Store(next) => json!({ "action": "store", "material": written(next) }),
+        },
+        "moves": settings.moves(&now, &kept, &update, moves),
+        "new": settings.material().as_ref().map(written),
+        "wrong": settings::wrong_references(&env, &files, has_client),
+    })
+}
+
 #[tokio::main]
 async fn main() {
     let log = Logger::to_sink("parity", |line| println!("{{\"log\":{line}}}"));
@@ -329,6 +353,7 @@ async fn main() {
         running.spawn(scope(fields, async move {
             let answer = match case["steps"].is_array() {
                 true => run(&case, log).await,
+                false if case["entered"].is_object() => change(&case),
                 false => read(&case),
             };
             println!("{}", json!({ "done": case["name"], "answer": answer }));

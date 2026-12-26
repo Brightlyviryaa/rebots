@@ -1,6 +1,7 @@
 //! `vault/*`, `botSecrets/*` and `agentSecrets/*`: what a member keeps for their bots. Mirrors
 //! `apps/api/src/routes/bots.ts` and `apps/api/src/bots/agent-secrets.ts`.
 
+pub mod organization;
 pub mod providers;
 
 use rakazo_contract::value::{Object, Value};

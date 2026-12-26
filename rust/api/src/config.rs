@@ -79,6 +79,8 @@ pub struct Site {
     pub api_keys: KeyLimits,
     /// Whether a provider sends bots to meetings.
     pub meetings: bool,
+    /// Whether an organization's admins can sign in to sites in a browser that nobody sees into.
+    pub protected_browser: bool,
     /// How many seconds a bot's call rings, where bots may call.
     pub call_rings: Option<f64>,
     /// The model this server offers, and what checks actions here.
@@ -499,6 +501,12 @@ impl Settings {
                 requests_per_minute: positive(env, "API_KEY_REQUESTS_PER_MINUTE", 60, i32::MAX)?,
             },
             meetings: optional(env, "MEETING_PROVIDER").is_some(),
+            protected_browser: [
+                "PROTECTED_BROWSER_IMAGE",
+                "PROTECTED_BROWSER_SECCOMP_PROFILE",
+            ]
+            .iter()
+            .all(|name| optional(env, name).is_some()),
             call_rings: call_rings(env),
             models: Models::from_env(env)?,
             sells_models: env("MODEL_CREDIT_OFFERINGS").is_some(),

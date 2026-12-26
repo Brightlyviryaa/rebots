@@ -132,10 +132,10 @@ its seed too; `[rounds] [seed]` repeats a run.
 else on, streams and upgrades included. It takes the TypeScript API's settings.
 
 It also passes on a call to a ported procedure that asks for something not ported yet, such as a
-routine that watches an app, and one whose session it cannot judge by reading alone: one to extend
-or end, one that opens no organization yet, or one of an account that may not sign in. The
-TypeScript API has to trust the address `rakazo-api` calls from (`TRUSTED_PROXIES`), because the
-caller's address arrives in `CLIENT_IP_HEADER`.
+routine that watches an app or a sign-in in a protected browser, and one whose session it cannot
+judge by reading alone: one to extend or end, one that opens no organization yet, or one of an
+account that may not sign in. The TypeScript API has to trust the address `rakazo-api` calls from
+(`TRUSTED_PROXIES`), because the caller's address arrives in `CLIENT_IP_HEADER`.
 
 Files are kept in `DATA_DIR`, so both have to see the same folder there. A deployment that keeps
 them in object storage passes everything about files on.
@@ -164,8 +164,9 @@ and prints every difference in what they answer, log, signal and store. It adds 
 leaves them, so use a database made for this. Names after the folder run only those domains;
 `outage` runs only when named, because it closes the database to everyone, and so do `live-models`,
 `model-probes`, `plan-limits`, `phone-alerts`, `favicons`, `tool-servers`, `tool-sign-ins`,
-`tool-accounts`, `tool-sources`, `plugins`, `app-connections` and `suggested-apps`, because both APIs
-then reach only the services that `api/parity/providers.mjs` stands in for.
+`tool-accounts`, `tool-sources`, `plugins`, `app-connections`, `suggested-apps` and
+`provider-logins`, because both APIs then reach only the services that `api/parity/providers.mjs`
+stands in for.
 
 Requests to providers go through `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` when they are set, and
 the address is checked first, as in `packages/adapters/src/network`. The deployment's own services

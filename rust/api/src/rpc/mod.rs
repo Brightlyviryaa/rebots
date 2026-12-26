@@ -177,6 +177,8 @@ const PUSHED: [&str; 4] = [
 ];
 /// Says what a bot may do in meetings, which the TypeScript API still knows where they are on.
 const MEETING: [&str; 2] = ["bots/get", "bots/setAccess"];
+/// Signs in to a site in a protected browser, which only the TypeScript API can open.
+const PROTECTED: &str = "organizations/vault/signIn";
 /// Procedures that answer what this server offers the person. The TypeScript API still knows it
 /// where members pay, or where a provider of meetings or of purchases is on.
 const OFFERS: [&str; 4] = [
@@ -352,6 +354,7 @@ impl Rpc {
             || site.bots_send_email && path == SENT_BY_BOT
             || site.apns && PUSHED.contains(&path)
             || site.meetings && MEETING.contains(&path)
+            || site.protected_browser && path == PROTECTED
             || site.object_storage && path.starts_with(STORED)
             || site.secrets_elsewhere && sealed();
         self.handlers.contains_key(path) && !elsewhere

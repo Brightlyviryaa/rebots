@@ -98,6 +98,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(spending_limit::PROCEDURES)
         .chain(usage::PROCEDURES)
         .chain(vault::PROCEDURES)
+        .chain(vault::organization::PROCEDURES)
         .chain(vault::providers::PROCEDURES)
 }
 

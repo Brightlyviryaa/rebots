@@ -96,15 +96,20 @@ struct Device<'a> {
     digest: String,
 }
 
+/// What the app's device is known by. Nothing for a key of the other kind of app.
+pub fn device_of(call: &Call, key: &str) -> Option<String> {
+    let app = call.caller.app?;
+    let digest = match key.starts_with(MAC) {
+        true => format!("{MAC}{}", digest(key)),
+        false => digest(key),
+    };
+    (key.starts_with(MAC) == (app == NativeApp::Desktop)).then_some(digest)
+}
+
 impl<'a> Device<'a> {
     fn of(call: &'a Call, input: &Value) -> Option<Self> {
-        let key = given(input, "deviceKey");
-        let app = call.caller.app?;
-        let digest = match key.starts_with(MAC) {
-            true => format!("{MAC}{}", digest(key)),
-            false => digest(key),
-        };
-        (key.starts_with(MAC) == (app == NativeApp::Desktop)).then_some(Self { call, digest })
+        let digest = device_of(call, given(input, "deviceKey"))?;
+        Some(Self { call, digest })
     }
 
     /// The signal topic of what is asked of this sign-in's devices.

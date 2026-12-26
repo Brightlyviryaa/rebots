@@ -87,6 +87,12 @@ impl From<rakazo_db::RowError> for Error {
     }
 }
 
+impl Error {
+    pub fn is_unique_violation(&self) -> bool {
+        matches!(self, Self::Database(error) if error.is_unique_violation())
+    }
+}
+
 impl Retryable for Error {
     fn can_run_again(&self) -> bool {
         match self {

@@ -127,7 +127,13 @@ export class World {
 
   /** A sealed column of every row in this world's Spaces, oldest first. */
   open(model, column) {
-    return JSON.parse(this.content([["open", model, column, this.tag]]));
+    // Neither the keys of stored JSON nor the people a message alerts have an order.
+    const sorted = (key, value) => {
+      if (key === "alertUserIds") return value.sort();
+      if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+      return Object.fromEntries(Object.entries(value).sort(([one], [two]) => (one < two ? -1 : 1)));
+    };
+    return JSON.parse(this.content([["open", model, column, this.tag]]), sorted);
   }
 
   content(rows) {

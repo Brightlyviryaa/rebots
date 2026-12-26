@@ -114,7 +114,7 @@ async fn start(call: &Call, target: &Target, failed: &str) -> Result<Again, Erro
     assert_works(&tx, reader.space).await?;
     let members = match &target.chat {
         Chat::Bot(_) => None,
-        Chat::Group { id, .. } => Some(group::members(&tx, &reader, id).await?),
+        Chat::Group { id, .. } => Some(group::bots(&tx, &reader, id).await?),
     };
     let left = |bot: &String| {
         let members = members.as_ref();

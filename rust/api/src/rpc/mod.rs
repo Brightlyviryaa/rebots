@@ -119,7 +119,7 @@ const BILLED: [&str; 5] = [
 /// Parts of the contract the TypeScript API still answers wherever organizations pay.
 const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
 /// Events for a product analytics provider, which the TypeScript API still sends.
-const TRACKED: [&str; 9] = [
+const TRACKED: [&str; 10] = [
     "analytics/",
     "bots/create",
     "bots/duplicate",
@@ -129,6 +129,7 @@ const TRACKED: [&str; 9] = [
     "routines/remove",
     "routines/update",
     "threads/followUp",
+    "threads/send",
 ];
 /// Procedures that send email where a provider is configured, which the TypeScript API still does.
 const EMAILED: [&str; 3] = [
@@ -157,7 +158,7 @@ const OFFERS: [&str; 4] = [
 ];
 /// Parts of the contract about which model runs for whom, which the TypeScript API still knows
 /// where members pay for models.
-const SOLD: [&str; 8] = [
+const SOLD: [&str; 9] = [
     "autoReview/",
     "bots/create",
     "bots/update",
@@ -166,6 +167,7 @@ const SOLD: [&str; 8] = [
     "routines/update",
     "spacePolicy/save",
     "threads/react",
+    "threads/send",
 ];
 /// Of those, what is the same wherever members pay.
 const NOT_SOLD: [&str; 4] = [
@@ -177,7 +179,7 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 28] = [
+const SEALED: [&str; 30] = [
     "bootstrap",
     "bots/create",
     "bots/ensureWebhookSecret",
@@ -205,6 +207,8 @@ const SEALED: [&str; 28] = [
     "routines/update",
     "spacePolicy/save",
     "threads/react",
+    "threads/send",
+    "threads/sendWithRoutines",
     "usage/limits",
 ];
 
@@ -312,10 +316,16 @@ impl Rpc {
 
     /// Whether what a request asks of a ported procedure is still the TypeScript API's to do.
     pub fn leaves(&self, path: &str, sent: &Sent<'_>) -> bool {
-        WATCHED.contains(&path)
-            && sent
-                .given()
-                .is_some_and(|given| given.at("watch").is_truthy())
+        let Some(given) = sent.given() else {
+            return false;
+        };
+        if path.starts_with("threads/send") {
+            // Pictures that are to be confirmed are held against the models of the runs.
+            let files = given.at("artifactIds").as_array();
+            let has_files = files.is_some_and(|files| !files.is_empty());
+            return has_files && given.at("imageHandling").as_str() == Some("confirm");
+        }
+        WATCHED.contains(&path) && given.at("watch").is_truthy()
     }
 
     /// The answer to a request nobody is signed in for.

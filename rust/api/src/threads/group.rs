@@ -16,14 +16,15 @@ pub async fn lock(tx: &Transaction, reader: &Reader<'_>, group: &str) -> Result<
     row.map(|_| ()).ok_or(Error::Missing)
 }
 
-/// Locks the group, and answers its bots as they are now, in the order they were given.
+/// Locks the group, and answers its bots and their names as they are now, in the order they were
+/// given.
 pub async fn members(
     tx: &Transaction,
     reader: &Reader<'_>,
     group: &str,
-) -> Result<Vec<String>, Error> {
+) -> Result<Vec<(String, String)>, Error> {
     lock(tx, reader, group).await?;
-    let sql = r#"SELECT member."botId" FROM "chat_groups" AS chat
+    let sql = r#"SELECT member."botId", bot."name" FROM "chat_groups" AS chat
         JOIN "threads" AS thread ON thread."groupId" = chat."id" AND thread."id" = $2
         JOIN "chat_group_members" AS member ON member."groupId" = chat."id"
         JOIN "bots" AS bot ON bot."id" = member."botId" AND bot."archivedAt" IS NULL
@@ -32,8 +33,20 @@ pub async fn members(
     if (rows.len() as i64) < GROUP_MIN {
         return Err(Error::Missing);
     }
-    let bots = rows.iter().map(|row| row.try_get(0));
-    Ok(bots.collect::<Result<_, _>>()?)
+    let bots = rows
+        .iter()
+        .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)));
+    bots.collect()
+}
+
+/// The same, without the names.
+pub async fn bots(
+    tx: &Transaction,
+    reader: &Reader<'_>,
+    group: &str,
+) -> Result<Vec<String>, Error> {
+    let members = members(tx, reader, group).await?;
+    Ok(members.into_iter().map(|(bot, _)| bot).collect())
 }
 
 /// Moves the group up in the lists of chats.

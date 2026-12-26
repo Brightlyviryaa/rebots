@@ -56,10 +56,6 @@ fn read_only() -> Error {
     bad("Builtin and plugin skills are read-only.")
 }
 
-fn is_taken(error: &Error) -> bool {
-    matches!(error, Error::Database(error) if error.is_unique_violation())
-}
-
 impl Resolved {
     fn of(asked: &Asked<'_>, before: Option<&str>) -> Result<Self, Error> {
         if let Some(content) = asked
@@ -131,7 +127,7 @@ pub async fn create(call: &Call, asked: &Asked<'_>, shared: bool) -> Result<Valu
         return Err(taken());
     }
     let skill = match insert(call, &resolved, shared).await {
-        Err(error) if is_taken(&error) => return Err(taken()),
+        Err(error) if error.is_unique_violation() => return Err(taken()),
         made => made?,
     };
     signal(call, skill.organization.as_deref());
@@ -208,7 +204,7 @@ pub async fn update(call: &Call, id: &str, asked: &Asked<'_>) -> Result<Value, E
         }
     }
     let spaces = match save(call, &before, &resolved, renamed).await {
-        Err(error) if is_taken(&error) => return Err(taken()),
+        Err(error) if error.is_unique_violation() => return Err(taken()),
         saved => saved?,
     };
     for space in spaces {

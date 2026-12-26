@@ -195,7 +195,7 @@ pub async fn add(call: &Call, target: &Target, given: &Given<'_>) -> Result<Opti
     let tx = call.db.begin(locking()).await?;
     let bots = match &target.chat {
         Chat::Bot(bot) => vec![bot.id.clone()],
-        Chat::Group { id, .. } => group::members(&tx, &reader, id).await?,
+        Chat::Group { id, .. } => group::bots(&tx, &reader, id).await?,
     };
     hold(&tx, reader.thread).await?;
     let sql = r#"SELECT "id", "seq", "role", "botId", "runId" FROM "messages" WHERE "id" = $1 AND "threadId" = $2"#;
@@ -235,7 +235,7 @@ pub async fn add(call: &Call, target: &Target, given: &Given<'_>) -> Result<Opti
         more,
     };
     let author = author(&tx, &reader).await?;
-    let message = new.add(&tx, &reader).await?;
+    let message = new.add(&tx, &reader).await?.id;
     let run = match woken {
         Some(bot) => turn(call, &tx, &reader, bot, &parent, (&message, given)).await?,
         None => None,

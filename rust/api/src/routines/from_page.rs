@@ -176,6 +176,7 @@ pub async fn lock(
         routine,
         bot,
         thread,
+        ..
     } = target;
     if revision(routine, thread, prompt) != asked.revision {
         return Err(conflict(

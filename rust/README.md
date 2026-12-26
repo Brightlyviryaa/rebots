@@ -214,6 +214,9 @@ All deliberate:
   that starts with a mark such as `*` and has no leading `|` for a line of text, drops `#` that opens
   a heading's own text, and ends a footnote sooner. It takes a message of over 5,000 lines, 10,000
   marks or 100 levels as it is written; TypeScript fails on some of those.
+- A passage quoted from a bot's message near a row of a table or a lone `~` can keep a line break or
+  a space where TypeScript has another.
+- The `run.send_timing` log line has no `run.pool_*` and `run.setup_*` measurements.
 - Half an emoji in a request is read as `\ufffd`.
 - One message to a group that is sent twice at once is added once. TypeScript can fail the second.
 - A page of a chat before a place no message can have is the newest one. TypeScript fails.

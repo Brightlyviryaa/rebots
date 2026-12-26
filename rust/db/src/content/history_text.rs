@@ -30,6 +30,11 @@ fn escaped(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// Recorded speech in its frame, which nothing that was said can end.
+pub fn framed_speech(speech: &str) -> String {
+    format!("{TRANSCRIPT_START}{}{TRANSCRIPT_END}", escaped(speech))
+}
+
 /// The speech in a message that is a framed transcript.
 pub fn recorded_speech(text: &str) -> Option<String> {
     let inner = text

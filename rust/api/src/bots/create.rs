@@ -59,10 +59,10 @@ fn named(name: &str) -> Result<&str, Failure> {
 /// The bot, as its maker sees it.
 pub async fn create(call: &Call, new: &New<'_>) -> Result<Value, Error> {
     let id = match insert(call, new).await {
-        Err(error) if is_taken(&error) => match again(call, new).await? {
+        Err(error) if error.is_unique_violation() => match again(call, new).await? {
             Some(Taken::By(id)) => id,
             Some(Taken::Freed) => match insert(call, new).await {
-                Err(error) if is_taken(&error) => match again(call, new).await? {
+                Err(error) if error.is_unique_violation() => match again(call, new).await? {
                     Some(Taken::By(id)) => id,
                     _ => return Err(error),
                 },
@@ -73,10 +73,6 @@ pub async fn create(call: &Call, new: &New<'_>) -> Result<Value, Error> {
         made => made?,
     };
     roster::made(call, &id).await
-}
-
-fn is_taken(error: &Error) -> bool {
-    matches!(error, Error::Database(error) if error.is_unique_violation())
 }
 
 enum Taken {

@@ -9,25 +9,38 @@ use crate::artifacts::Upload;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 
-/// Refuses an upload to any other chat than the member's own with its bot.
-pub async fn assert_upload(
+/// Refuses any other chat than the member's own with the bot.
+pub async fn assert_own(
     db: &impl Queries,
     call: &Call,
-    upload: &Upload<'_>,
+    bot: &str,
+    thread: &str,
 ) -> Result<(), Error> {
     let sql = r#"SELECT 1 FROM "threads" AS thread
         JOIN "space_members" AS member
             ON member."spaceId" = thread."spaceId" AND member."userId" = thread."memberUserId"
         WHERE thread."id" = $1 AND thread."spaceId" = $2 AND thread."memberBotId" = $3
             AND thread."memberUserId" = $4"#;
-    let expected = upload.expected.filter(|_| upload.group.is_none());
-    if let Some(thread) = expected {
-        let (space, user) = (&call.actor.space_id, &call.actor.user_id);
-        let params: [&dyn Param; 4] = [&thread, space, &upload.bot, user];
-        if db.first(sql, &params).await?.is_some() {
-            return Ok(());
-        }
+    let (space, user) = (&call.actor.space_id, &call.actor.user_id);
+    let params: [&dyn Param; 4] = [&thread, space, &bot, user];
+    match db.first(sql, &params).await? {
+        Some(_) => Ok(()),
+        None => Err(elsewhere()),
     }
+}
+
+/// The same, for the chat an upload is for.
+pub async fn assert_upload(
+    db: &impl Queries,
+    call: &Call,
+    upload: &Upload<'_>,
+) -> Result<(), Error> {
+    let expected = upload.expected.filter(|_| upload.group.is_none());
+    let thread = expected.ok_or_else(elsewhere)?;
+    assert_own(db, call, upload.bot, thread).await
+}
+
+fn elsewhere() -> Error {
     let message = "Things picked on screen can only be sent to your own chat with a bot.";
-    Err(ClientError::new(Kind::BadRequest, message).into())
+    ClientError::new(Kind::BadRequest, message).into()
 }

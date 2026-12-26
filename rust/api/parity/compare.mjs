@@ -213,10 +213,14 @@ const LOGGED_ONCE = [
   "outage.ms",
   "outage.failures",
 ];
+/** How long a send took, and what only the TypeScript API measures of it. */
+const TIMING = /^run\.(received|send|pool|setup)_/;
 /** Lines without what differs by nature: moments, ids, and how each language shows a failure. */
 function linesOf(world, events = []) {
   return events.map((event) => {
-    const kept = Object.entries(event).filter(([name]) => !LOGGED_ONCE.includes(name));
+    const kept = Object.entries(event).filter(
+      ([name]) => !LOGGED_ONCE.includes(name) && !TIMING.test(name),
+    );
     const line = Object.fromEntries(kept.sort(([one], [two]) => (one < two ? -1 : 1)));
     if (line.error?.code?.startsWith("P20")) line.error = "refused by the database";
     if (/^[0-9A-Z]{5}$/.test(line.error?.code)) line.error = "refused by the database";

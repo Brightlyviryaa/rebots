@@ -96,6 +96,12 @@ impl Signals {
         }));
     }
 
+    /// Shows an alert in a person's open apps.
+    pub async fn alert(&self, user_id: &str, alert: &serde_json::Value) -> Result<(), Error> {
+        let topic = format!("chat-alerts:{user_id}");
+        self.publish(&topic, &alert.to_string()).await
+    }
+
     /// Has a worker start a run that is due. Without one that listens, the run waits until a worker
     /// looks for what it missed.
     pub fn run_ready(&self, run_id: &str) {

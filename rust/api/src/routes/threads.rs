@@ -1,4 +1,4 @@
-//! Chats. Sending, stopping and the live chat itself are still the TypeScript API's.
+//! Chats. Stopping work and the live chat itself are still the TypeScript API's.
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::js::json_text;
@@ -18,11 +18,11 @@ use crate::threads::messages::Reader;
 use crate::threads::pages::{self, Asked};
 use crate::threads::target::{Chat, Target};
 use crate::threads::{
-    cart, diagnosis, export, follow_up, pictures, pins, react, reads, retry, snapshot,
+    cart, diagnosis, export, follow_up, pictures, pins, react, reads, retry, send, snapshot,
     tool_questions,
 };
 
-pub const PROCEDURES: [(&str, Handler); 22] = procedures![
+pub const PROCEDURES: [(&str, Handler); 24] = procedures![
     "threads/addCartItem" => add_cart_item,
     "threads/answerToolQuestion" => answer_tool_question,
     "threads/cart" => cart,
@@ -40,6 +40,8 @@ pub const PROCEDURES: [(&str, Handler); 22] = procedures![
     "threads/pins" => list_pins,
     "threads/react" => react,
     "threads/retry" => retry,
+    "threads/send" => send_message,
+    "threads/sendWithRoutines" => send_with_routines,
     "threads/setPin" => set_pin,
     "threads/sideChats" => side_chats,
     "threads/skipImage" => skip_image,
@@ -351,6 +353,16 @@ async fn follow_up(call: Call, input: Value) -> Result<Value, Error> {
     let nonce = input.at("clientNonce").as_str();
     follow_up::send(&call, &target, given(&input, "text"), nonce).await?;
     Ok(ok())
+}
+
+async fn send_message(call: Call, input: Value) -> Result<Value, Error> {
+    let given = send::Given::read(&call, &input);
+    let sent = send::send(&call, &input, &given, None).await?;
+    Ok(sent.map_or(Value::Undefined, Value::from))
+}
+
+async fn send_with_routines(call: Call, input: Value) -> Result<Value, Error> {
+    send::routines::send_with(&call, &input).await
 }
 
 async fn react(call: Call, input: Value) -> Result<Value, Error> {

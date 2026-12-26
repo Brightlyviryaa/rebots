@@ -18,7 +18,7 @@ mod mail;
 mod me;
 mod memory;
 mod models;
-mod native_device;
+pub mod native_device;
 mod onboarding;
 mod organization_models;
 mod organizations;

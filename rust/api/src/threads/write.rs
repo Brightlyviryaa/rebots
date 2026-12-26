@@ -26,10 +26,17 @@ pub struct New {
     pub more: Columns,
 }
 
+/// A message that was added.
+pub struct Added {
+    pub id: String,
+    /// Its place in the chat.
+    pub seq: i32,
+}
+
 impl New {
-    /// Adds the message and answers its id. It is new to everyone else who reads the chat. The chat stays locked
-    /// until the transaction ends.
-    pub async fn add(self, tx: &Transaction, reader: &Reader<'_>) -> Result<String, Error> {
+    /// Adds the message. It is new to everyone else who reads the chat. The chat stays locked until
+    /// the transaction ends.
+    pub async fn add(self, tx: &Transaction, reader: &Reader<'_>) -> Result<Added, Error> {
         let sql = r#"WITH advanced AS (
                 UPDATE "threads" SET "nextMessageSeq" = "nextMessageSeq" + 1
                 WHERE "id" = $1 AND "spaceId" = $2 RETURNING "nextMessageSeq" - 1 AS seq, "memberUserId"
@@ -79,7 +86,7 @@ impl New {
             VALUES ($1, $2, $3, 'user', COALESCE($4, ARRAY[]::integer[]), $5, $6{values})"#
         );
         match tx.execute(&sql, &params).await {
-            Ok(_) => Ok(id),
+            Ok(_) => Ok(Added { id, seq }),
             // A bot's shared chat takes no person's message once each member has their own: the
             // bot switched after the chat was found.
             Err(error) if error.is_refused_row() => Err(chat_moved()),

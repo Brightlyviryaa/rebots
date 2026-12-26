@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 use regress::Regex;
 
 use crate::failure::Failure;
+use crate::js::trim;
 
 struct Patterns {
     readable: Regex,
@@ -40,6 +41,12 @@ pub fn is_readable(name: &str) -> Result<bool, Failure> {
     let opaque =
         patterns.opaque.iter().any(is) || is(&patterns.token) && !patterns.words.iter().any(is);
     Ok(is(&patterns.readable) && !opaque)
+}
+
+/// The name as a person is shown it, or `fallback` for one that says nothing.
+pub fn shown_name<'a>(name: &'a str, fallback: &'a str) -> Result<&'a str, Failure> {
+    let name = trim(name);
+    Ok(if is_readable(name)? { name } else { fallback })
 }
 
 #[cfg(test)]

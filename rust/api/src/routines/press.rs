@@ -24,36 +24,52 @@ pub struct Target {
     pub routine: Routine,
     pub bot: String,
     pub thread: String,
+    /// Whether each member has their own chat with the bot.
+    private: bool,
 }
 
 impl Target {
-    /// The routine for a member who may use its bot. It runs in the chat its schedule would use, so
-    /// one that was made in a group runs there.
-    pub async fn of(call: &Call, id: &str) -> Result<Self, Error> {
+    /// The routine for a member who may use its bot, in that bot's own chat.
+    pub async fn in_own_chat(call: &Call, id: &str) -> Result<Self, Error> {
         let routine = Routine::find(call, id, "").await?.ok_or(Error::Missing)?;
         let bot = Owner::get(call, &routine.bot_id).await?;
         // A member's private routine only runs in their own chat with a private bot.
         if routine.member_user_id.is_some() && !bot.private {
             return Err(Error::Missing);
         }
-        let own = bot.thread.ok_or(Error::Missing)?;
+        Ok(Self {
+            routine,
+            bot: bot.id,
+            thread: bot.thread.ok_or(Error::Missing)?,
+            private: bot.private,
+        })
+    }
+
+    /// The same, in the chat its schedule would use: one that was made in a group runs there.
+    pub async fn of(call: &Call, id: &str) -> Result<Self, Error> {
+        let mut target = Self::in_own_chat(call, id).await?;
+        let Self {
+            routine,
+            bot,
+            private,
+            ..
+        } = &target;
         let group = match &routine.thread_id {
             Some(thread) if !thread.is_empty() => {
                 let sql = r#"SELECT 1 FROM "threads" AS thread WHERE thread."id" = $1 AND thread."spaceId" = $2
                     AND ((NOT $4 AND thread."botId" = $3) OR EXISTS (SELECT 1 FROM "chat_groups" AS chat
                         JOIN "chat_group_members" AS member ON member."groupId" = chat."id" AND member."botId" = $3
                         WHERE chat."id" = thread."groupId" AND chat."archivedAt" IS NULL))"#;
-                let params: [&dyn Param; 4] = [thread, &routine.space_id, &bot.id, &bot.private];
+                let params: [&dyn Param; 4] = [thread, &routine.space_id, bot, private];
                 let is_there = call.db.first(sql, &params).await?.is_some();
                 is_there.then(|| thread.clone())
             }
             _ => None,
         };
-        Ok(Self {
-            routine,
-            bot: bot.id,
-            thread: group.unwrap_or(own),
-        })
+        if let Some(group) = group {
+            target.thread = group;
+        }
+        Ok(target)
     }
 }
 
@@ -114,8 +130,8 @@ async fn taught(call: &Call, target: &Target) -> Result<Option<String>, Error> {
 }
 
 /// A run, and the group it went to where that is not the bot's own chat.
-struct Run {
-    id: String,
+pub struct Run {
+    pub id: String,
     group: Option<String>,
 }
 
@@ -238,7 +254,7 @@ async fn working(
 }
 
 /// Records a run by hand, with its instructions as they are now.
-async fn record(
+pub async fn record(
     tx: &Transaction,
     call: &Call,
     target: &Target,
@@ -249,6 +265,7 @@ async fn record(
         routine,
         bot,
         thread,
+        ..
     } = target;
     let queued = Queued {
         bot,

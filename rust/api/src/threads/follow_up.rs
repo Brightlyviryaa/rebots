@@ -47,7 +47,7 @@ impl Words<'_> {
             quotes: None,
             more,
         };
-        new.add(tx, reader).await
+        Ok(new.add(tx, reader).await?.id)
     }
 
     /// Records the run that answers the message.

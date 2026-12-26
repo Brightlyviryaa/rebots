@@ -158,12 +158,20 @@ impl Signals {
 
     /// Tells every Space of an organization that what it shares changed.
     pub fn organization_capabilities_changed(&self, organization_id: &str) {
+        self.spaces_changed(organization_id, "capabilities");
+    }
+
+    /// Tells every Space of an organization that the apps it connected changed.
+    pub fn organization_connections_changed(&self, organization_id: &str) {
+        self.spaces_changed(organization_id, "integrations");
+    }
+
+    fn spaces_changed(&self, organization_id: &str, kind: &'static str) {
         let signals = self.clone();
         let organization_id = organization_id.to_owned();
         self.tasks.spawn(inherit(async move {
-            let system = signals
-                .db
-                .system("notify Spaces whose shared capabilities changed");
+            let reason = "notify Spaces whose shared capabilities changed";
+            let system = signals.db.system(reason);
             let spaces = async || {
                 let sql =
                     r#"SELECT "id" FROM "spaces" WHERE "organizationId" = $1 AND "deletingAt" IS NULL"#;
@@ -177,7 +185,7 @@ impl Signals {
             let label = "publish organization capability changes";
             let spaces = signals.log.best_effort(label, async { found }).await;
             for space in spaces.unwrap_or_default() {
-                signals.space_changed(&space, "capabilities");
+                signals.space_changed(&space, kind);
             }
         }));
     }

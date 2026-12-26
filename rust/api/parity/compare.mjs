@@ -318,7 +318,12 @@ async function runStep(domain, step) {
       .replace(step.drawn || /$^/, "<drawn>")
       .replace(/(?<="remainingMs":)[1-9]\d*/g, (left) => `<${Math.ceil(left / 10_000)}0 s>`);
   const answers = {};
-  for (const side of sides) answers[side] = await send(side, step);
+  for (const side of sides) {
+    // What a whole server has one of is put back between the two.
+    await step.each?.(worlds[side]);
+    answers[side] = await send(side, step);
+    await step.leaves?.(worlds[side]);
+  }
   same(name, "status", (side) => answers[side].status);
   if (answers.rust.status === 200) done += 1;
   same(name, "body", (side) => {

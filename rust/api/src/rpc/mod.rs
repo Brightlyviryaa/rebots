@@ -190,14 +190,18 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 32] = [
+const SEALED: [&str; 36] = [
     "bootstrap",
     "bots/create",
     "bots/ensureWebhookSecret",
     "bots/revealWebhookSecret",
     "bots/rotateWebhookSecret",
     "bots/update",
+    "capabilities/remove",
     "externalConversations/answer",
+    "mcp/servers/agents",
+    "mcp/servers/list",
+    "mcp/servers/remove",
     "me",
     "models/credentials",
     "models/deployment/get",
@@ -226,7 +230,13 @@ const SEALED: [&str; 32] = [
 ];
 
 /// Parts of the contract that read or store such secrets in all they do.
-const SEALED_PARTS: [&str; 4] = ["agentSecrets/", "autoReview/", "botSecrets/", "vault/"];
+const SEALED_PARTS: [&str; 5] = [
+    "agentSecrets/",
+    "autoReview/",
+    "botSecrets/",
+    "mcp/defaultClients/",
+    "vault/",
+];
 /// Asks the services that keep logins what they hold first, which the TypeScript API still does.
 const PROVIDED: &str = "vault/list";
 

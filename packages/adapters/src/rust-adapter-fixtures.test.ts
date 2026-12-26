@@ -1,6 +1,12 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { HIDDEN_PRODUCT_CHANGELOG_IDS, MCP_SOURCE_PRESETS, PRODUCT_CHANGELOG } from "@rakazo/core";
+import {
+  HIDDEN_PRODUCT_CHANGELOG_IDS,
+  MCP_SOURCE_PRESETS,
+  mcpAppLogo,
+  mcpEndpointRequiresOAuthClient,
+  PRODUCT_CHANGELOG,
+} from "@rakazo/core";
 import { afterAll, expect, it, vi } from "vitest";
 import { DECISION_MODEL_SPECS } from "./approvals/decision-specs.js";
 import type { DecisionModelSpec } from "./approvals/model-descriptor.js";
@@ -209,6 +215,17 @@ it("gives the Rust backend what it needs to know about each provider", async () 
 });
 
 it("gives the Rust backend the tool servers offered by name", async () => {
-  const presets = MCP_SOURCE_PRESETS.map((preset) => JSON.stringify(preset));
+  const presets = MCP_SOURCE_PRESETS.map((preset) => {
+    // What holds for any address of the server's host, not only for the one offered.
+    const host = preset.url ? new URL("/", preset.url).href : null;
+    const ownsHost = mcpEndpointRequiresOAuthClient(host);
+    return JSON.stringify({
+      ...preset,
+      ...(mcpEndpointRequiresOAuthClient(preset.url)
+        ? { needsClient: ownsHost ? "host" : "address" }
+        : {}),
+      ...(mcpAppLogo(host) ? { hostLogo: true } : {}),
+    });
+  });
   await expect(`[\n${presets.join(",\n")}\n]\n`).toMatchFileSnapshot(`${FOLDER}/presets.json`);
 });

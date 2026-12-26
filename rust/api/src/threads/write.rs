@@ -145,16 +145,22 @@ impl Row {
         params.extend(further);
         let mut found = Vec::new();
         for row in db.rows(&sql, &params).await? {
-            let id: String = row.try_get(0)?;
-            let vault = reader.services.db.vault();
-            let at = place(reader, &id);
-            found.push(Self {
-                stored: open(vault, &at, "blocks", row.try_get(2)?).await?,
-                seq: row.try_get(1)?,
-                id,
-            });
+            found
+                .push(Self::open(reader, row.try_get(0)?, row.try_get(1)?, row.try_get(2)?).await?);
         }
         Ok(found)
+    }
+
+    /// One of the chat's messages, as it is stored.
+    pub async fn open(
+        reader: &Reader<'_>,
+        id: String,
+        seq: i32,
+        blocks: serde_json::Value,
+    ) -> Result<Self, Error> {
+        let vault = reader.services.db.vault();
+        let stored = open(vault, &place(reader, &id), "blocks", blocks).await?;
+        Ok(Self { id, seq, stored })
     }
 
     pub fn blocks(&self, reader: &Reader<'_>) -> Blocks {

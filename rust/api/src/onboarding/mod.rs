@@ -43,30 +43,6 @@ pub async fn opened(call: &Call, input: &Value) -> Result<(String, String), Erro
     }
 }
 
-fn message_event<'a>(
-    call: &'a Call,
-    thread: &'a str,
-    bot: &'a str,
-    kind: &'a str,
-    (message, blocks): (&str, Vec<Value>),
-) -> Event<'a> {
-    let payload: Object = [
-        ("messageId", Value::from(message)),
-        ("role", "bot".into()),
-        ("blocks", blocks.into()),
-    ]
-    .into_iter()
-    .collect();
-    Event {
-        space_id: &call.actor.space_id,
-        thread_id: thread,
-        bot_id: bot,
-        run_id: None,
-        kind,
-        payload,
-    }
-}
-
 /// Adds a message in the bot's name, and answers its event's place in the chat.
 async fn add(
     call: &Call,
@@ -86,7 +62,8 @@ async fn add(
     };
     let message = note(db, tx, said).await?;
     let kind = "thread.message.created";
-    let event = message_event(call, thread, bot, kind, (&message, blocks));
+    let chat = (call.actor.space_id.as_str(), thread, bot);
+    let event = Event::of_message(chat, kind, (&message, blocks));
     append(db, tx, event).await
 }
 
@@ -165,7 +142,8 @@ async fn answer(
         return Ok(false);
     };
     let kind = "thread.message.updated";
-    let event = message_event(call, thread, bot, kind, (&id, blocks));
+    let chat = (call.actor.space_id.as_str(), thread, bot);
+    let event = Event::of_message(chat, kind, (&id, blocks));
     let seq = append(&call.services.db, &tx, event).await?;
     tx.commit().await?;
     call.services.signals.thread_changed(thread, seq);

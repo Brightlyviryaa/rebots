@@ -3,8 +3,14 @@
 //! `allowedCapabilityInstallWhere` in `space-policy.ts` beside it.
 
 pub mod apps;
+pub mod capabilities;
 pub mod connected_prompt;
+pub mod connections;
+pub mod permits;
+pub mod plugin_source;
 pub mod presets;
+pub mod servers;
+pub mod submissions;
 
 use rakazo_db::query::Queries;
 
@@ -18,8 +24,10 @@ pub async fn offers_apps(call: &Call) -> Result<bool, Error> {
     if call.services.site.connects_apps {
         return Ok(true);
     }
-    let sql = r#"SELECT 1 FROM "integration_provider_configs" LIMIT 1"#;
-    Ok(call.db.first(sql, &[]).await?.is_some())
+    // The clients for signing in to tool servers are kept there too.
+    let sql = r#"SELECT 1 FROM "integration_provider_configs" WHERE "id" <> $1 LIMIT 1"#;
+    let clients = servers::default_clients::ROW;
+    Ok(call.db.first(sql, &[&clients]).await?.is_some())
 }
 
 /// Holds for a member's own `item` that they use in the Space. `places` names the table and column
@@ -32,10 +40,15 @@ fn own_in(item: &str, places: (&str, &str)) -> String {
     )
 }
 
+/// Holds for a row of "mcp_servers" of the member `$2`'s own that they use in the Space `$1`.
+pub fn own_server(item: &str) -> String {
+    own_in(item, ("mcp_server_spaces", "serverId"))
+}
+
 /// Holds for a row of "mcp_servers" that the member `$2`'s bots reach in the Space `$1`: their own,
 /// and those the organization gives this Space.
 pub fn server_in(item: &str) -> String {
-    let own = own_in(item, ("mcp_server_spaces", "serverId"));
+    let own = own_server(item);
     let shared = item_in(item, "$1", "$2");
     format!(
         r#"({own} OR ({shared} AND ({item}."organizationWide" OR EXISTS (

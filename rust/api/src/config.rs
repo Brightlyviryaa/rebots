@@ -17,6 +17,7 @@ use url::Url;
 use crate::http::client_build::{Minimums, deployed_web_build};
 use crate::http::client_ip::ClientIp;
 use crate::http::origins::Origins;
+use crate::integrations::servers::default_clients::{self, Clients};
 use crate::memory::MemoryBudget;
 use crate::models::catalog::computer;
 use crate::models::deployment::Models;
@@ -53,6 +54,10 @@ pub struct Site {
     pub billing: bool,
     /// Whether apps can be connected through a provider the server's settings name.
     pub connects_apps: bool,
+    /// The providers set up here that offer the same as a preset of a tool server, in its place.
+    pub replacements: Vec<String>,
+    /// The clients for signing in to tool servers, unless administrators saved others.
+    pub default_clients: Clients,
     /// Whether the server reaches Apple's notification service itself.
     pub apns: bool,
     /// What Expo wants to see from a project that restricts who may send.
@@ -442,6 +447,15 @@ fn upload_mib(value: Option<String>) -> Result<usize, String> {
         })
 }
 
+fn replacements(env: Env) -> Vec<String> {
+    let apps = env("COMPOSIO_API_KEY").filter(|key| !key.is_empty());
+    let services = env("PAID_SERVICES_PROVIDER").unwrap_or_default();
+    let services = trim(&services).to_lowercase();
+    let services = Some(services).filter(|kind| !matches!(kind.as_str(), "" | "disabled"));
+    let apps = apps.map(|_| "composio".to_owned());
+    apps.into_iter().chain(services).collect()
+}
+
 impl Settings {
     /// `root` is the folder the API runs in, where the built web app is.
     pub fn load(env: Env, root: &Path, contract: &Contract, log: &Logger) -> Result<Self, String> {
@@ -526,6 +540,11 @@ impl Settings {
                     .any(|key| trim(key) == "trial-model-picker")
             }),
             expo_token: optional(env, "EXPO_ACCESS_TOKEN").map(Secret::new),
+            replacements: replacements(env),
+            default_clients: Clients::parse(
+                &env(default_clients::ENV).unwrap_or_default(),
+                default_clients::ENV,
+            )?,
             connects_apps: APPS
                 .iter()
                 .any(|name| env(name).is_some_and(|value| !value.is_empty())),

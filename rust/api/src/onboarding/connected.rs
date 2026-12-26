@@ -8,7 +8,7 @@ use rakazo_db::columns::Columns;
 use rakazo_db::query::Queries;
 use rakazo_db::value::Param;
 
-use super::{message_event, opened};
+use super::opened;
 use crate::integrations::apps::{PRESETS, connected};
 use crate::integrations::presets::preset;
 use crate::integrations::{connected_prompt, offers_apps};
@@ -20,7 +20,7 @@ use crate::runs::{self, Queued};
 use crate::threads::messages::Reader;
 use crate::threads::target::{Chat, Target};
 use crate::threads::write::Row;
-use crate::threads::{append, hold, locking};
+use crate::threads::{Event, append, assert_visible, hold, locking};
 
 /// Work that goes on is recorded once for each card.
 const NONCE: &str = "app-connected:";
@@ -90,17 +90,6 @@ async fn found(call: &Call, input: &Value) -> Result<Option<Connected>, Error> {
         name: provider.to_owned(),
         shared: Some(shared),
     }))
-}
-
-/// Refuses a chat of another member's.
-async fn assert_visible(call: &Call, thread: &str) -> Result<(), Error> {
-    let sql = r#"SELECT 1 FROM "threads" WHERE "id" = $1 AND "spaceId" = $2
-        AND "memberUserId" IS NOT NULL AND "memberUserId" <> $3"#;
-    let params: [&dyn Param; 3] = [&thread, &call.actor.space_id, &call.actor.user_id];
-    match call.db.first(sql, &params).await? {
-        Some(_) => Err(Error::Missing),
-        None => Ok(()),
-    }
 }
 
 /// The group chat a card is in, and its bots.
@@ -249,7 +238,7 @@ pub async fn mark(call: &Call, input: &Value) -> Result<(), Error> {
             continue;
         };
         let kind = "thread.message.updated";
-        let event = message_event(call, &thread, &asking, kind, (&id, blocks));
+        let event = Event::of_message((space, &thread, &asking), kind, (&id, blocks));
         seqs.push(append(&call.services.db, &tx, event).await?);
     }
     tx.commit().await?;

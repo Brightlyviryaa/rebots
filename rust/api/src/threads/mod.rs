@@ -49,6 +49,40 @@ pub struct Event<'a> {
     pub payload: Object,
 }
 
+impl<'a> Event<'a> {
+    /// One about a bot's message, which holds these blocks from now on.
+    pub fn of_message(
+        (space_id, thread_id, bot_id): (&'a str, &'a str, &'a str),
+        kind: &'a str,
+        (message, blocks): (&str, Vec<Value>),
+    ) -> Self {
+        let payload = [
+            ("messageId", Value::from(message)),
+            ("role", "bot".into()),
+            ("blocks", blocks.into()),
+        ];
+        Self {
+            space_id,
+            thread_id,
+            bot_id,
+            run_id: None,
+            kind,
+            payload: payload.into_iter().collect(),
+        }
+    }
+}
+
+/// Refuses a chat of another member's.
+pub async fn assert_visible(call: &Call, thread: &str) -> Result<(), Error> {
+    let sql = r#"SELECT 1 FROM "threads" WHERE "id" = $1 AND "spaceId" = $2
+        AND "memberUserId" IS NOT NULL AND "memberUserId" <> $3"#;
+    let params: [&dyn Param; 3] = [&thread, &call.actor.space_id, &call.actor.user_id];
+    match call.db.first(sql, &params).await? {
+        Some(_) => Err(Error::Missing),
+        None => Ok(()),
+    }
+}
+
 /// Adds an event, and answers its place in the chat. The chat stays locked until the transaction
 /// ends, so that events commit in their order.
 pub async fn append(db: &Database, tx: &Transaction, event: Event<'_>) -> Result<i32, Error> {

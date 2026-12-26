@@ -130,7 +130,7 @@ its seed too; `[rounds] [seed]` repeats a run.
 else on, streams and upgrades included. It takes the TypeScript API's settings.
 
 It also passes on a call to a ported procedure that asks for something not ported yet, such as a
-routine that watches an app, and one whose session it cannot judge by reading alone: one to extend
+routine that watches an app or the apps of a configured provider, and one whose session it cannot judge by reading alone: one to extend
 or end, one that opens no organization yet, or one of an account that may not sign in. The
 TypeScript API has to trust the address `rakazo-api` calls from (`TRUSTED_PROXIES`), because the
 caller's address arrives in `CLIENT_IP_HEADER`.
@@ -246,6 +246,8 @@ All deliberate:
 - A picture copied with marks on it looks the same but is not the same file. Near the size limit it can
   be kept in another format or scale. Colors of a photo made for print (CMYK) differ slightly, and a
   few damaged pictures are refused by only one of the two. An empty file is refused; TypeScript fails.
+- The log line about a tool server left out of the list, because its row is broken, says what is wrong
+  in Zod's messages instead of its codes.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

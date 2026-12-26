@@ -7,14 +7,22 @@ use rakazo_db::Row;
 use rakazo_db::query::Queries;
 use rakazo_db::value::{Param, Timestamp};
 
-use super::ok;
+use super::{given, ok};
+use crate::integrations::{install_in, server_in};
+use crate::onboarding::{self, connected, first_bot};
 use crate::organizations::item_in;
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 
-pub const PROCEDURES: [(&str, Handler); 2] = procedures![
+pub const PROCEDURES: [(&str, Handler); 8] = procedures![
+    "onboarding/appConnected" => app_connected,
     "onboarding/checklist" => checklist,
+    "onboarding/choose" => choose,
+    "onboarding/dismissFocus" => dismiss_focus,
+    "onboarding/firstBot" => first_bot,
+    "onboarding/promptFocus" => prompt_focus,
     "onboarding/signupSurvey" => signup_survey,
+    "onboarding/start" => start,
 ];
 
 /// How long after signing up, in milliseconds, the checklist shows.
@@ -41,6 +49,36 @@ async fn signup_survey(call: Call, input: Value) -> Result<Value, Error> {
     Ok(ok())
 }
 
+async fn first_bot(call: Call, _: Value) -> Result<Value, Error> {
+    let bot = first_bot::ensure(&call).await?;
+    Ok(Object::from_iter([("botId", Value::from(bot))]).into())
+}
+
+async fn start(call: Call, input: Value) -> Result<Value, Error> {
+    let first = onboarding::start(&call, &input).await?;
+    Ok(Object::from_iter([("ok", true), ("firstBot", first)]).into())
+}
+
+async fn prompt_focus(call: Call, input: Value) -> Result<Value, Error> {
+    onboarding::prompt_focus(&call, &input).await?;
+    Ok(ok())
+}
+
+async fn choose(call: Call, input: Value) -> Result<Value, Error> {
+    onboarding::choose_focus(&call, &input, given(&input, "optionId")).await?;
+    Ok(ok())
+}
+
+async fn dismiss_focus(call: Call, input: Value) -> Result<Value, Error> {
+    onboarding::dismiss_focus(&call, &input).await?;
+    Ok(ok())
+}
+
+async fn app_connected(call: Call, input: Value) -> Result<Value, Error> {
+    connected::mark(&call, &input).await?;
+    Ok(ok())
+}
+
 fn answer(steps: Option<Vec<Value>>) -> Value {
     let answer = [
         ("eligible", steps.is_some().into()),
@@ -64,16 +102,7 @@ async fn checklist(call: Call, _: Value) -> Result<Value, Error> {
         return Ok(answer(None));
     }
     let shared = item_in("item", "$1", "$2");
-    let own = |table: &str, places: &str| {
-        format!(
-            r#"(item."userId" = $2 AND (item."spaceId" = $1 OR item."allSpaces" OR EXISTS (
-                SELECT 1 FROM "{table}" WHERE "{places}" = item."id" AND "spaceId" = $1)))"#
-        )
-    };
-    let (installs, servers) = (
-        own("capability_install_spaces", "installId"),
-        own("mcp_server_spaces", "serverId"),
-    );
+    let (installs, servers) = (install_in("item"), server_in("item"));
     let sql = format!(
         r#"SELECT
             EXISTS (SELECT 1 FROM "messages" AS message JOIN "threads" AS thread ON thread."id" = message."threadId"
@@ -81,10 +110,9 @@ async fn checklist(call: Call, _: Value) -> Result<Value, Error> {
             EXISTS (SELECT 1 FROM "connections" AS item WHERE item."status" = 'connected'
                 AND (item."spaceId" = $1 AND item."userId" = $2 OR {shared}))
             OR EXISTS (SELECT 1 FROM "capability_installs" AS item
-                WHERE item."kind" IN ('mcp', 'api', 'graphql', 'connection') AND ({installs} OR {shared}))
+                WHERE item."kind" IN ('mcp', 'api', 'graphql', 'connection') AND {installs})
             OR EXISTS (SELECT 1 FROM "mcp_servers" AS item WHERE item."enabled" AND item."healthStatus" = 'ok'
-                AND ({servers} OR {shared} AND (item."organizationWide" OR EXISTS (
-                    SELECT 1 FROM "organization_mcp_server_spaces" WHERE "serverId" = item."id" AND "spaceId" = $1))))
+                AND {servers})
             OR EXISTS (SELECT 1 FROM "messaging_identities" WHERE "spaceId" = $1 AND "userId" = $2)
             OR EXISTS (SELECT 1 FROM "messaging_installations" AS install JOIN "bots" AS bot ON bot."id" = install."botId"
                 WHERE install."spaceId" = $1 AND bot."archivedAt" IS NULL),

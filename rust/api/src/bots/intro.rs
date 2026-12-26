@@ -16,7 +16,7 @@ use crate::runs::{self, Queued};
 use crate::threads::locking;
 
 /// The key of the bot that someone's first Space starts with.
-const FIRST: &str = "onboarding:first";
+pub const FIRST: &str = "onboarding:first";
 
 /// Has a bot that was just made begin, unless nothing would run it.
 pub async fn begin(call: &Call, bot: &Value) -> Result<(), Error> {

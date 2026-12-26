@@ -53,7 +53,9 @@ async fn try_to_say(call: &Call, routine: &Routine, change: &str) -> Result<(), 
     let tx = call.db.begin(locking()).await?;
     let row = Note {
         thread_id: &thread,
-        bot_id: &routine.bot_id,
+        bot_id: Some(&routine.bot_id),
+        role: "system",
+        unread: false,
         blocks: blocks.clone(),
     };
     let id = note(db, &tx, row).await?;

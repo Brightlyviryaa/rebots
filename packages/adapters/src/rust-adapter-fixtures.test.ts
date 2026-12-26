@@ -1,6 +1,6 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { HIDDEN_PRODUCT_CHANGELOG_IDS, PRODUCT_CHANGELOG } from "@rakazo/core";
+import { HIDDEN_PRODUCT_CHANGELOG_IDS, MCP_SOURCE_PRESETS, PRODUCT_CHANGELOG } from "@rakazo/core";
 import { afterAll, expect, it, vi } from "vitest";
 import { DECISION_MODEL_SPECS } from "./approvals/decision-specs.js";
 import type { DecisionModelSpec } from "./approvals/model-descriptor.js";
@@ -206,4 +206,9 @@ it("gives the Rust backend what it needs to know about each provider", async () 
   await expect(`${JSON.stringify(facts, null, 2)}\n`).toMatchFileSnapshot(
     `${FOLDER}/providers.json`,
   );
+});
+
+it("gives the Rust backend the tool servers offered by name", async () => {
+  const presets = MCP_SOURCE_PRESETS.map((preset) => JSON.stringify(preset));
+  await expect(`[\n${presets.join(",\n")}\n]\n`).toMatchFileSnapshot(`${FOLDER}/presets.json`);
 });

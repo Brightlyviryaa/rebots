@@ -51,6 +51,8 @@ pub struct Site {
     pub bots_send_email: bool,
     /// Whether organizations pay for seats here.
     pub billing: bool,
+    /// Whether apps can be connected through a provider the server's settings name.
+    pub connects_apps: bool,
     /// Whether the server reaches Apple's notification service itself.
     pub apns: bool,
     /// What Expo wants to see from a project that restricts who may send.
@@ -192,6 +194,15 @@ pub struct Updater {
     pub token: Secret,
 }
 
+/// The settings that let members connect apps through a provider.
+const APPS: [&str; 6] = [
+    "COMPOSIO_API_KEY",
+    "DIGITALOCEAN_ACTION_GATEWAY_TOKEN",
+    "DIGITALOCEAN_TOKEN",
+    "PIPEDREAM_CLIENT_ID",
+    "PIPEDREAM_CLIENT_SECRET",
+    "PIPEDREAM_PROJECT_ID",
+];
 const APNS: [&str; 3] = [
     "APNS_VOIP_KEY_ID",
     "APNS_VOIP_TEAM_ID",
@@ -515,6 +526,9 @@ impl Settings {
                     .any(|key| trim(key) == "trial-model-picker")
             }),
             expo_token: optional(env, "EXPO_ACCESS_TOKEN").map(Secret::new),
+            connects_apps: APPS
+                .iter()
+                .any(|name| env(name).is_some_and(|value| !value.is_empty())),
             apns: APNS
                 .iter()
                 .any(|name| env(name).is_some_and(|value| !value.is_empty())),

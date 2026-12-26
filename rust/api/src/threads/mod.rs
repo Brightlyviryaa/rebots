@@ -133,10 +133,13 @@ pub fn locking() -> Options {
     }
 }
 
-/// A note of the system in a chat, which is new to nobody.
+/// What the server says in a chat by itself.
 pub struct Note<'a> {
     pub thread_id: &'a str,
-    pub bot_id: &'a str,
+    pub bot_id: Option<&'a str>,
+    pub role: &'a str,
+    /// Whether it is new to everyone who reads the chat.
+    pub unread: bool,
     pub blocks: Value,
 }
 
@@ -145,12 +148,17 @@ pub async fn note(db: &Database, tx: &Transaction, note: Note<'_>) -> Result<Str
     let Note {
         thread_id,
         bot_id,
+        role,
+        unread,
         blocks,
     } = note;
     let sql = r#"UPDATE "threads" SET "nextMessageSeq" = "nextMessageSeq" + 1 WHERE "id" = $1
         RETURNING "nextMessageSeq" - 1, "spaceId""#;
     let row = tx.first(sql, &[&thread_id]).await?.ok_or(Error::Missing)?;
     let (seq, space_id): (i32, String) = (row.try_get(0)?, row.try_get(1)?);
+    if unread {
+        write::announce(tx, thread_id, &space_id, "", seq).await?;
+    }
     let id = row_id::create()?;
     let at = RowRef {
         id: &id,
@@ -163,10 +171,10 @@ pub async fn note(db: &Database, tx: &Transaction, note: Note<'_>) -> Result<Str
     let [(_, plain)] = given;
     let blocks = sealed.values.into_iter().next().unwrap_or(plain);
     let sql = r#"INSERT INTO "messages" ("id", "threadId", "seq", "role", "blocks", "searchTokens", "botId", "createdAt")
-        VALUES ($1, $2, $3, 'system', $4, COALESCE($5, ARRAY[]::integer[]), $6, $7)"#;
+        VALUES ($1, $2, $3, $8, $4, COALESCE($5, ARRAY[]::integer[]), $6, $7)"#;
     let now = Timestamp::now();
     let tokens = &sealed.search_tokens;
-    let params: [&dyn Param; 7] = [&id, &thread_id, &seq, &blocks, tokens, &bot_id, &now];
+    let params: [&dyn Param; 8] = [&id, &thread_id, &seq, &blocks, tokens, &bot_id, &now, &role];
     tx.execute(sql, &params).await?;
     Ok(id)
 }

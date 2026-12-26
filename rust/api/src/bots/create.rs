@@ -25,6 +25,14 @@ use crate::spaces::{is_owner, lock_for_content};
 /// How much of a name its copy keeps.
 const COPIED_NAME: usize = 75;
 
+/// Why a member makes no bots where only the owner may.
+const LOCKED: &str = "Only this Space's owner can create bots here";
+
+/// Whether the Space's owner keeps the member from making bots.
+pub fn is_locked(error: &Error) -> bool {
+    matches!(error, Error::Client(error) if error.message == LOCKED)
+}
+
 pub struct New<'a> {
     /// An id kept for it, with which its maker already saw what it looks like.
     pub id: Option<&'a str>,
@@ -110,8 +118,7 @@ async fn insert(call: &Call, new: &New<'_>) -> Result<String, Error> {
     lock_for_content(&tx, actor).await?;
     let policy = Policy::held(&tx, space).await?;
     if !policy.members_create_bots && !is_owner(&tx, space, user).await? {
-        let message = "Only this Space's owner can create bots here";
-        return Err(refused(Kind::Forbidden, message));
+        return Err(refused(Kind::Forbidden, LOCKED));
     }
     let sql = r#"SELECT coalesce(max("position"), -1) + 1 FROM "bots" WHERE "spaceId" = $1"#;
     let last = tx.first(sql, &[space]).await?.ok_or(Error::Missing)?;

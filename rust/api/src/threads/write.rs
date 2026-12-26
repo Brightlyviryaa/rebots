@@ -53,17 +53,7 @@ impl New {
         let row = row.ok_or_else(|| Failure::new("Thread not found"))?;
         let (seq, others): (i32, bool) = (row.try_get(0)?, row.try_get(1)?);
         if others {
-            let system = tx.elevate("update read positions for a new message");
-            let system = system.await?;
-            let sql = r#"INSERT INTO "thread_reads" ("threadId", "userId", "spaceId", "unread", "lastReadSeq")
-                SELECT $1, member."userId", member."spaceId", true, $4
-                FROM "space_members" AS member LEFT JOIN "threads" AS thread ON thread."id" = $1
-                WHERE member."spaceId" = $2 AND member."userId" <> $3
-                    AND (thread."memberUserId" IS NULL OR thread."memberUserId" = member."userId")
-                ON CONFLICT ("threadId", "userId") DO UPDATE SET "unread" = true"#;
-            let params: [&dyn Param; 4] = [thread, space, user, &(seq - 1)];
-            tx.execute(sql, &params).await?;
-            system.restore().await?;
+            announce(tx, thread, space, user, seq).await?;
         }
         let id = row_id::create()?;
         let mut given = vec![("blocks", Content::Json(Value::from(self.blocks).into()))];
@@ -93,6 +83,28 @@ impl New {
             Err(error) => Err(error.into()),
         }
     }
+}
+
+/// Makes a message at `seq` new to everyone else who reads the chat.
+pub async fn announce(
+    tx: &Transaction,
+    thread: &str,
+    space: &str,
+    author: &str,
+    seq: i32,
+) -> Result<(), Error> {
+    let system = tx.elevate("update read positions for a new message");
+    let system = system.await?;
+    let sql = r#"INSERT INTO "thread_reads" ("threadId", "userId", "spaceId", "unread", "lastReadSeq")
+        SELECT $1, member."userId", member."spaceId", true, $4
+        FROM "space_members" AS member LEFT JOIN "threads" AS thread ON thread."id" = $1
+        WHERE member."spaceId" = $2 AND member."userId" <> $3
+            AND (thread."memberUserId" IS NULL OR thread."memberUserId" = member."userId")
+        ON CONFLICT ("threadId", "userId") DO UPDATE SET "unread" = true"#;
+    let params: [&dyn Param; 4] = [&thread, &space, &author, &(seq - 1)];
+    tx.execute(sql, &params).await?;
+    system.restore().await?;
+    Ok(())
 }
 
 fn place<'a>(reader: &Reader<'a>, message: &'a str) -> RowRef<'a> {

@@ -126,13 +126,15 @@ const BILLED: [&str; 5] = [
 /// Parts of the contract the TypeScript API still answers wherever organizations pay.
 const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
 /// Events for a product analytics provider, which the TypeScript API still sends.
-const TRACKED: [&str; 12] = [
+const TRACKED: [&str; 14] = [
     "analytics/",
     "bots/create",
     "bots/duplicate",
     "bots/update",
     "externalConversations/answer",
     "models/disconnect",
+    "onboarding/choose",
+    "onboarding/dismissFocus",
     "routines/create",
     "routines/remove",
     "routines/update",

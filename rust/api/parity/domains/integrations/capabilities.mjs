@@ -98,6 +98,7 @@ const list = (as, extra = {}) => ({
   ...{ call: "capabilities/list", name: `list ${as} ${extra.name ?? ""}`, as },
   ...(extra.headers && { headers: extra.headers }),
   ...(extra.before && { before: extra.before }),
+  ...(extra.drawn && { drawn: extra.drawn }),
   unordered: true,
 });
 const remove = (as, name, extra = {}) => ({

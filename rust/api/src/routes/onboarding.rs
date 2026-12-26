@@ -75,7 +75,7 @@ async fn dismiss_focus(call: Call, input: Value) -> Result<Value, Error> {
 }
 
 async fn app_connected(call: Call, input: Value) -> Result<Value, Error> {
-    connected::mark(&call, &input).await?;
+    connected::mark(&call, &input, None).await?;
     Ok(ok())
 }
 

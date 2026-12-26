@@ -233,6 +233,8 @@ export class World {
     };
     return text
       .replace(/\beyJ[\w-]{20,}/g, (cursor) => Buffer.from(cursor, "base64url").toString())
+      .replace(/(?<=\bcode_challenge=)[\w-]+/g, "<challenge>")
+      .replace(/(?<=integration-)[0-9a-f]{8}(?![0-9a-f-])/g, "<new>")
       .replaceAll(this.tag, "world")
       .replace(/\bc[a-z0-9]{24}\b/g, (id) => named(id, "id"))
       .replace(/\b([0-9a-f]{24}|[0-9a-f]{32})\b/g, (id) => named(id, "id"))

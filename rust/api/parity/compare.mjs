@@ -31,7 +31,10 @@ const sides = ["typescript", "rust"];
 const tagOf = (side, index) => `${side[0]}${run}${index}x`;
 // An outage takes most of a minute and everyone else's connections, and the others need stand-ins
 // for services outside, so all are run by name.
-const LIVE = ["favicons", "live-models", "model-probes", "phone-alerts", "plan-limits"];
+const LIVE = [
+  ...["favicons", "live-models", "model-probes", "phone-alerts", "plan-limits"],
+  ...["tool-accounts", "tool-servers", "tool-sign-ins"],
+];
 /** The file of each part of the contract, by its name. */
 const domains = new Map(
   readdirSync(new URL("domains/", import.meta.url), { recursive: true })

@@ -10,13 +10,18 @@ use rakazo_db::value::Param;
 
 use super::opened;
 use crate::integrations::apps::{PRESETS, connected};
-use crate::integrations::presets::preset;
+use crate::integrations::permits::allow_signed_in;
+use crate::integrations::presets::{endpoint, preset};
+use crate::integrations::servers::app_card::{changed, give, target};
+use crate::integrations::servers::cards::{lock_assignments, lock_servers};
+use crate::integrations::servers::probe::tool_name;
 use crate::integrations::{connected_prompt, offers_apps};
 use crate::organizations::item_in;
 use crate::routes::given;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 use crate::runs::{self, Queued};
+use crate::threads::blocks::kind;
 use crate::threads::messages::Reader;
 use crate::threads::target::{Chat, Target};
 use crate::threads::write::Row;
@@ -43,6 +48,15 @@ struct Card {
     origin: Option<Origin>,
 }
 
+/// A tool server that the member just signed in to from a card.
+pub struct SignedIn<'a> {
+    pub id: &'a str,
+    pub revision: i32,
+    pub name: &'a str,
+    pub slug: &'a str,
+    pub endpoint: Option<&'a str>,
+}
+
 struct Connected {
     slug: String,
     name: String,
@@ -51,19 +65,30 @@ struct Connected {
 }
 
 /// What was connected, unless nothing is.
-async fn found(call: &Call, input: &Value) -> Result<Option<Connected>, Error> {
+async fn found(
+    call: &Call,
+    input: &Value,
+    signed_in: Option<&SignedIn<'_>>,
+) -> Result<Option<Connected>, Error> {
     let provider = given(input, "provider");
     let connector = input.at("connectorId").as_str().unwrap_or(PROVIDERS[0]);
     if connector == PRESETS {
         let Some(preset) = preset(provider) else {
             return Ok(None);
         };
-        let connected = Connected {
+        let connected = |name: &str| Connected {
             slug: preset.id.clone(),
-            name: preset.name.clone(),
+            name: name.to_owned(),
             shared: None,
         };
-        return Ok(preset.is_connected(call).await?.then_some(connected));
+        if let Some(signed_in) = signed_in {
+            let own = preset.url.as_deref();
+            let is_same = own.is_some() && endpoint(own) == endpoint(signed_in.endpoint);
+            let connected = is_same.then(|| connected(signed_in.name));
+            return Ok(Some(connected.ok_or_else(changed)?));
+        }
+        let is_connected = preset.is_connected(call).await?;
+        return Ok(is_connected.then(|| connected(&preset.name)));
     }
     if !PROVIDERS.contains(&connector) {
         return Ok(None);
@@ -111,8 +136,28 @@ async fn group_of(call: &Call, thread: &str, bot: &str) -> Result<(String, Vec<S
     Ok((thread, bots))
 }
 
-/// Marks the app's cards in the chat, and has the bots that waited for it go on.
-pub async fn mark(call: &Call, input: &Value) -> Result<(), Error> {
+/// Refuses a card that another tab gave another account meanwhile.
+fn assert_asks(blocks: &[Value], input: &Value, server: &str) -> Result<(), Error> {
+    let asks = |block: &&Value| {
+        kind(block) == Some("app_connect")
+            && ["provider", "connectorId"]
+                .iter()
+                .all(|name| block.at(name) == input.at(name))
+    };
+    let card = blocks.iter().find(asks).ok_or_else(changed)?;
+    match target(card) {
+        Some(other) if other != server => Err(changed()),
+        _ => Ok(()),
+    }
+}
+
+/// Marks the app's cards in the chat, and has the bots that waited for it go on. A card on which
+/// the member signed in to a server is the only one marked, and its bot gets the server.
+pub async fn mark(
+    call: &Call,
+    input: &Value,
+    signed_in: Option<&SignedIn<'_>>,
+) -> Result<(), Error> {
     let thread = input.at("threadId").as_str().filter(|id| !id.is_empty());
     if let Some(thread) = thread {
         assert_visible(call, thread).await?;
@@ -122,7 +167,7 @@ pub async fn mark(call: &Call, input: &Value) -> Result<(), Error> {
         Some(thread) => group_of(call, thread, &bot).await?,
         None => (own, vec![bot.clone()]),
     };
-    let Some(app) = found(call, input).await? else {
+    let Some(app) = found(call, input, signed_in).await? else {
         return Ok(());
     };
     let (space, user) = (&call.actor.space_id, &call.actor.user_id);
@@ -130,14 +175,20 @@ pub async fn mark(call: &Call, input: &Value) -> Result<(), Error> {
     let connector = input.at("connectorId").as_str();
 
     let tx = call.db.begin(locking()).await?;
+    if let Some(SignedIn { id, .. }) = signed_in {
+        // In the order in which the settings and a removal take them.
+        allow_signed_in(&tx, &call.actor, &call.caller, id).await?;
+        lock_assignments(&tx, &call.actor).await?;
+        lock_servers(&tx, &call.actor, &[(*id).to_owned()]).await?;
+    }
     // Two apps can be connected at the same time from one message.
     hold(&tx, &thread).await?;
     // The first cards open a chat, and later ones are near its end.
     let sql = r#"WITH near AS (
             SELECT "id", "botId", "runId", "blocks" @> '[{"kind": "app_connect"}]' AS "asks" FROM "messages"
-            WHERE "threadId" = $1 AND ("id" = $2
-                OR "id" IN (SELECT "id" FROM "messages" WHERE "threadId" = $1 ORDER BY "seq", "id" LIMIT 100)
-                OR "id" IN (SELECT "id" FROM "messages" WHERE "threadId" = $1 ORDER BY "seq" DESC, "id" DESC LIMIT 200))
+            WHERE "threadId" = $1 AND ("id" = $2 OR NOT $6 AND (
+                "id" IN (SELECT "id" FROM "messages" WHERE "threadId" = $1 ORDER BY "seq", "id" LIMIT 100)
+                OR "id" IN (SELECT "id" FROM "messages" WHERE "threadId" = $1 ORDER BY "seq" DESC, "id" DESC LIMIT 200)))
         )
         SELECT card."id", card."botId", card."runId", run."botId",
             run."trigger" IN ('user', 'follow_up') AND run."status" NOT IN ('cancelled', 'failed'), source."id"
@@ -149,7 +200,8 @@ pub async fn mark(call: &Call, input: &Value) -> Result<(), Error> {
         LEFT JOIN "messages" AS source ON source."id" = run."sourceMessageId" AND source."role" = 'user'
             AND source."authorUserId" = $5 AND source."threadId" = $1
         WHERE card."asks""#;
-    let params: [&dyn Param; 5] = [&thread, &message, &bots, space, user];
+    let alone = signed_in.is_some();
+    let params: [&dyn Param; 6] = [&thread, &message, &bots, space, user, &alone];
     let mut cards = HashMap::new();
     for row in tx.rows(sql, &params).await? {
         let origin = row.try_get::<_, Option<String>>(3)?;
@@ -186,11 +238,23 @@ pub async fn mark(call: &Call, input: &Value) -> Result<(), Error> {
             Some(id) => shared.as_str() == Some(id),
             None => shared.is_undefined(),
         };
-        if of_account || !is_meant {
+        if (of_account && signed_in.is_none()) || !is_meant {
             return None;
         }
         connected(block, connector, &app.slug)
     };
+    if let Some(SignedIn { id, .. }) = signed_in {
+        let row = rows.iter().find(|row| row.id == message);
+        let row = row.ok_or_else(changed)?;
+        let is_own = cards.get(&row.id).is_some_and(|card| {
+            let runs = card.origin.as_ref().is_some_and(|run| run.bot == bot);
+            card.bot.as_ref() == Some(&bot) && (card.run.is_none() || runs)
+        });
+        if !is_own {
+            return Err(changed());
+        }
+        assert_asks(&row.blocks(&reader).all, input, id)?;
+    }
     let mut changes = Vec::new();
     for row in rows {
         let Some(card) = cards.remove(&row.id) else {
@@ -215,6 +279,9 @@ pub async fn mark(call: &Call, input: &Value) -> Result<(), Error> {
         if asking != bot && !confirmed {
             continue;
         }
+        if let Some(SignedIn { id, revision, .. }) = signed_in {
+            give(call, &tx, &bot, id, *revision).await?;
+        }
         if let Some(origin) = origin
             && told.insert(asking.clone())
             && confirmed
@@ -226,7 +293,8 @@ pub async fn mark(call: &Call, input: &Value) -> Result<(), Error> {
                 user,
                 trigger: "follow_up",
             };
-            let prompt = connected_prompt::app(&app.name);
+            let prefix = signed_in.map(|signed_in| tool_name(signed_in.slug, ""));
+            let prompt = connected_prompt::app(&app.name, prefix.as_deref());
             let task = work.task(call, &tx, prompt, &Columns::default()).await?;
             let mut more = Columns::default();
             more.set("clientNonce", format!("{NONCE}{}", row.id));

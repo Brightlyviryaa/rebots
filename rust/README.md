@@ -162,8 +162,9 @@ This runs both APIs on one migrated database, which `DATABASE_URL` and `DATABASE
 and prints every difference in what they answer, log, signal and store. It adds people and Spaces and
 leaves them, so use a database made for this. Names after the folder run only those domains;
 `outage` runs only when named, because it closes the database to everyone, and so do `live-models`,
-`model-probes`, `plan-limits`, `phone-alerts` and `favicons`, because both APIs then reach only the services that
-`api/parity/providers.mjs` stands in for.
+`model-probes`, `plan-limits`, `phone-alerts`, `favicons`, `tool-servers`, `tool-sign-ins` and
+`tool-accounts`, because both APIs then reach only the services that `api/parity/providers.mjs`
+stands in for.
 
 Requests to providers go through `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` when they are set, and
 the address is checked first, as in `packages/adapters/src/network`. The deployment's own services
@@ -174,7 +175,8 @@ are reached without a proxy.
 `rakazo-mcp` signs in to tool servers with OAuth, connects to them over HTTP and reads their tools.
 It takes the place of the MCP SDK, of `packages/adapters/src/mcp/{mcp-transport,remote-mcp,
 mcp-request-mode}.ts` and of the files in `oauth` beside them, except for the one that talks to the
-database. Nothing uses it yet, and calling a tool and starting a server as a command are not in it.
+database, which is `api/src/integrations/servers/broker`. Calling a tool and starting a server as a
+command are not in it: where such servers are allowed, `rakazo-api` passes on what would start one.
 Addresses, redirects, sizes and times have the limits TypeScript has. Dropping a session ends its
 connections and everything that runs beside them.
 
@@ -291,6 +293,8 @@ All deliberate:
   address with a password in it is refused without repeating the password.
 - What goes wrong at the end of a sign-in, or in one for a server that is started as a command, is
   shown without any secret the sign-in holds. TypeScript hides fewer of them there.
+- A sign-in to a tool server that was switched off meanwhile ends as expired. TypeScript finishes it
+  if it comes back to the process that began it.
 - The MCP SDK's hint on the console about tokens stored before they named their issuer is left out.
 - The log does not yet tell when a tool's output schema cannot be used to check its results, because
   nothing checks them yet.

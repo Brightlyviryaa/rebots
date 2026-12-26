@@ -31,11 +31,12 @@ pub fn live(id: &str) -> String {
 /// Holds for a row of `item` that an organization shares with every member of its Spaces. Guests
 /// never reach it. The parameters hold the Space and the member.
 pub fn item_in(item: &str, space: &str, user: &str) -> String {
-    let live = live(&format!(r#"{item}."organizationId""#));
+    let live = live(r#"home."organizationId""#);
+    // The organization is the same for every row, so that Postgres looks for it once.
     format!(
-        r#"(EXISTS (SELECT 1 FROM "spaces" WHERE "id" = {space} AND "organizationId" = {item}."organizationId")
-        AND EXISTS (SELECT 1 FROM "member" WHERE "organizationId" = {item}."organizationId"
-            AND "userId" = {user} AND "role" <> 'guest') AND {live})"#
+        r#"({item}."organizationId" = (SELECT home."organizationId" FROM "spaces" AS home WHERE home."id" = {space}
+        AND EXISTS (SELECT 1 FROM "member" WHERE "organizationId" = home."organizationId"
+            AND "userId" = {user} AND "role" <> 'guest') AND {live}))"#
     )
 }
 

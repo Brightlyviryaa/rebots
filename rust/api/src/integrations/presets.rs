@@ -21,7 +21,7 @@ use crate::rpc::error::Error;
 pub struct Preset {
     pub id: String,
     pub name: String,
-    url: Option<String>,
+    pub url: Option<String>,
     /// What is filled in where the person gives the address themselves.
     default_url: Option<String>,
     /// Whether it needs nothing to sign in with.

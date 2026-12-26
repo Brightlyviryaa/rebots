@@ -14,7 +14,8 @@ pub struct Tool {
     pub name: String,
     pub description: Option<String>,
     pub destroys: bool,
-    pub only_reads: bool,
+    /// Nothing where it does not say.
+    pub only_reads: Option<bool>,
     pub input: Map<String, Value>,
 }
 
@@ -97,15 +98,15 @@ fn tool(value: &Value, place: String) -> Result<Tool, Failure> {
         execution.check("taskSupport", "expected one of the known values", is_known)?;
     }
     fields.within("_meta")?;
-    let hints = |name: &str| {
+    let hint = |name: &str| {
         let hints = hints.as_ref().and_then(|hints| hints.of.get(name));
-        hints.and_then(Value::as_bool) == Some(true)
+        hints.and_then(Value::as_bool)
     };
     let description = fields.of.get("description").and_then(Value::as_str);
     Ok(Tool {
         description: description.map(str::to_owned),
-        destroys: hints("destructiveHint"),
-        only_reads: hints("readOnlyHint"),
+        destroys: hint("destructiveHint") == Some(true),
+        only_reads: hint("readOnlyHint"),
         input: input.of.clone(),
         name,
     })

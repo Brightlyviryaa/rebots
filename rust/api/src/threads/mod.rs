@@ -36,6 +36,7 @@ use rakazo_db::row_id;
 use rakazo_db::text::stored_json;
 use rakazo_db::value::{Param, Timestamp};
 
+use crate::auth::session::Actor;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 
@@ -74,13 +75,17 @@ impl<'a> Event<'a> {
 
 /// Refuses a chat of another member's.
 pub async fn assert_visible(call: &Call, thread: &str) -> Result<(), Error> {
+    match is_visible(&call.db, &call.actor, thread).await? {
+        true => Ok(()),
+        false => Err(Error::Missing),
+    }
+}
+
+pub async fn is_visible(db: &impl Queries, actor: &Actor, thread: &str) -> Result<bool, Error> {
     let sql = r#"SELECT 1 FROM "threads" WHERE "id" = $1 AND "spaceId" = $2
         AND "memberUserId" IS NOT NULL AND "memberUserId" <> $3"#;
-    let params: [&dyn Param; 3] = [&thread, &call.actor.space_id, &call.actor.user_id];
-    match call.db.first(sql, &params).await? {
-        Some(_) => Err(Error::Missing),
-        None => Ok(()),
-    }
+    let params: [&dyn Param; 3] = [&thread, &actor.space_id, &actor.user_id];
+    Ok(db.first(sql, &params).await?.is_none())
 }
 
 /// Adds an event, and answers its place in the chat. The chat stays locked until the transaction

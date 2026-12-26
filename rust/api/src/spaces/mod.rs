@@ -292,6 +292,26 @@ pub async fn rename(call: &Call, db: &Scoped, space_id: &str, name: &str) -> Res
     .await
 }
 
+pub async fn is_paused(db: &impl Queries, space: &str) -> Result<bool, Error> {
+    let sql = r#"SELECT 1 FROM "spaces" WHERE "id" = $1 AND "pausedAt" IS NOT NULL"#;
+    Ok(db.first(sql, &[&space]).await?.is_some())
+}
+
+/// The Spaces the member belongs to that are not being deleted.
+pub async fn own_spaces(db: &impl Queries, actor: &Actor) -> Result<Vec<String>, Error> {
+    let sql = r#"SELECT member."spaceId" FROM "space_members" AS member
+        JOIN "spaces" AS space ON space."id" = member."spaceId"
+        WHERE member."userId" = $1 AND space."deletingAt" IS NULL"#;
+    let rows = db.rows(sql, &[&actor.user_id]).await?;
+    let spaces = rows.iter().map(|row| Ok(row.try_get(0)?));
+    spaces.collect()
+}
+
+pub async fn is_in_all(db: &impl Queries, actor: &Actor, spaces: &[String]) -> Result<bool, Error> {
+    let own = own_spaces(db, actor).await?;
+    Ok(spaces.iter().all(|space| own.contains(space)))
+}
+
 pub async fn is_owner(db: &impl Queries, space_id: &str, user_id: &str) -> Result<bool, Error> {
     let sql = r#"SELECT "role" FROM "space_members" WHERE "spaceId" = $1 AND "userId" = $2"#;
     let row = db.first(sql, &[&space_id, &user_id]).await?;

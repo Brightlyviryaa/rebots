@@ -76,6 +76,12 @@ impl Policy {
         Self::of(tx, space_id).await
     }
 
+    /// Whether runs may use what has one of these keys.
+    pub fn allows(&self, keys: &[String]) -> bool {
+        let allowed = self.allowed_tools.as_ref();
+        allowed.is_none_or(|allowed| keys.iter().any(|key| allowed.contains(key)))
+    }
+
     fn shown(&self) -> Object {
         let model = self.model.as_ref().map(|(provider, model)| {
             let model = [("provider", provider.as_str()), ("modelId", model)];
@@ -99,7 +105,7 @@ struct Tools {
 }
 
 /// What a policy calls a tool. An app has one name however its case was sent.
-fn tool_key(kind: &str, id: &str) -> String {
+pub fn tool_key(kind: &str, id: &str) -> String {
     match kind {
         "app" => format!("app:{}", trim(id).to_lowercase()),
         _ => format!("{kind}:{id}"),
@@ -269,7 +275,10 @@ const TOOL_LOCKS: u32 = 64;
 
 /// Holds tools against being changed by whoever can, until the transaction ends. The locks are
 /// taken in order, so that two holders never wait for each other.
-async fn lock_tools(tx: &Transaction, keys: impl Iterator<Item = &String>) -> Result<(), Error> {
+pub async fn lock_tools(
+    tx: &Transaction,
+    keys: impl Iterator<Item = &String>,
+) -> Result<(), Error> {
     let slots = keys.filter_map(|key| {
         let digest = digest(key);
         u32::from_str_radix(digest.get(..8)?, 16).ok()

@@ -9,11 +9,11 @@ use rakazo_contract::value::Value;
 use rakazo_db::query::Queries;
 use rakazo_db::value::Param;
 use rakazo_mcp::oauth::issuers::GOOGLE;
-use rakazo_mcp::oauth::material::{Fields, Material, is_given, object, text};
+use rakazo_mcp::oauth::material::{Fields, Material, is_given, object};
 
+use super::Server;
 use super::default_clients::{self, Clients};
-use super::{Server, server_in};
-use crate::integrations::presets::google_servers;
+use super::reuse::Source;
 use crate::organizations::item_in;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
@@ -116,61 +116,12 @@ impl SignIn {
         let material = &material.cloned().unwrap_or_default();
         let defaults = default_clients::load(call).await?;
         let mut found = Self::of(material, &defaults, server.endpoint.as_deref());
-        if server.account_of.is_none()
-            && !found.default_client
-            && can_reuse(call, server, material, &defaults).await?
-        {
-            found.default_client = true;
+        if server.account_of.is_none() && !found.default_client {
+            let source = Source::of(call, server, material, &defaults).await?;
+            found.default_client = source.is_some();
         }
         Ok(found)
     }
-}
-
-/// Whether the server is signed in to with a client or a credential of its own.
-fn has_own(material: &Material) -> bool {
-    let headers = object(&material.fields, "headers");
-    material.client().is_some()
-        || material.tokens().is_some()
-        || material.registered().is_some()
-        || is_given(material.fields.get("secret"))
-        || headers.is_some_and(|headers| !headers.is_empty())
-}
-
-/// Whether the client of another of the member's Google servers serves this one as well.
-async fn can_reuse(
-    call: &Call,
-    server: &Server,
-    material: &Material,
-    defaults: &Clients,
-) -> Result<bool, Error> {
-    let has_own = has_own(material);
-    let google = google_servers();
-    let endpoint = server.endpoint.as_ref();
-    let Some(endpoint) = endpoint.filter(|endpoint| google.contains(endpoint)) else {
-        return Ok(false);
-    };
-    let is_own = server.user.as_ref() == Some(&call.actor.user_id) && server.organization.is_none();
-    if !is_own || has_own || defaults.lists(Some(endpoint.as_str())) {
-        return Ok(false);
-    }
-    let sql = format!(
-        r#"SELECT item."secretId" FROM "mcp_servers" AS item
-            WHERE {} AND item."userId" = $2 AND item."organizationId" IS NULL AND item."enabled"
-                AND item."accountOfId" IS NULL AND item."secretId" IS NOT NULL
-                AND item."endpoint" = ANY($3) AND item."endpoint" <> $4"#,
-        server_in("item")
-    );
-    let (space, user) = (&call.actor.space_id, &call.actor.user_id);
-    let params: [&dyn Param; 4] = [space, user, &google, endpoint];
-    let rows = call.db.rows(&sql, &params).await?;
-    let secrets = rows.iter().map(|row| Ok(row.try_get(0)?));
-    let secrets = secrets.collect::<Result<Vec<String>, Error>>()?;
-    let materials = materials(call, &secrets).await?;
-    let clients = materials.values().filter_map(Material::client);
-    Ok(is_one_client(clients.filter_map(|client| {
-        let server = text(client, "authorization_server")?;
-        Some((text(client, "client_id")?, server))
-    })))
 }
 
 /// Whether exactly one client of Google's is among these. Several may be kept apart on purpose.

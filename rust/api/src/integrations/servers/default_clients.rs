@@ -48,6 +48,7 @@ fn shown(clients: &Clients, from_environment: bool) -> Value {
 struct Saved {
     ciphertext: String,
     clients: Clients,
+    is_readable: bool,
 }
 
 async fn saved(call: &Call) -> Result<Option<Saved>, Error> {
@@ -59,6 +60,7 @@ async fn saved(call: &Call) -> Result<Option<Saved>, Error> {
     let opened = call.services.sealer.open(&ciphertext, RECORD).await;
     let parsed =
         opened.and_then(|raw| Clients::parse(&raw, "Saved default clients").map_err(Failure::new));
+    let is_readable = parsed.is_ok();
     let clients = parsed.unwrap_or_else(|failure| {
         // Everyone's servers read this, so a copy that cannot be read stands for none, which an
         // administrator can still save over.
@@ -70,13 +72,21 @@ async fn saved(call: &Call) -> Result<Option<Saved>, Error> {
     Ok(Some(Saved {
         ciphertext,
         clients,
+        is_readable,
     }))
 }
 
 /// The clients in use: those that administrators saved, or else the environment's.
 pub async fn load(call: &Call) -> Result<Clients, Error> {
-    let saved = saved(call).await?.map(|saved| saved.clients);
-    Ok(saved.unwrap_or_else(|| call.services.site.default_clients.clone()))
+    Ok(all(call).await?.0)
+}
+
+/// The same, and whether one that is missing was removed, rather than not readable.
+pub async fn all(call: &Call) -> Result<(Clients, bool), Error> {
+    Ok(match saved(call).await? {
+        Some(saved) => (saved.clients, saved.is_readable),
+        None => (call.services.site.default_clients.clone(), true),
+    })
 }
 
 fn has_own(call: &Call) -> bool {

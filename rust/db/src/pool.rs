@@ -35,7 +35,9 @@ const KEEPALIVE: Duration = Duration::from_secs(10);
 pub(crate) const QUERY_TIMEOUT: Duration = Duration::from_secs(330);
 
 /// The settings the row-level security policies read. `false` keeps them for the whole session.
-const SET_SESSION: &str = "SELECT set_config('app.space_id', $1, false), set_config('app.user_id', $2, false), set_config('app.rls_bypass', $3, false), set_config('app.rls_bypass_key', $4, false), set_config('app.vault_access_version', '1', false)";
+/// Those policies make Postgres expect more work than there is. Compiling a query for that takes
+/// a second where running it takes a few milliseconds, so it is not to.
+const SET_SESSION: &str = "SELECT set_config('jit', 'off', false), set_config('app.space_id', $1, false), set_config('app.user_id', $2, false), set_config('app.rls_bypass', $3, false), set_config('app.rls_bypass_key', $4, false), set_config('app.vault_access_version', '1', false)";
 
 /// One session with the server.
 pub(crate) struct Connection {

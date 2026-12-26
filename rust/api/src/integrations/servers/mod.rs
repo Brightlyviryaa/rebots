@@ -2,11 +2,24 @@
 //! `apps/api/src/integrations/mcp-servers.ts` and `mcpServerHealthDto` in
 //! `packages/adapters/src/mcp/mcp-server-health.ts`.
 
+pub mod accounts;
+pub mod address;
+pub mod app_card;
 pub mod assignments;
+pub mod broker;
 pub mod cards;
+pub mod connect;
+pub mod create;
 pub mod default_clients;
+pub mod health;
+pub mod kept;
+pub mod moves;
+pub mod oauth;
 pub mod organization;
+pub mod probe;
 pub mod remove;
+pub mod reuse;
+pub mod save;
 pub mod sign_in;
 
 use std::collections::HashMap;
@@ -20,8 +33,10 @@ use rakazo_mcp::oauth::material::Material;
 use serde_json::Value as Json;
 
 use self::sign_in::{SignIn, Status, is_one_client, materials};
+use super::permits::Server as Permit;
 use super::presets::{google_servers, logo, needs_client};
 use super::{own_server, server_in};
+use crate::auth::session::Actor;
 use crate::availability::Availability;
 use crate::organizations::managed;
 use crate::rpc::Call;
@@ -48,6 +63,7 @@ const COLUMNS: &str = r#"item."id", item."spaceId", item."userId", item."organiz
     item."healthMessage", item."healthToolCount", item."healthCheckedAt", item."createdAt", item."updatedAt",
     ARRAY(SELECT placed."spaceId" FROM "mcp_server_spaces" AS placed WHERE placed."serverId" = item."id" ORDER BY placed."spaceId")"#;
 
+#[derive(Clone)]
 struct Health {
     status: String,
     message: Option<String>,
@@ -55,6 +71,19 @@ struct Health {
     checked: Option<Timestamp>,
 }
 
+impl Health {
+    /// From four columns, the first of which is this one.
+    fn read(row: &Row, first: usize) -> Result<Self, Error> {
+        Ok(Self {
+            status: row.try_get(first)?,
+            message: row.try_get(first + 1)?,
+            tools: row.try_get(first + 2)?,
+            checked: row.try_get(first + 3)?,
+        })
+    }
+}
+
+#[derive(Clone)]
 pub struct Server {
     pub id: String,
     space: Option<String>,
@@ -68,6 +97,8 @@ pub struct Server {
     transport: String,
     pub endpoint: Option<String>,
     command: Option<String>,
+    /// The arguments of its command where an earlier release stored them here.
+    args: Vec<String>,
     has_args: bool,
     /// The names of what is set for it, as its values are never shown.
     env: Vec<String>,
@@ -96,7 +127,8 @@ fn keys(stored: Option<Json>) -> Vec<String> {
 impl Server {
     fn read(row: &Row) -> Result<Self, Error> {
         let args: Option<Json> = row.try_get(11)?;
-        let args = args.as_ref().and_then(Json::as_array);
+        let args = args.as_ref().and_then(Json::as_array).into_iter().flatten();
+        let args: Vec<String> = args.filter_map(Json::as_str).map(str::to_owned).collect();
         let has_args: bool = row.try_get(12)?;
         Ok(Self {
             id: row.try_get(0)?,
@@ -110,8 +142,8 @@ impl Server {
             transport: row.try_get(8)?,
             endpoint: row.try_get(9)?,
             command: row.try_get(10)?,
-            // Earlier releases stored the arguments themselves.
-            has_args: has_args || args.is_some_and(|args| args.iter().any(Json::is_string)),
+            has_args: has_args || !args.is_empty(),
+            args,
             env: keys(row.try_get(13)?),
             files: keys(row.try_get(14)?),
             headers: keys(row.try_get(15)?),
@@ -123,12 +155,7 @@ impl Server {
             enabled: row.try_get(21)?,
             verbatim: row.try_get(22)?,
             revision: row.try_get(23)?,
-            health: Health {
-                status: row.try_get(24)?,
-                message: row.try_get(25)?,
-                tools: row.try_get(26)?,
-                checked: row.try_get(27)?,
-            },
+            health: Health::read(row, 24)?,
             created: row.try_get(28)?,
             updated: row.try_get(29)?,
             further: row.try_get(30)?,
@@ -146,7 +173,37 @@ impl Server {
         rows.iter().map(Self::read).collect()
     }
 
-    fn is_local(&self) -> bool {
+    /// The one with this id, if the member's bots reach it here.
+    pub async fn here(db: &impl Queries, actor: &Actor, id: &str) -> Result<Option<Self>, Error> {
+        let here = format!(r#"item."id" = $3 AND {}"#, server_in("item"));
+        let params: [&dyn Param; 3] = [&actor.space_id, &actor.user_id, &id];
+        Ok(Self::all(db, &here, &params).await?.pop())
+    }
+
+    /// The one with this id, if it is the member's own or of the organization they manage.
+    pub async fn changeable(
+        db: &impl Queries,
+        actor: &Actor,
+        id: &str,
+        organization: Option<&str>,
+    ) -> Result<Option<Self>, Error> {
+        let own = own_server("item");
+        let own = format!(r#"item."id" = $3 AND ({own} OR item."organizationId" = $4)"#);
+        let params: [&dyn Param; 4] = [&actor.space_id, &actor.user_id, &id, &organization];
+        Ok(Self::all(db, &own, &params).await?.pop())
+    }
+
+    /// The server as what limits members knows it.
+    pub fn permit(&self) -> Permit {
+        Permit {
+            id: self.id.clone(),
+            install: self.install.clone(),
+            is_shared: self.organization.is_some(),
+        }
+    }
+
+    /// Whether it runs as a command on this machine.
+    pub fn is_local(&self) -> bool {
         self.transport == "stdio"
     }
 

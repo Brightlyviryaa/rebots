@@ -94,7 +94,7 @@ async fn main() {
                         tool.name,
                         tool.description,
                         tool.destroys,
-                        tool.only_reads,
+                        tool.only_reads == Some(true),
                         tool.input
                     ])
                 });

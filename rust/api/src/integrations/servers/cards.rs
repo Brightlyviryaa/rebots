@@ -419,14 +419,14 @@ impl Answer<'_> {
     async fn card(
         &self,
         call: &Call,
-        tx: &Transaction,
+        db: &impl Queries,
         (threads, message): (&[String], &str),
     ) -> Result<Value, Error> {
         let sql = r#"SELECT m."threadId", m."seq", m."blocks", m."botId" IS NULL OR m."botId" = $3,
                 EXISTS (SELECT 1 FROM "runs" WHERE "id" = m."runId" AND "threadId" = m."threadId" AND "userId" <> $4)
             FROM "messages" AS m WHERE m."id" = $1 AND m."threadId" = ANY($2)"#;
         let params: [&dyn Param; 4] = [&message, &threads, &self.bot, &call.actor.user_id];
-        let row = tx.first(sql, &params).await?.ok_or(Error::Missing)?;
+        let row = db.first(sql, &params).await?.ok_or(Error::Missing)?;
         let thread: String = row.try_get(0)?;
         let reader = Reader::of(call, &thread);
         let stored = Row::open(
@@ -447,6 +447,14 @@ impl Answer<'_> {
             true => Err(not_yours()),
             false => Ok(card.clone()),
         }
+    }
+
+    /// Refuses a card that the member cannot answer.
+    pub async fn check(&self, call: &Call) -> Result<(), Error> {
+        let threads = self.threads(call).await?;
+        let message = self.message.unwrap_or_default();
+        self.card(call, &call.db, (&threads, message)).await?;
+        Ok(())
     }
 
     fn change(&self, which: Which) -> Change<'_> {

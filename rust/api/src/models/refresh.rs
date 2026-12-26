@@ -19,7 +19,7 @@ use rakazo_core::fetch::fetch;
 use rakazo_core::js::{json_text, parse_json, trim};
 use rakazo_core::locks::{KeyedLocks, hold};
 use rakazo_core::logging::inherit;
-use rakazo_db::query::{Options, Queries, Scoped, Transaction};
+use rakazo_db::query::{Queries, Scoped, Transaction};
 use rakazo_db::value::{Param, Timestamp};
 use regress::Regex;
 use tokio::time::Instant;
@@ -35,9 +35,6 @@ use crate::rpc::{Call, Services};
 /// How long a renewal may take that nobody waits for.
 const KICKED: Duration = Duration::from_secs(30);
 const REQUEST: Duration = Duration::from_secs(15);
-/// The rest of a transaction goes to saving, as a sign-in that is renewed but not saved is lost.
-const TRANSACTION: Duration = Duration::from_secs(60);
-const LOCK_WAIT: &str = "10000ms";
 /// How long before a sign-in ends it is renewed, in milliseconds.
 const BEFORE: f64 = 5.0 * 60.0 * 1_000.0;
 const MAX_ANSWER: usize = 1024 * 1024;
@@ -264,13 +261,7 @@ fn log_refused(
 
 /// Begins a transaction that no other change of the secret runs beside, in any process.
 async fn in_turn(db: &Scoped, secret: &str) -> Result<Transaction, Error> {
-    let options = Options {
-        budget: TRANSACTION,
-        ..Options::default()
-    };
-    let transaction = db.begin(options).await?;
-    let sql = "SELECT set_config('lock_timeout', $1, true)";
-    transaction.rows(sql, &[&LOCK_WAIT]).await?;
+    let transaction = db.begin_renewal().await?;
     let sql = "SELECT pg_advisory_xact_lock(hashtext('model-credential'), hashtext($1))";
     transaction.rows(sql, &[&secret]).await?;
     Ok(transaction)

@@ -240,10 +240,17 @@ function shown(avatar) {
   const bytes = Buffer.from(avatar, "base64");
   return bytes[0] === 0x89 ? `png ${bytes.readUInt32BE(16)}` : bytes.subarray(0, 3).toString("hex");
 }
+/** A push without how much of a long text it holds, which is halved until there is room beside the
+ * picture: the two draw pictures of about, not exactly, the same size. */
+const steady = (push) =>
+  push.includes('\\"avatar\\"')
+    ? push.replace(/(?<=\\"(?:notificationBody|body)\\":\\").*?…(?=\\")/, "<what fits>")
+    : push;
 /** What Expo was sent for one of the two. */
 export const requests = (world) =>
   asked
     .filter((text) => text.includes(world.tag))
+    .map(steady)
     .map((text) =>
       text
         .replace(/(?<=\\"avatar\\":\\")[^\\]*/g, shown)

@@ -36,6 +36,8 @@ const WAITS: Waits = Waits(Duration::from_secs(31 * 60));
 
 pub struct Session {
     wire: Arc<Wire>,
+    /// What the server calls itself.
+    pub peer: String,
     _closes: DropGuard,
 }
 
@@ -57,7 +59,8 @@ pub struct Client<'a> {
     pub asks: bool,
 }
 
-fn check_welcome(result: &Map<String, Value>) -> Result<&'static str, Failure> {
+/// The version of the protocol to speak, and what the server calls itself.
+fn check_welcome(result: &Map<String, Value>) -> Result<(&'static str, String), Failure> {
     let result = Fields {
         of: result,
         place: "result".into(),
@@ -93,13 +96,12 @@ fn check_welcome(result: &Map<String, Value>) -> Result<&'static str, Failure> {
     let server = server.ok_or_else(|| invalid(&result.at("serverInfo"), "expected object"))?;
     check_server(&server)?;
     result.texts(&["instructions"])?;
-    VERSIONS
-        .into_iter()
-        .find(|known| *known == version)
-        .ok_or_else(|| {
-            let message = "Server's protocol version is not supported";
-            Failure::new(format!("{message}: {version}"))
-        })
+    let known = VERSIONS.into_iter().find(|known| *known == version);
+    let known = known.ok_or_else(|| {
+        let message = "Server's protocol version is not supported";
+        Failure::new(format!("{message}: {version}"))
+    })?;
+    Ok((known, server.text("name")?.to_owned()))
 }
 
 impl Session {
@@ -125,11 +127,12 @@ impl Session {
     }
 
     async fn begin(wire: Arc<Wire>, until: Instant) -> Result<(Self, &'static str), Failure> {
-        let session = Self {
+        let mut session = Self {
             _closes: wire.stop().drop_guard(),
             wire,
+            peer: String::new(),
         };
-        let Self { wire, .. } = &session;
+        let wire = &session.wire;
         if wire.kind() == Transport::Events {
             wire.start().await?;
         }
@@ -140,9 +143,10 @@ impl Session {
             ("clientInfo".into(), who.info().clone()),
         ]);
         let welcome = wire.request("initialize", Some(params), until, Late::Connection);
-        let version = check_welcome(&welcome.await?)?;
+        let (version, peer) = check_welcome(&welcome.await?)?;
         wire.speaks(version);
         wire.notify("notifications/initialized", until).await?;
+        session.peer = peer;
         Ok((session, version))
     }
 

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { authority, certificate } from "./certificates.mjs";
 import { SITES, visit } from "./sites.mjs";
+import * as tools from "./tool-servers.mjs";
 
 const PORT = 3954;
 const HOSTS = [
@@ -14,6 +15,7 @@ const HOSTS = [
   ...["models.example.com", "ollama.com", "api.deepinfra.com", "api.concentrate.ai"],
   ...["api.anthropic.com", "platform.claude.com", "exp.host"],
   ...Object.keys(SITES),
+  ...tools.NAMES,
 ];
 
 /** Every request, with who asked in its key. */
@@ -279,6 +281,12 @@ export async function start() {
     request.on("end", () => {
       const { host, ...headers } = request.headers;
       const body = Buffer.concat(chunks).toString();
+      if (tools.isTool(host)) {
+        const told = tools.answer(request, body);
+        response.writeHead(told.status, told.headers);
+        response.end(told.body);
+        return;
+      }
       const [status, value, extra] = answer(host, request.url, headers, body);
       const sent = ["authorization", "accept", "content-type", "chatgpt-account-id", "originator"];
       sent.push("x-api-key", "anthropic-version", "anthropic-beta", "x-more", "x-other");

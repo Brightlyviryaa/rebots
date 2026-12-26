@@ -24,6 +24,7 @@ use super::refresh::Renewals;
 use super::secret::THINKING;
 use crate::auth::audit::{self, Caller};
 use crate::auth::session::Actor;
+use crate::integrations::servers::address::ToolServers;
 use crate::rpc::{Call, Services};
 
 type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
@@ -103,6 +104,7 @@ impl Asker {
 
 /// Asks model providers, and keeps what they list.
 pub struct Outside {
+    pub tools: ToolServers,
     /// Asks a fixed address of a provider.
     pub plain: HttpClient,
     /// Asks a server that must not be on this server's own network.
@@ -132,6 +134,7 @@ impl Outside {
             _ => return Err("RAKAZO_LIVE_MODEL_CATALOG must be on or off".into()),
         };
         Ok(Self {
+            tools: ToolServers::from_env(env, trust.clone())?,
             plain: client(trust.connector(Proxies::of_node(env)?, None)),
             servers: client(trust.connector(Proxies::from_env(env)?, Some(public_models))),
             pages: client(trust.connector(Proxies::from_env(env)?, Some(public_pages))),

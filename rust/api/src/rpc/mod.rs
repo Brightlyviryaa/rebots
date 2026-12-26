@@ -71,7 +71,8 @@ pub struct Services {
     pub outside: Outside,
 }
 
-/// One procedure call of a signed-in member.
+/// One procedure call of a signed-in member. Work that goes on after its answer takes a copy.
+#[derive(Clone)]
 pub struct Call {
     pub services: Arc<Services>,
     pub actor: Actor,
@@ -190,7 +191,7 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 36] = [
+const SEALED: [&str; 33] = [
     "bootstrap",
     "bots/create",
     "bots/ensureWebhookSecret",
@@ -199,9 +200,6 @@ const SEALED: [&str; 36] = [
     "bots/update",
     "capabilities/remove",
     "externalConversations/answer",
-    "mcp/servers/agents",
-    "mcp/servers/list",
-    "mcp/servers/remove",
     "me",
     "models/credentials",
     "models/deployment/get",
@@ -230,11 +228,13 @@ const SEALED: [&str; 36] = [
 ];
 
 /// Parts of the contract that read or store such secrets in all they do.
-const SEALED_PARTS: [&str; 5] = [
+const SEALED_PARTS: [&str; 7] = [
     "agentSecrets/",
     "autoReview/",
     "botSecrets/",
     "mcp/defaultClients/",
+    "mcp/oauth/",
+    "mcp/servers/",
     "vault/",
 ];
 /// Asks the services that keep logins what they hold first, which the TypeScript API still does.

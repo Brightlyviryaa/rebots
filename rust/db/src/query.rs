@@ -161,6 +161,19 @@ impl Scoped {
         Box::pin(transaction.held()?.batch(&begin, options.budget)).await?;
         Ok(transaction)
     }
+
+    /// Begins a transaction that asks a provider for something while it holds what no other process
+    /// may change meanwhile. Whoever waits for that gives up after a while.
+    pub async fn begin_renewal(&self) -> Result<Transaction, Error> {
+        let options = Options {
+            budget: Duration::from_secs(60),
+            ..Options::default()
+        };
+        let transaction = self.begin(options).await?;
+        let sql = "SELECT set_config('lock_timeout', '10000ms', true)";
+        transaction.rows(sql, &[]).await?;
+        Ok(transaction)
+    }
 }
 
 pub struct Transaction {

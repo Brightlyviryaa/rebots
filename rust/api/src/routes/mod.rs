@@ -4,7 +4,7 @@ mod account;
 mod api_keys;
 mod approvals;
 mod artifacts;
-mod availability;
+pub mod availability;
 mod billing;
 mod boards;
 mod bootstrap;
@@ -144,7 +144,7 @@ pub fn text(row: &Row, index: usize) -> Result<Value, Error> {
     Ok(row.try_get::<_, Option<String>>(index)?.into())
 }
 
-fn ok() -> Value {
+pub fn ok() -> Value {
     let ok: Object = [("ok", true)].into_iter().collect();
     ok.into()
 }

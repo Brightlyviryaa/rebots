@@ -13,9 +13,11 @@ use rakazo_db::value::{Param, Timestamp};
 use super::ok;
 use crate::auth::session::Actor;
 use crate::availability::{Availability, Kind, require_free_name};
+use crate::integrations::servers::kept::hold_credentials;
 use crate::organizations::{self, lock};
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
+use crate::spaces::{is_in_all, own_spaces};
 
 pub const PROCEDURES: [(&str, Handler); 3] = procedures![
     "availability/set" => set,
@@ -92,18 +94,8 @@ async fn items_where(
     items.collect()
 }
 
-fn not_found() -> Error {
+pub fn not_found() -> Error {
     ClientError::new(Refusal::NotFound, "Not Found").into()
-}
-
-/// The Spaces the member belongs to that are not being deleted.
-async fn own_spaces(db: &impl Queries, actor: &Actor) -> Result<Vec<String>, Error> {
-    let sql = r#"SELECT member."spaceId" FROM "space_members" AS member
-        JOIN "spaces" AS space ON space."id" = member."spaceId"
-        WHERE member."userId" = $1 AND space."deletingAt" IS NULL"#;
-    let rows = db.rows(sql, &[&actor.user_id]).await?;
-    let spaces = rows.iter().map(|row| Ok(row.try_get(0)?));
-    spaces.collect()
 }
 
 /// Writes where one item is available. Its secret is the account's once more than one Space reads
@@ -187,8 +179,7 @@ async fn place(
             ids.extend(following.iter().map(|account| &account.id));
             ids.sort_unstable();
             for id in ids {
-                let sql = "SELECT pg_advisory_xact_lock(hashtext('mcp-oauth-material'), hashtext($1))::text";
-                tx.rows(sql, &[id]).await?;
+                hold_credentials(tx, id).await?;
             }
         }
         Kind::Install => {
@@ -303,8 +294,7 @@ async fn set(call: Call, input: Value) -> Result<Value, Error> {
     if kind == Kind::Install {
         lock(&tx, &format!("plugin:{}", actor.user_id)).await?;
     }
-    let own = own_spaces(&tx, actor).await?;
-    if !wanted.spaces.iter().all(|space| own.contains(space)) {
+    if !is_in_all(&tx, actor, &wanted.spaces).await? {
         return Err(not_found());
     }
     // A plugin's own skills and connectors are placed through the plugin.

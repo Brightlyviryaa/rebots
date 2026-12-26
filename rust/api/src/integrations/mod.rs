@@ -48,11 +48,15 @@ pub fn own_server(item: &str) -> String {
 /// Holds for a row of "mcp_servers" that the member `$2`'s bots reach in the Space `$1`: their own,
 /// and those the organization gives this Space.
 pub fn server_in(item: &str) -> String {
-    let own = own_server(item);
+    format!("({} OR {})", own_server(item), server_shared_in(item))
+}
+
+/// The same for those of the organization alone.
+pub fn server_shared_in(item: &str) -> String {
     let shared = item_in(item, "$1", "$2");
     format!(
-        r#"({own} OR ({shared} AND ({item}."organizationWide" OR EXISTS (
-            SELECT 1 FROM "organization_mcp_server_spaces" WHERE "serverId" = {item}."id" AND "spaceId" = $1))))"#
+        r#"({shared} AND ({item}."organizationWide" OR EXISTS (
+            SELECT 1 FROM "organization_mcp_server_spaces" WHERE "serverId" = {item}."id" AND "spaceId" = $1)))"#
     )
 }
 
@@ -124,9 +128,9 @@ impl Limits {
     }
 }
 
-/// Holds for a row of "mcp_servers" that is on and that bots may use. `$3` and `$4` are what
-/// `Limits::allowed` answers.
-pub fn usable_server(item: &str) -> String {
+/// Holds for a row of "mcp_servers" that is the organization's of the Space `$1`, or a member's own
+/// where that lets members have some.
+pub fn personal_allowed(item: &str) -> String {
     let member = |plugins: &str| {
         format!(
             r#"EXISTS (SELECT 1 FROM "member" JOIN "organization" ON "organization"."id" = "member"."organizationId"
@@ -139,9 +143,18 @@ pub fn usable_server(item: &str) -> String {
         member(r#" AND "organization"."allowPersonalPlugins""#),
     );
     format!(
+        r#"({item}."organizationId" IS NOT NULL OR ({item}."installId" IS NULL AND {own}) OR {of_plugin})"#
+    )
+}
+
+/// Holds for a row of "mcp_servers" that is on and that bots may use. `$3` and `$4` are what
+/// `Limits::allowed` answers.
+pub fn usable_server(item: &str) -> String {
+    format!(
         r#"({item}."enabled" AND {}
             AND ($3::text[] IS NULL OR {item}."id" = ANY($3) OR {item}."installId" = ANY($4))
-            AND ({item}."organizationId" IS NOT NULL OR ({item}."installId" IS NULL AND {own}) OR {of_plugin}))"#,
-        server_in(item)
+            AND {})"#,
+        server_in(item),
+        personal_allowed(item)
     )
 }

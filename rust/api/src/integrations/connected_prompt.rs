@@ -3,10 +3,13 @@
 
 use rakazo_core::js::json_text;
 
-pub fn app(name: &str) -> String {
+/// `prefix` is what the names of its tools start with, where they are a tool server's.
+pub fn app(name: &str, prefix: Option<&str>) -> String {
     let name = json_text(&name);
+    let source = prefix.map(|prefix| format!(" Use tools prefixed with {}.", json_text(&prefix)));
+    let source = source.unwrap_or_default();
     format!(
-        "The user just connected {name} from the chat card. Continue any unfinished work that was waiting for this app. If none remains, briefly confirm the connection."
+        "The user just connected {name} from the chat card.{source} Continue any unfinished work that was waiting for this app. If none remains, briefly confirm the connection."
     )
 }
 

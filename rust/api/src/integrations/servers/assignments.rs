@@ -97,7 +97,12 @@ async fn assert_editable(tx: &Transaction, actor: &Actor, bot: &str) -> Result<(
     assert_can_change(tx, actor, bot, &control).await
 }
 
-async fn assign(call: &Call, tx: &Transaction, bot: &str, server: &str) -> Result<Value, Error> {
+pub async fn assign(
+    call: &Call,
+    tx: &Transaction,
+    bot: &str,
+    server: &str,
+) -> Result<Value, Error> {
     let Actor { user_id, space_id } = &call.actor;
     assert_editable(tx, &call.actor, bot).await?;
     let sql = format!(
@@ -276,7 +281,7 @@ pub async fn replace(call: &Call, input: &Value) -> Result<Value, Error> {
 
 /// Leaves the server with exactly these of the member's bots. The cards of a bot that loses it ask
 /// again. Archived bots are not offered to choose from: they keep what they have, and gain nothing.
-async fn choose(
+pub async fn choose(
     call: &Call,
     tx: &Transaction,
     server: &str,

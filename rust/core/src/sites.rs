@@ -10,26 +10,31 @@ use crate::js::trim;
 /// The public suffix list, written by `packages/core/src/primitives/rust-suffixes.test.ts`.
 const LIST: &str = include_str!("../generated/suffixes.txt");
 
+/// Whose suffixes count: those of registries, and also those of services that give each customer a
+/// name.
+const REGISTRIES: u8 = 1;
+const EVERYONE: u8 = 3;
+
 #[derive(Default)]
 struct Suffixes {
-    /// Every suffix, and every name on the way to one, by whether it is a suffix itself.
-    rules: HashMap<&'static str, bool>,
+    /// Every suffix, and every name on the way to one, with whose suffix it is, if anyone's.
+    rules: HashMap<&'static str, u8>,
     /// Names a wildcard would make a suffix, which are sites after all.
-    exceptions: HashMap<&'static str, bool>,
+    exceptions: HashMap<&'static str, u8>,
 }
 
 static SUFFIXES: LazyLock<Suffixes> = LazyLock::new(|| {
     let mut read = Suffixes::default();
-    let names = LIST.lines().filter_map(|line| line.split(' ').next());
-    for name in names {
+    let names = LIST.lines().filter_map(|line| line.split_once(' '));
+    for (name, whose) in names {
         let (names, name) = match name.strip_prefix('!') {
             Some(name) => (&mut read.exceptions, name),
             None => (&mut read.rules, name),
         };
-        names.insert(name, true);
+        names.insert(name, whose.parse().unwrap_or(EVERYONE));
         let mut rest = name;
         while let Some((_, parent)) = rest.split_once('.') {
-            names.entry(parent).or_insert(false);
+            names.entry(parent).or_insert(0);
             rest = parent;
         }
     }
@@ -38,7 +43,7 @@ static SUFFIXES: LazyLock<Suffixes> = LazyLock::new(|| {
 
 /// Where in `host` the longest name starts that is in `names`, one label at a time from the end.
 /// A label's own rule goes before a wildcard's.
-fn longest(host: &str, names: &HashMap<&'static str, bool>) -> Option<usize> {
+fn longest(host: &str, names: &HashMap<&'static str, u8>, whose: u8) -> Option<usize> {
     let mut found = None;
     let mut under = String::new();
     let mut end = host.len();
@@ -57,7 +62,7 @@ fn longest(host: &str, names: &HashMap<&'static str, bool>) -> Option<usize> {
         };
         match names.get(name.as_str()) {
             Some(suffix) if !label.is_empty() => {
-                if *suffix {
+                if suffix & whose != 0 {
                     found = Some(start);
                 }
             }
@@ -73,16 +78,15 @@ fn longest(host: &str, names: &HashMap<&'static str, bool>) -> Option<usize> {
 
 /// Whether anyone can register names under this one, such as `com` or `co.uk`.
 pub fn is_public_suffix(host: &str) -> bool {
-    !host.is_empty() && registered(host).is_none()
+    !host.is_empty() && registered(host, EVERYONE).is_none()
 }
 
-/// The name someone registered: a public suffix and the label before it. Shared hosts count each
-/// tenant as a site of its own, so trusting one never trusts another.
-fn registered(host: &str) -> Option<&str> {
-    let suffix = match longest(host, &SUFFIXES.exceptions) {
+/// The name someone registered: a public suffix and the label before it.
+fn registered(host: &str, whose: u8) -> Option<&str> {
+    let suffix = match longest(host, &SUFFIXES.exceptions, whose) {
         // What an exception names is registered itself.
         Some(start) => host.get(start..)?.find('.').map(|dot| start + dot + 1)?,
-        None => longest(host, &SUFFIXES.rules)
+        None => longest(host, &SUFFIXES.rules, whose)
             .unwrap_or_else(|| host.rfind('.').map_or(0, |dot| dot + 1)),
     };
     let named = host.trim_start_matches('.');
@@ -93,16 +97,15 @@ fn registered(host: &str) -> Option<&str> {
     host.get(before.rfind('.').map_or(0, |dot| dot + 1)..)
 }
 
-/// The site a web address is sent to, which every subdomain belongs to: the registered name, or
-/// the address itself for an IP address. Nothing for what is no web address.
-pub fn url_site(address: &str) -> Option<String> {
-    let url = Url::parse(trim(address)).ok()?;
+/// The host of a web address, and the name someone registered that it is under, if any. An IP
+/// address stands for itself.
+fn parts(url: &Url, whose: u8) -> Option<(String, Option<String>)> {
     if !matches!(url.scheme(), "http" | "https") {
         return None;
     }
     let host = match url.host()? {
         Host::Domain(host) => host.to_lowercase(),
-        address => return Some(address.to_string()),
+        address => return Some((address.to_string(), Some(address.to_string()))),
     };
     let host = host.strip_suffix('.').unwrap_or(&host);
     // Any further dots at the end name nothing.
@@ -113,8 +116,24 @@ pub fn url_site(address: &str) -> Option<String> {
     // Without those dots it can be an IP address after all.
     let address = Url::parse(&format!("http://{bare}"))
         .is_ok_and(|url| matches!(url.host(), Some(Host::Ipv4(_))));
-    let site = registered(bare).filter(|_| !address);
-    Some(site.unwrap_or(host).to_owned())
+    let site = registered(bare, whose).filter(|_| !address);
+    Some((host.to_owned(), site.map(str::to_owned)))
+}
+
+/// The site a web address is sent to, which every subdomain belongs to: the registered name, or
+/// the address itself for an IP address. Shared hosts count each tenant as a site of its own, so
+/// trusting one never trusts another. Nothing for what is no web address.
+pub fn url_site(address: &str) -> Option<String> {
+    let url = Url::parse(trim(address)).ok()?;
+    let (host, site) = parts(&url, EVERYONE)?;
+    Some(site.unwrap_or(host))
+}
+
+/// The name a registry gave out, to contact a site without sending anything a subdomain carries.
+/// Anyone can have their own name listed as one whose customers have names, which would let its
+/// subdomains reach their DNS, so those do not count here.
+pub fn registered_site(url: &Url) -> Option<String> {
+    parts(url, REGISTRIES)?.1
 }
 
 #[cfg(test)]
@@ -141,6 +160,19 @@ mod tests {
             ("example.com", None),
         ] {
             assert_eq!(url_site(address).as_deref(), site, "{address}");
+        }
+    }
+
+    #[test]
+    fn only_a_registry_names_who_may_be_contacted() {
+        for (address, site) in [
+            ("https://secret.alice.github.io/", Some("github.io")),
+            ("https://a.b.co.uk/", Some("b.co.uk")),
+            ("https://localhost/", None),
+            ("http://1.2.3.4/", Some("1.2.3.4")),
+        ] {
+            let url = Url::parse(address).unwrap();
+            assert_eq!(registered_site(&url).as_deref(), site, "{address}");
         }
     }
 }

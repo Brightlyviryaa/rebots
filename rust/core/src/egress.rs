@@ -91,6 +91,24 @@ pub fn public_models(addresses: &[IpAddr]) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Lets through what anybody can reach, for an address that a person, a model or a page gave.
+pub fn public_pages(addresses: &[IpAddr]) -> Result<(), &'static str> {
+    // What a proxy that answers names itself gives out in their place.
+    let is_stand_in = |address: &IpAddr| match address {
+        IpAddr::V4(address) => matches!(address.octets(), [198, 18 | 19, ..]),
+        IpAddr::V6(_) => false,
+    };
+    if addresses.iter().any(is_stand_in) {
+        return Err(
+            "URL resolves to a private address. Answers in 198.18.0.0/15 usually come from a proxy's Fake-IP DNS; set it to return real addresses.",
+        );
+    }
+    if addresses.is_empty() || addresses.iter().copied().any(is_non_public_ip) {
+        return Err("URL resolves to a private address");
+    }
+    Ok(())
+}
+
 /// A name in a list of hosts, for itself or for all under it.
 #[derive(Debug, PartialEq)]
 struct Named {

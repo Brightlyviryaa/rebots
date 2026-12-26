@@ -34,5 +34,6 @@ pub mod sites;
 pub mod skills;
 pub mod upstream;
 pub mod visible_text;
+pub mod web;
 pub mod yaml;
 pub mod zones;

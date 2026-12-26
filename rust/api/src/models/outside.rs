@@ -9,7 +9,7 @@ use http::header::{ACCEPT, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
 use http::{Request, Uri};
 use rakazo_contract::value::Value;
 use rakazo_core::body::{Body, empty};
-use rakazo_core::egress::{Proxies, private_models, public_models};
+use rakazo_core::egress::{Proxies, private_models, public_models, public_pages};
 use rakazo_core::failure::Failure;
 use rakazo_core::fetch::{self, Answered, fetch};
 use rakazo_core::js::{parse_json, trim};
@@ -107,6 +107,8 @@ pub struct Outside {
     pub plain: HttpClient,
     /// Asks a server that must not be on this server's own network.
     pub servers: HttpClient,
+    /// Reads the pages that people and models link to.
+    pub pages: HttpClient,
     /// Asks one that has to be on it, or on the operator's.
     pub near: HttpClient,
     /// Whether an operator lets this server ask for lists at all.
@@ -132,6 +134,7 @@ impl Outside {
         Ok(Self {
             plain: client(trust.connector(Proxies::of_node(env)?, None)),
             servers: client(trust.connector(Proxies::from_env(env)?, Some(public_models))),
+            pages: client(trust.connector(Proxies::from_env(env)?, Some(public_pages))),
             near: client(trust.connector(Proxies::default(), Some(private_models))),
             lists,
             by_key: Cache::new(LISTS),

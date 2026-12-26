@@ -161,7 +161,7 @@ This runs both APIs on one migrated database, which `DATABASE_URL` and `DATABASE
 and prints every difference in what they answer, log, signal and store. It adds people and Spaces and
 leaves them, so use a database made for this. Names after the folder run only those domains;
 `outage` runs only when named, because it closes the database to everyone, and so do `live-models`,
-`model-probes`, `plan-limits` and `phone-alerts`, because both APIs then reach only the services that
+`model-probes`, `plan-limits`, `phone-alerts` and `favicons`, because both APIs then reach only the services that
 `api/parity/providers.mjs` stands in for.
 
 Requests to providers go through `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` when they are set, and
@@ -237,6 +237,9 @@ All deliberate:
 - A skill's name with a NUL is stored without it. TypeScript fails.
 - A card that asks for a secret can be answered beside a block that the release cannot read, and one
   that changed while the secret was being sealed is tried again. TypeScript fails.
+- The icon of a linked site is not the same file, and a few damaged ones are shown that TypeScript
+  refuses. In a site's page, what is inside `<select>` is read as browsers do today, and what comes
+  after more than 512 elements inside each other is left out.
 - A bot's small picture looks the same but is not the same file. A colorful drawing can be larger, up
   to 64 pixels where TypeScript has room for 40, and comes with the picture for an open notification
   more often.

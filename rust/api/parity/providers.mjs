@@ -6,12 +6,14 @@ import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SITES, visit } from "./sites.mjs";
 
 const PORT = 3954;
 const HOSTS = [
   ...["api.groq.com", "openrouter.ai", "chatgpt.com", "auth.openai.com", "api.openai.com"],
   ...["models.example.com", "ollama.com", "api.deepinfra.com", "api.concentrate.ai"],
   ...["api.anthropic.com", "platform.claude.com", "exp.host"],
+  ...Object.keys(SITES),
 ];
 
 /** Every request, with who asked in its key. */
@@ -195,6 +197,7 @@ const PUSHED = {
 };
 
 function answer(host, path, headers, body) {
+  if (host in SITES) return visit(host, path);
   if (host === "exp.host") {
     const { to } = JSON.parse(body);
     return used({ ...PUSHED, none: PUSHED.missing }, to.match(/-(\w+)]$/)?.[1], to);
@@ -320,11 +323,13 @@ export async function start() {
       const [status, value, extra] = answer(host, request.url, headers, body);
       const sent = ["authorization", "accept", "content-type", "chatgpt-account-id", "originator"];
       sent.push("x-api-key", "anthropic-version", "anthropic-beta", "x-more", "x-other");
+      if (host in SITES) sent.push("user-agent");
       const kept = Object.fromEntries(sent.map((name) => [name, headers[name]]));
       asked.push(JSON.stringify([request.method, host, request.url, kept, body]));
       const { chunked, wait = "0", ...more } = extra ?? {};
-      const text = typeof value === "string" ? value : JSON.stringify(value);
-      if (!chunked && text) more["content-length"] ??= Buffer.byteLength(text);
+      const isText = typeof value === "string" || Buffer.isBuffer(value);
+      const text = isText ? value : JSON.stringify(value);
+      if (!chunked && text.length) more["content-length"] ??= Buffer.byteLength(text);
       setTimeout(() => {
         response.writeHead(status, { "content-type": "application/json", ...more });
         if (Number(more["content-length"]) > Buffer.byteLength(text))
@@ -336,15 +341,16 @@ export async function start() {
   const inner = https.createServer({ key, cert }, serve);
   // Also a server on the member's own computer, which nothing asks through the proxy.
   const proxy = http.createServer(serve);
-  proxy.on("connect", (_, socket) => {
+  proxy.on("connect", ({ url }, socket) => {
     socket.on("error", () => socket.destroy());
     socket.write("HTTP/1.1 200 OK\r\n\r\n");
-    inner.emit("connection", socket);
+    (url.endsWith(":80") ? proxy : inner).emit("connection", socket);
   });
   await new Promise((resolve) => proxy.listen(PORT, "127.0.0.1", resolve));
   proxy.unref();
   return {
     HTTPS_PROXY: `http://127.0.0.1:${PORT}`,
+    HTTP_PROXY: `http://127.0.0.1:${PORT}`,
     NO_PROXY: "127.0.0.1,localhost",
     NODE_USE_ENV_PROXY: "1",
     NODE_EXTRA_CA_CERTS: ca,

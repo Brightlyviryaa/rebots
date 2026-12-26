@@ -9,6 +9,7 @@ mod availability;
 pub mod bots;
 mod computers;
 pub mod config;
+mod favicons;
 pub mod http;
 mod inbox;
 mod jobs;

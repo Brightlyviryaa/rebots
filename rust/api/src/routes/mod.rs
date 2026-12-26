@@ -14,6 +14,7 @@ pub mod collections;
 mod devices;
 mod external_conversations;
 mod groups;
+mod links;
 mod mail;
 mod me;
 mod memory;
@@ -85,6 +86,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(bootstrap::PROCEDURES)
         .chain(threads::PROCEDURES)
         .chain(scratchpad::PROCEDURES)
+        .chain(links::PROCEDURES)
         .chain(search::PROCEDURES)
         .chain(sections::PROCEDURES)
         .chain(server::PROCEDURES)

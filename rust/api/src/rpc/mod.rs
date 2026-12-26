@@ -24,6 +24,7 @@ use rakazo_db::query::Scoped;
 use crate::auth::audit::{self, Caller, Change, procedure_event};
 use crate::auth::session::{Actor, Member};
 use crate::config::Site;
+use crate::favicons::Favicons;
 use crate::models::outside::Outside;
 use crate::pages::lists::PageLists;
 use crate::push::portraits::Portraits;
@@ -60,6 +61,7 @@ pub struct Services {
     pub page_lists: PageLists,
     /// How bots look in notifications.
     pub portraits: Portraits,
+    pub favicons: Favicons,
     /// Asks other services.
     pub client: HttpClient,
     pub releases: Releases,

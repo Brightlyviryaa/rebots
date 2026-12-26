@@ -18,6 +18,7 @@ futures-util.workspace = true
 getrandom.workspace = true
 hex.workspace = true
 hmac.workspace = true
+html5ever = "0.40.1"
 http.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true

@@ -36,7 +36,7 @@ pub const LATE: &str = "TimeoutError";
 pub const TOO_LONG: &str = "TooLong";
 
 /// Why no answer came. A host that must not be asked is told apart, and named by its code.
-fn failed(error: &(dyn std::error::Error + 'static)) -> Failure {
+pub(crate) fn failed(error: &(dyn std::error::Error + 'static)) -> Failure {
     let mut cause = Some(error);
     while let Some(error) = cause {
         if let Some(refused) = error.downcast_ref::<Refused>() {

@@ -12,9 +12,9 @@ use rakazo_core::failure::{Failure, Kind};
 use rakazo_core::logging::{Fields, Logger, scope};
 use rakazo_core::upstream::Trust;
 use rakazo_mcp::network::Network;
+use rakazo_mcp::session::Transport;
 use rakazo_mcp::session::{Client, Server, Session};
 use rakazo_mcp::tools::{Limits, Tool};
-use rakazo_mcp::wire::Transport;
 use serde_json::{Value, json};
 
 fn shown(failure: &Failure) -> Value {

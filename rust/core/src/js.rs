@@ -269,7 +269,8 @@ fn escaped_unit(text: &str) -> Option<u16> {
     u16::from_str_radix(digits, 16).ok().filter(|_| hex)
 }
 
-fn whole_escapes(text: &str) -> Cow<'_, str> {
+/// JSON whose escapes all stand for whole characters.
+pub fn whole_escapes(text: &str) -> Cow<'_, str> {
     if !(text.contains("\\ud") || text.contains("\\uD")) {
         return Cow::Borrowed(text);
     }

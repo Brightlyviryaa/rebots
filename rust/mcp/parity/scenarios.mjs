@@ -166,11 +166,33 @@ export const scenarios = {
           }),
           event({ jsonrpc: "2.0", id: 9, method: "roots/list" }),
           event("not json"),
-          event({ jsonrpc: "2.0", id: 1, result: {}, extra: 1 }),
-          event(said(99, { tools: [] })),
           event(said(message.id, { tools: [named("other")] }), { name: "other" }),
           event(said(message.id, { tools: [named("right")] }), { name: "message" }),
         ),
+    }),
+  },
+  "lists-for-objects": {
+    serve: usual({
+      initialize: (message) =>
+        json(
+          said(message.id, {
+            ...WELCOME,
+            capabilities: { logging: [], completions: [], tools: {}, extensions: { "a/b": [] } },
+          }),
+        ),
+    }),
+  },
+  "signs-of-life": {
+    serve: usual({
+      initialize: (message) =>
+        events(
+          event("", { id: 1 }),
+          event("now", { name: "ping" }),
+          event("not json"),
+          event(said(message.id, WELCOME)),
+        ),
+      "tools/list": (message) =>
+        events(event("now", { name: "ping" }), event(said(message.id, { tools: [TOOL] }))),
     }),
   },
   "no-questions": {

@@ -30,6 +30,7 @@ rakazo-malloc = { path = "malloc" }
 rakazo-mcp = { path = "mcp" }
 regex = "1.13.2"
 regress = { version = "0.12.0", features = ["prohibit-unsafe", "utf16"] }
+rmcp = { version = "=3.13.0", default-features = false, features = ["client", "transport-streamable-http-client"] }
 rustix = { version = "1.1.7", features = ["fs", "process"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
 serde = "1"
@@ -38,6 +39,7 @@ scrypt = { version = "0.12.0", default-features = false }
 sha2 = "0.11.3"
 hex = "0.4.3"
 hmac = "0.13.0"
+sse-stream = "0.2.6"
 subtle = "2.6.1"
 tempfile = "3.27.0"
 tokio = { version = "1.55.0", features = ["net", "rt-multi-thread", "macros", "time", "fs", "signal", "io-util", "sync"] }

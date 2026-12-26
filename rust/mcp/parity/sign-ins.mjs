@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { certificate } from "../../api/parity/certificates.mjs";
+import { plainlyAsked, withoutStream } from "./asked.mjs";
 import {
   differences,
   differing,
@@ -326,11 +327,11 @@ async function compare(name, scenario) {
   const two = read(other, { ...answered, steps, asked: other.asked, log: logs.rust.get(name) });
   const keys = ["steps", "kept", "leadsTo", "held", "usesDefault"];
   const found = keys.flatMap((key) => differing(name, key, one[key], two[key]));
-  // What is said as a connection closes may or may not arrive.
   const listens = ({ method, path }) => method === "GET" && path === "/mcp";
   const isUsed = ts.it.steps.some((step) => step.do === "session");
-  const asked = (list) => sorted(list.filter((it) => isUsed || !listens(it)));
-  found.push(...differing(name, "asked", asked(one.asked), asked(two.asked)));
+  const asked = (list) => plainlyAsked(list).filter((it) => isUsed || !listens(it));
+  const byNode = withoutStream(asked(one.asked));
+  found.push(...differing(name, "asked", sorted(byNode), sorted(asked(two.asked))));
   found.push(...differing(name, "log", sorted(one.log), sorted(two.log)));
   if (SHOW) console.log(name, "→", JSON.stringify(SHOW === "1" ? one.steps : one));
   return { found, last: one.steps?.at(-1) };

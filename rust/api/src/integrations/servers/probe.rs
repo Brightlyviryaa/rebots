@@ -25,9 +25,9 @@ use rakazo_mcp::oauth::exchange::needs;
 use rakazo_mcp::oauth::material::{Material, is_given, object};
 use rakazo_mcp::oauth::sign_in::{Settings, SignIn};
 use rakazo_mcp::oauth::{REAUTHORIZE, secrets};
+use rakazo_mcp::session::Transport;
 use rakazo_mcp::session::{Client, Server as Reached, Session};
 use rakazo_mcp::tools::Tool;
-use rakazo_mcp::wire::Transport;
 use url::Url;
 
 use super::address::{NO_COMMANDS, network, runs_commands};

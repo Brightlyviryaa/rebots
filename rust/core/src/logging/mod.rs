@@ -18,7 +18,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value};
 
-pub use context::{Fields, current, enrich, inherit, mark_request_failure, scope};
+pub use context::{Context, Fields, current, enrich, inherit, mark_request_failure, scope};
 pub use correlation::Correlation;
 pub use redaction::{redact_map, redact_text};
 pub use time::iso_timestamp;

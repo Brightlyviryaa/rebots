@@ -20,10 +20,10 @@ use rakazo_mcp::oauth::exchange::{Exchange, drop_other_client, needs, renewed, w
 use rakazo_mcp::oauth::material::{Grant, GrantKey, Material, Merge, now};
 use rakazo_mcp::oauth::sign_in::{Defer, Settings, SignIn, Store, Work};
 use rakazo_mcp::oauth::{CREDENTIAL, needs_client, secrets};
+use rakazo_mcp::session::Transport;
 use rakazo_mcp::session::{Client, Server, Session};
 use rakazo_mcp::settings;
 use rakazo_mcp::tools::Limits;
-use rakazo_mcp::wire::Transport;
 use serde_json::{Value, json};
 use url::Url;
 

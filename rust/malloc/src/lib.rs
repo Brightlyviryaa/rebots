@@ -13,3 +13,13 @@ pub fn return_large_buffers() {
         libc::mallopt(libc::M_MMAP_THRESHOLD, LARGE);
     }
 }
+
+/// Gives back to the system what many small buffers have left behind, which otherwise stays with
+/// the thread that needed them. It takes a while, so it is for after something large.
+pub fn return_free_memory() {
+    // SAFETY: `malloc_trim` takes a number by value and locks what it changes.
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}

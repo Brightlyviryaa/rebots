@@ -66,14 +66,6 @@ fn check_icons(fields: &Fields) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Who a server says it is.
-pub fn check_server(fields: &Fields) -> Result<(), Failure> {
-    fields.text("name")?;
-    fields.text("version")?;
-    fields.texts(&["title", "websiteUrl", "description"])?;
-    check_icons(fields)
-}
-
 fn tool(value: &Value, place: String) -> Result<Tool, Failure> {
     let fields = Fields::new(value, place)?;
     let name = fields.text("name")?.to_owned();
@@ -143,14 +135,8 @@ fn tell_unchecked(result: &Map<String, Value>, log: &Logger) {
 }
 
 /// Reads one page of tools, and says where the next one starts.
-pub fn page(
-    result: &Map<String, Value>,
-    log: &Logger,
-) -> Result<(Vec<Tool>, Option<String>), Failure> {
-    let result = Fields {
-        of: result,
-        place: "result".into(),
-    };
+pub fn page(result: &Value, log: &Logger) -> Result<(Vec<Tool>, Option<String>), Failure> {
+    let result = Fields::new(result, "result")?;
     tell_unchecked(result.of, log);
     result.about()?;
     result.texts(&["nextCursor"])?;

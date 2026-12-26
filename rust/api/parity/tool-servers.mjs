@@ -2,6 +2,7 @@
 // signs people in. A server's name says what it does: `<world>-<scenario>.tools.example`, or with
 // `-again` and more after it for another one of the same kind.
 
+import { plainlyAsked } from "../../mcp/parity/asked.mjs";
 import { failed, json, said, text, usual } from "../../mcp/parity/server.mjs";
 import { answers } from "../../mcp/parity/sign-in-scenarios.mjs";
 import { opened } from "./domains/vault.mjs";
@@ -107,17 +108,17 @@ export const signsInAt = (world, name) => `https://${world.tag}-${name}${AUTH}`;
 const drawn = (form) => form.replace(/(?<=code_verifier=)[^&]+/, "<verifier>");
 /** What each server was asked. */
 const asked = [];
+/** A session may end before the stream for what the server says of its own accord is asked for. */
+const isNoStream = ({ headers }) => headers.accept !== "text/event-stream";
 /** The servers of a world and what they were asked, in no order as some of it is asked at once. */
 const askedOf = (world) => {
   const own = asked.filter(({ host }) => host.startsWith(world.tag));
   const hosts = [...new Set(own.map(({ host }) => host))].sort();
-  return hosts.map((host) => [
-    host,
-    own
-      .filter((one) => one.host === host)
-      .map(({ line }) => JSON.stringify(line))
-      .sort(),
-  ]);
+  return hosts.map((host) => {
+    const lines = own.filter((one) => one.host === host).map(({ line }) => line);
+    const requests = plainlyAsked(lines).filter(isNoStream);
+    return [host, requests.map((one) => JSON.stringify(one)).sort()];
+  });
 };
 const KEPT = ["accept", "authorization", "content-type", "mcp-protocol-version", "x-key"];
 
@@ -145,7 +146,7 @@ export function answer(request, body) {
     message = JSON.parse(body);
   } catch {}
   const kept = Object.fromEntries(KEPT.map((it) => [it, headers[it]]));
-  asked.push({ host, line: [method, path, kept, message ?? drawn(body)] });
+  asked.push({ host, line: { method, path, headers: kept, body: message ?? drawn(body) } });
   // Both worlds share an app of the catalog, so it counts nothing.
   if (!states.has(host) || at.tool.slice(8) in APPS) states.set(host, { count: {}, streams: [] });
   const about = { ...states.get(host), at, scenario };

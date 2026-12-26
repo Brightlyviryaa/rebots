@@ -71,6 +71,11 @@ pub fn protocol(code: i64, message: impl AsRef<str>) -> Failure {
     Failure::named(PROTOCOL, message).with_code(code.to_string())
 }
 
+/// The connection ended before the answer came.
+pub fn closed() -> Failure {
+    protocol(-32000, "Connection closed")
+}
+
 /// The name JavaScript gives an error. Some kinds have none of their own there.
 pub fn name(failure: &Failure) -> &'static str {
     match failure.kind {

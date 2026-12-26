@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { authority, certificate } from "../../api/parity/certificates.mjs";
+import { plainlyAsked, withoutStream } from "./asked.mjs";
 import {
   differences,
   each,
@@ -26,6 +27,7 @@ import { wrong } from "./wrong.mjs";
 //   node --import tsx rust/mcp/parity/sessions.mjs <example mcp_sessions> [scenario…]
 //
 // `WRONG=<count> SEED=<first>` asks that many servers whose answers are wrong at random instead,
+// and compares those that TypeScript gets along with,
 // `SLOW=1` adds those that keep people waiting for a minute, and `SHOW=1` prints each outcome.
 
 const [program, ...only] = process.argv.slice(2);
@@ -118,11 +120,21 @@ await each(chosen, WRONG ? 16 : chosen.length, async (one) => {
 await client.end();
 
 const seen = {};
-for (const { name, host } of chosen) {
+for (const { name, host, headers: given } of chosen) {
   const ts = answers.ts.get(name);
   const rust = answers.rust.get(name);
   const outcome = ts.error ? toldByNode(ts.error) : undefined;
-  same(name, "answer", outcome ?? ts.tools, rust?.error ? toldByRust(rust.error) : rust?.tools);
+  if (WRONG && outcome) {
+    // The Rust library minds less what is wrong, so it may list the tools all the same.
+    const kind = rust?.error ? "failures" : rust?.tools ? "listed only by Rust" : "gone";
+    if (kind === "gone") same(name, "answer", outcome, rust);
+    seen[kind] = (seen[kind] ?? 0) + 1;
+    continue;
+  }
+  const answer = rust?.error ? toldByRust(rust.error) : rust?.tools;
+  // Rust does not wait for an answer that can no longer come.
+  const isSooner = name === "stream-ends" && answer?.message.endsWith("Connection closed");
+  if (!isSooner) same(name, "answer", outcome ?? ts.tools, answer);
   if (SHOW) console.log(name, "→", JSON.stringify(outcome ?? ts.tools).slice(0, 300));
   seen[outcome ? "failures" : "lists"] = (seen[outcome ? "failures" : "lists"] ?? 0) + 1;
   // Rust checks no results of tools yet, so it has not looked at what they should be.
@@ -131,12 +143,8 @@ for (const { name, host } of chosen) {
     ?.filter(({ message }) => !message.startsWith("mcp output schema"));
   same(name, "log", sorted(logged), sorted(logs.rust.get(name)));
   if (!host) continue;
-  // What is said as a connection closes may or may not arrive.
-  const asked = (side) =>
-    servers[host].asked
-      .get(`${side}/${name}`)
-      ?.filter(({ body }) => body?.method !== "notifications/cancelled");
-  same(name, "asked", sorted(asked("ts")), sorted(asked("rust")));
+  const asked = (side) => plainlyAsked(servers[host].asked.get(`${side}/${name}`));
+  same(name, "asked", sorted(withoutStream(asked("ts"), given)), sorted(asked("rust")));
 }
 console.log(`${chosen.length} servers, ${JSON.stringify(seen)}, ${differences.count} different`);
 process.exit(differences.count ? 1 : 0);

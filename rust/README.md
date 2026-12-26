@@ -173,12 +173,22 @@ are reached without a proxy.
 ## Tool servers
 
 `rakazo-mcp` signs in to tool servers with OAuth, connects to them over HTTP and reads their tools.
-It takes the place of the MCP SDK, of `packages/adapters/src/mcp/{mcp-transport,remote-mcp,
+The protocol itself is spoken by `rmcp`, the official MCP SDK for Rust. What is under it is our own:
+which addresses may be reached, redirects, limits of size and time, and signing in. So is the older
+way over server-sent events, which the SDK no longer has, and the mending of answers that the SDK
+reads more strictly than the one for TypeScript, such as `[]` for an object without fields.
+
+Signing in stays our own because both languages share what is stored. The SDK keeps it in another
+shape and without the client's secret, always registers as a public client, and does not tell apart
+why a server refused.
+
+The crate takes the place of `packages/adapters/src/mcp/{mcp-transport,remote-mcp,
 mcp-request-mode}.ts` and of the files in `oauth` beside them, except for the one that talks to the
 database, which is `api/src/integrations/servers/broker`. Calling a tool and starting a server as a
 command are not in it: where such servers are allowed, `rakazo-api` passes on what would start one.
 Addresses, redirects, sizes and times have the limits TypeScript has. Dropping a session ends its
-connections and everything that runs beside them.
+connections and everything that runs beside them. Read, an answer takes many times the space it had
+as text, so all sessions together read at most 16 MiB of large answers at once.
 
 `parity/sessions.mjs` connects both sides to the same good and hostile servers and compares the
 tools or the failure, every request the servers saw, and the log:
@@ -295,6 +305,13 @@ All deliberate:
   failed encryption handshake, the reason is worded differently.
 - Requests to tool servers do not send `Accept-Language` and `Sec-Fetch-Mode`, and do not offer
   Brotli. An event whose last line ends in a lone carriage return at the very end is still read.
+- `rmcp` asks to be told of progress with every request, and asks a server for a stream of its own
+  only where that began a session. A stream of answers is left after the first answer in it. One that
+  ends without an answer fails at once, where TypeScript waits until the time is up. A server that
+  speaks no version known here is still told that the session begins.
+- What a tool server says of itself and around its answers is checked less strictly than TypeScript
+  does, so some servers work that fail there. The other way around, a server that answers the first
+  request with an empty text as its number is not understood.
 - Opening a tool server's own event stream signs in at most once. TypeScript signs in again for as
   long as the server refuses and signing in works. At most 8 answers to the server's own requests are
   under way at once.

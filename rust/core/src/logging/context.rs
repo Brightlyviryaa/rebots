@@ -30,15 +30,27 @@ pub async fn scope<T>(fields: Fields, work: impl Future<Output = T>) -> T {
     CONTEXT.scope(Arc::new(Mutex::new(fields)), work).await
 }
 
-/// Lets a task started by the current work share its fields, both ways.
-pub fn inherit<T>(work: impl Future<Output = T>) -> impl Future<Output = T> {
-    let context = CONTEXT.try_with(Arc::clone).ok();
-    async move {
-        match context {
-            Some(context) => CONTEXT.scope(context, work).await,
+/// The fields of a piece of work, for tasks that something else starts on its behalf.
+#[derive(Clone)]
+pub struct Context(Option<Arc<Mutex<Fields>>>);
+
+impl Context {
+    pub fn here() -> Self {
+        Self(CONTEXT.try_with(Arc::clone).ok())
+    }
+
+    pub async fn run<T>(&self, work: impl Future<Output = T>) -> T {
+        match &self.0 {
+            Some(context) => CONTEXT.scope(context.clone(), work).await,
             None => work.await,
         }
     }
+}
+
+/// Lets a task started by the current work share its fields, both ways.
+pub fn inherit<T>(work: impl Future<Output = T>) -> impl Future<Output = T> {
+    let context = Context::here();
+    async move { context.run(work).await }
 }
 
 fn change(change: impl FnOnce(&mut Fields)) {

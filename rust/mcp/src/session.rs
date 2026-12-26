@@ -6,21 +6,33 @@ use std::time::Duration;
 
 use http::HeaderMap;
 use rakazo_core::failure::Failure;
-use serde_json::{Map, Value};
-use tokio::time::Instant;
+use rmcp::model::{
+    ClientRequest, ErrorData, ListToolsRequest, PaginatedRequestParams, ProtocolVersion,
+};
+use rmcp::service::{
+    ClientInitializeError, PeerRequestOptions, RoleClient, RunningService, ServiceError,
+    serve_client,
+};
+use rmcp::transport::DynamicTransportError;
+use rmcp::transport::streamable_http_client::StreamableHttpError;
+use serde_json::Value;
+use tokio::time::{Instant, timeout, timeout_at};
 use tokio_util::sync::DropGuard;
 use url::Url;
 
 use crate::address::{Allowed, valid};
-use crate::failure::SSE;
+use crate::asker::Asker;
+use crate::failure::{SSE, closed, protocol};
 use crate::fetcher::{Fetcher, Options};
-use crate::message::{Fields, invalid};
+use crate::host::Host;
+use crate::message::invalid;
 use crate::network::Network;
 use crate::oauth::sign_in::SignIn;
+use crate::older::Older;
 use crate::remote::Waits;
-use crate::request_mode::{Decoration, discover};
-use crate::tools::{Limits, Tool, check_server, page};
-use crate::wire::{Late, Transport, Wire};
+use crate::request_mode::discover;
+use crate::streamable::Streamable;
+use crate::tools::{Limits, Tool, page};
 
 /// The protocol's versions this side speaks, newest first.
 const VERSIONS: [&str; 5] = [
@@ -35,13 +47,31 @@ const ANSWER: Duration = Duration::from_secs(60);
 /// Past every wait that decides when a call ends, so that it only catches a connection that
 /// nobody closes.
 const WAITS: Waits = Waits(Duration::from_secs(31 * 60));
+/// How long a server may take to hear that an answer is no longer wanted.
+const CANCELS: Duration = Duration::from_secs(5);
+/// The protocol's code for an answer that did not come in time.
+const LATE: i64 = -32001;
+
+/// The two ways that a server can be reached.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transport {
+    Streamable,
+    /// The older one: a stream of events, and another address to ask at.
+    Events,
+}
 
 pub struct Session {
-    wire: Arc<Wire>,
+    service: RunningService<RoleClient, Host>,
+    asker: Arc<Asker>,
+    version: &'static str,
+    /// Whether each request says all about itself, because the server keeps no sessions.
+    is_single: bool,
     /// What the server calls itself.
     pub peer: String,
-    _closes: DropGuard,
+    _stops: DropGuard,
 }
+
+type Opened = Result<Session, Failure>;
 
 /// Where a server is and how to ask it.
 pub struct Server<'a> {
@@ -61,56 +91,57 @@ pub struct Client<'a> {
     pub asks: bool,
 }
 
-/// The version of the protocol to speak, and what the server calls itself.
-fn check_welcome(result: &Map<String, Value>) -> Result<(&'static str, String), Failure> {
-    let result = Fields {
-        of: result,
-        place: "result".into(),
-    };
-    result.about()?;
-    let version = result.text("protocolVersion")?;
-    let can = result.within("capabilities")?;
-    let can = can.ok_or_else(|| invalid(&result.at("capabilities"), "expected object"))?;
-    can.objects(&["logging", "completions"])?;
-    for name in ["experimental", "extensions"] {
-        if let Some(more) = can.within(name)? {
-            let names: Vec<&str> = more.of.keys().map(String::as_str).collect();
-            more.objects(&names)?;
+/// Why the connection ended, as far as it is known.
+fn ended(asker: &Asker) -> Failure {
+    let noted = asker.noted();
+    noted.unwrap_or_else(closed)
+}
+
+/// The time for all of a connection is up.
+fn late() -> Failure {
+    protocol(
+        LATE,
+        "TimeoutError: The operation was aborted due to timeout",
+    )
+}
+
+/// Why the library could not begin a session.
+fn unbegun(error: ClientInitializeError, asker: &Asker) -> Failure {
+    match error {
+        ClientInitializeError::TransportError { error, .. } => {
+            unsent(error).unwrap_or_else(|| ended(asker))
         }
-    }
-    for name in ["prompts", "resources", "tools"] {
-        if let Some(more) = can.within(name)? {
-            more.flags(&["listChanged"])?;
+        ClientInitializeError::JsonRpcError(error) => refused(&error),
+        ClientInitializeError::ExpectedInitResult(_) => {
+            invalid("result", "expected what a server says of itself")
         }
+        _ => ended(asker),
     }
-    if let Some(resources) = can.within("resources")? {
-        resources.flags(&["subscribe"])?;
+}
+
+/// Why a message did not reach the server. Nothing where the connection closed before.
+fn unsent(error: DynamicTransportError) -> Option<Failure> {
+    match error.error.downcast::<StreamableHttpError<Failure>>() {
+        Ok(error) => match *error {
+            StreamableHttpError::Client(failure) => Some(failure),
+            StreamableHttpError::TransportChannelClosed => None,
+            error => Some(Failure::new(error.to_string())),
+        },
+        Err(error) => error.downcast::<Failure>().ok().map(|failure| *failure),
     }
-    if let Some(tasks) = can.within("tasks")? {
-        tasks.objects(&["list", "cancel"])?;
-        let requests = tasks.within("requests")?;
-        let of_tools = requests.map(|requests| requests.within("tools"));
-        if let Some(of_tools) = of_tools.transpose()?.flatten() {
-            of_tools.objects(&["call"])?;
-        }
-    }
-    let server = result.within("serverInfo")?;
-    let server = server.ok_or_else(|| invalid(&result.at("serverInfo"), "expected object"))?;
-    check_server(&server)?;
-    result.texts(&["instructions"])?;
-    let known = VERSIONS.into_iter().find(|known| *known == version);
-    let known = known.ok_or_else(|| {
-        let message = "Server's protocol version is not supported";
-        Failure::new(format!("{message}: {version}"))
-    })?;
-    Ok((known, server.text("name")?.to_owned()))
+}
+
+fn refused(error: &ErrorData) -> Failure {
+    protocol(error.code.0.into(), &error.message)
 }
 
 impl Session {
-    async fn open(wire: Arc<Wire>, until: Instant) -> Result<Self, Failure> {
-        let (session, version) = Self::begin(wire, until).await?;
-        if session.wire.kind() == Transport::Streamable {
-            discover(&session.wire, until, version).await;
+    async fn open(asker: Arc<Asker>, host: Host, kind: Transport, until: Instant) -> Opened {
+        let mut session = Self::begin(asker, host, kind, until).await?;
+        if kind == Transport::Streamable {
+            let host = session.service.service();
+            let discovered = discover(&session.asker, host, until, session.version);
+            session.is_single = discovered.await;
         }
         Ok(session)
     }
@@ -120,36 +151,48 @@ impl Session {
         fetcher: Arc<Fetcher>,
         sign_in: Arc<SignIn>,
         limit: Duration,
-    ) -> Result<Self, Failure> {
+    ) -> Opened {
+        let host = Host::new("rakazo-oauth", false, fetcher.network().log.clone());
         let url = fetcher.resource().clone();
-        let who = Decoration::new("rakazo-oauth", false);
-        let wire = Wire::new(fetcher, url, Transport::Streamable, who, Some(sign_in));
-        let (session, _) = Self::begin(wire, Instant::now() + limit).await?;
-        Ok(session)
+        let asker = Asker::new(fetcher, url, Some(sign_in));
+        Self::begin(asker, host, Transport::Streamable, Instant::now() + limit).await
     }
 
-    async fn begin(wire: Arc<Wire>, until: Instant) -> Result<(Self, &'static str), Failure> {
-        let mut session = Self {
-            _closes: wire.stop().drop_guard(),
-            wire,
-            peer: String::new(),
+    async fn begin(asker: Arc<Asker>, host: Host, kind: Transport, until: Instant) -> Opened {
+        let stops = asker.stop.clone().drop_guard();
+        let begun = async {
+            let service = match kind {
+                Transport::Streamable => {
+                    let transport = Streamable::transport(asker.clone());
+                    Box::pin(serve_client(host, transport)).await
+                }
+                Transport::Events => {
+                    let transport = Older::open(asker.clone()).await?;
+                    Box::pin(serve_client(host, transport)).await
+                }
+            };
+            service.map_err(|error| unbegun(error, &asker))
         };
-        let wire = &session.wire;
-        if wire.kind() == Transport::Events {
-            wire.start().await?;
-        }
-        let who = &wire.decoration;
-        let params = Map::from_iter([
-            ("protocolVersion".into(), VERSIONS[0].into()),
-            ("capabilities".into(), who.capabilities().clone()),
-            ("clientInfo".into(), who.info().clone()),
-        ]);
-        let welcome = wire.request("initialize", Some(params), until, Late::Connection);
-        let (version, peer) = check_welcome(&welcome.await?)?;
-        wire.speaks(version);
-        wire.notify("notifications/initialized", until).await?;
-        session.peer = peer;
-        Ok((session, version))
+        let begun = timeout_at(until, begun).await;
+        let service = begun.unwrap_or_else(|_| Err(late()))?;
+        asker.leave_room();
+        let welcome = service.peer_info();
+        let welcome = welcome.ok_or_else(|| ended(&asker))?;
+        let spoken = welcome.protocol_version.as_str();
+        let version = VERSIONS.into_iter().find(|known| *known == spoken);
+        let version = version.ok_or_else(|| {
+            let message = "Server's protocol version is not supported";
+            Failure::new(format!("{message}: {spoken}"))
+        })?;
+        let peer = welcome.server_info.as_ref().map(|info| info.name.clone());
+        Ok(Self {
+            service,
+            asker,
+            version,
+            peer: peer.unwrap_or_default(),
+            is_single: false,
+            _stops: stops,
+        })
     }
 
     pub async fn connect(
@@ -175,21 +218,16 @@ impl Session {
         };
         let fetcher = Fetcher::new(url.clone(), server.headers, network, options)?;
         let fetcher = Arc::new(fetcher);
-        let decoration = Decoration::new(client.name, client.asks);
+        let host = Host::new(client.name, client.asks, fetcher.network().log.clone());
         let until = Instant::now() + limit;
-        let wire = |kind| {
-            Wire::new(
-                fetcher.clone(),
-                url.clone(),
-                kind,
-                decoration.clone(),
-                server.sign_in.clone(),
-            )
+        let open = |kind| {
+            let asker = Asker::new(fetcher.clone(), url.clone(), server.sign_in.clone());
+            Self::open(asker, host.clone(), kind, until)
         };
-        match Self::open(wire(server.transport), until).await {
+        match open(server.transport).await {
             // An address that was saved for the older way may speak the newer one by now.
             Err(failure) if failure.is(SSE) && failure.status == Some(405) => {
-                Self::open(wire(Transport::Streamable), until).await
+                open(Transport::Streamable).await
             }
             opened => opened,
         }
@@ -210,39 +248,36 @@ impl Session {
         let headers = headers.iter();
         let headers = headers.map(|(name, value)| (name.clone(), value.clone()));
         let fetcher = Fetcher::of(url.clone(), headers.collect(), network, options);
-        let who = Decoration::new("rakazo", false);
-        let wire = Wire::new(fetcher.into(), url, Transport::Streamable, who, None);
-        Self::open(wire, until).await
+        let host = Host::new("rakazo", false, fetcher.network().log.clone());
+        let asker = Asker::new(fetcher.into(), url, None);
+        Self::open(asker, host, Transport::Streamable, until).await
     }
 
     /// The tools that models may use, up to the limits.
     pub async fn tools(&self, limits: Limits) -> Result<Vec<Tool>, Failure> {
-        self.listed(limits, || (Instant::now() + ANSWER, Late::Answer))
-            .await
+        let late = || protocol(LATE, "Request timed out");
+        self.listed(limits, || Instant::now() + ANSWER, late).await
     }
 
     /// The same, all of them by a time.
     pub async fn tools_until(&self, limits: Limits, until: Instant) -> Result<Vec<Tool>, Failure> {
-        self.listed(limits, || (until, Late::Connection)).await
+        self.listed(limits, || until, late).await
     }
 
     async fn listed(
         &self,
         limits: Limits,
-        end: impl Fn() -> (Instant, Late),
+        until: impl Fn() -> Instant,
+        late: fn() -> Failure,
     ) -> Result<Vec<Tool>, Failure> {
         let mut tools: Vec<Tool> = Vec::new();
         let mut next: Option<String> = None;
         for _ in 0..limits.pages {
-            let mut params = Map::new();
-            params.extend(next.map(|next| ("cursor".to_owned(), next.into())));
-            let about = self.wire.decoration.about_asking();
-            params.extend(about.map(|about| ("_meta".to_owned(), about)));
-            let params = Some(params).filter(|params| !params.is_empty());
-            let (until, late) = end();
-            let listed = self.wire.request("tools/list", params, until, late);
-            let log = &self.wire.fetcher.network().log;
-            let (more, cursor) = page(&listed.await?, log)?;
+            let listed = self.page(next, until(), late).await;
+            let log = &self.asker.fetcher.network().log;
+            let read = listed.and_then(|listed| page(&listed, log));
+            self.asker.leave_room();
+            let (more, cursor) = read?;
             tools.extend(more.into_iter().take(limits.tools - tools.len()));
             next = cursor;
             if next.is_none() || tools.len() >= limits.tools {
@@ -250,5 +285,47 @@ impl Session {
             }
         }
         Ok(tools)
+    }
+
+    async fn page(
+        &self,
+        cursor: Option<String>,
+        until: Instant,
+        late: fn() -> Failure,
+    ) -> Result<Value, Failure> {
+        let request = ListToolsRequest {
+            params: cursor
+                .map(|cursor| PaginatedRequestParams::default().with_cursor(Some(cursor))),
+            ..ListToolsRequest::default()
+        };
+        let host = self.service.service();
+        let mut options = PeerRequestOptions::no_options();
+        options.meta = match self.is_single {
+            true => Some(host.about(ProtocolVersion::V_2026_07_28)),
+            false => host.about_asking(),
+        };
+        let peer = self.service.peer();
+        let asked =
+            peer.send_request_with_option(ClientRequest::ListToolsRequest(request), options);
+        let mut asked = asked.await.map_err(|error| self.failed(error))?;
+        let Ok(answer) = timeout_at(until, &mut asked.rx).await else {
+            // The server may be as slow to take this as it was to answer.
+            tokio::spawn(timeout(CANCELS, asked.cancel(Some(late().message))));
+            return Err(late());
+        };
+        let answer = answer.unwrap_or(Err(ServiceError::TransportClosed));
+        let answer = answer.map_err(|error| self.failed(error))?;
+        // Read again, more strictly than the library does.
+        serde_json::to_value(answer).map_err(Failure::from)
+    }
+
+    fn failed(&self, error: ServiceError) -> Failure {
+        match error {
+            ServiceError::McpError(error) => refused(&error),
+            ServiceError::TransportSend(error) => {
+                unsent(error).unwrap_or_else(|| ended(&self.asker))
+            }
+            _ => ended(&self.asker),
+        }
     }
 }

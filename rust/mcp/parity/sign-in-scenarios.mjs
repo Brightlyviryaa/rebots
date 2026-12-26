@@ -16,7 +16,13 @@ const over = (usually, other, about) => {
 };
 const form = (asked) => Object.fromEntries(new URLSearchParams(asked.body));
 
-const works = usual();
+const usually = usual();
+/** A server that keeps a session, so that both libraries ask it for a stream too. */
+const works = (asked, ...more) => {
+  const answer = usually(asked, ...more);
+  if (asked.message?.method !== "initialize") return answer;
+  return { ...answer, headers: { ...answer.headers, "mcp-session-id": "s-1" } };
+};
 export const answers = {
   tool: (asked, about) => {
     const { at, scenario, state } = { ...about, state: about };

@@ -1,8 +1,8 @@
-//! The messages of the protocol, and what makes one valid.
+//! What a tool server says, read as strictly as the TypeScript library reads it.
 
 use rakazo_core::failure::Failure;
 use rakazo_core::js;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 /// A message, or a part of one, that is not what the protocol says.
 pub const INVALID: &str = "ZodError";
@@ -108,102 +108,6 @@ fn is_integer(value: &Value) -> bool {
 
 fn is_id(value: &Value) -> bool {
     value.is_string() || is_integer(value)
-}
-
-#[derive(Debug)]
-pub enum Message {
-    Request {
-        id: Value,
-        method: String,
-        params: Map<String, Value>,
-    },
-    Notification {
-        method: String,
-    },
-    Result {
-        id: Value,
-        result: Map<String, Value>,
-    },
-    Error {
-        id: Option<Value>,
-        code: i64,
-        message: String,
-        data: Option<Value>,
-    },
-}
-
-impl Message {
-    pub fn read(value: Value) -> Result<Self, Failure> {
-        let fields = Fields::new(&value, "message")?;
-        let has = |name: &str| fields.of.contains_key(name);
-        let version = fields.of.get("jsonrpc").and_then(Value::as_str);
-        if version != Some("2.0") {
-            return Err(invalid("message.jsonrpc", "expected \"2.0\""));
-        }
-        fields.check("id", "expected string or integer", is_id)?;
-        let known: &[&str] = if has("method") {
-            &["jsonrpc", "id", "method", "params"]
-        } else if has("result") {
-            &["jsonrpc", "id", "result"]
-        } else {
-            &["jsonrpc", "id", "error"]
-        };
-        if let Some(name) = fields
-            .of
-            .keys()
-            .find(|name| !known.contains(&name.as_str()))
-        {
-            return Err(invalid(&fields.at(name), "unexpected"));
-        }
-        let id = fields.of.get("id").cloned();
-        if has("method") {
-            let method = fields.text("method")?.to_owned();
-            let params = fields.within("params")?;
-            params.as_ref().map(Fields::about).transpose()?;
-            return Ok(match id {
-                Some(id) => Self::Request {
-                    id,
-                    method,
-                    params: params.map(|params| params.of.clone()).unwrap_or_default(),
-                },
-                None => Self::Notification { method },
-            });
-        }
-        if let Some(result) = fields.within("result")? {
-            result.about()?;
-            let id = id.ok_or_else(|| invalid("message.id", "expected string or integer"))?;
-            let result = result.of.clone();
-            return Ok(Self::Result { id, result });
-        }
-        let error = fields.of.get("error").unwrap_or(&Value::Null);
-        let error = Fields::new(error, "message.error")?;
-        let code = error.of.get("code").and_then(Value::as_f64);
-        let code = code.and_then(js::safe_integer);
-        let code = code.ok_or_else(|| invalid(&error.at("code"), "expected integer"))?;
-        Ok(Self::Error {
-            id,
-            code,
-            message: error.text("message")?.to_owned(),
-            data: error.of.get("data").cloned(),
-        })
-    }
-}
-
-pub fn request(id: u64, method: &str, params: Option<Map<String, Value>>) -> Value {
-    let mut message = Map::new();
-    message.insert("method".into(), method.into());
-    message.extend(params.map(|params| ("params".to_owned(), params.into())));
-    message.insert("jsonrpc".into(), "2.0".into());
-    message.insert("id".into(), id.into());
-    message.into()
-}
-
-pub fn result(id: &Value, result: Value) -> Value {
-    json!({ "result": result, "jsonrpc": "2.0", "id": id })
-}
-
-pub fn error(id: &Value, code: i64, message: &str) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
 /// Where a text that is no JSON from its first word on stops being any. Counts characters.

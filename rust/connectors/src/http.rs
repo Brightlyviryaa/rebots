@@ -45,14 +45,6 @@ pub fn is_over(until: Option<Instant>) -> bool {
     until.is_some_and(|until| until <= Instant::now())
 }
 
-/// Why a provider gave no answer, as `fetch` says it. A limit on time stays one.
-pub fn unreached(failure: Failure) -> Failure {
-    match failure.is(LATE) {
-        true => failure,
-        false => Failure::new("fetch failed").caused_by(failure),
-    }
-}
-
 /// A header that logs do not show. It carries one byte a character.
 pub fn header(name: &'static str, value: &str) -> Result<(HeaderName, HeaderValue), Failure> {
     let bytes: Result<Vec<u8>, _> = value.chars().map(u8::try_from).collect();

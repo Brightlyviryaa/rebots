@@ -114,7 +114,9 @@ fn failed(services: &Services, action: &str, error: Error) -> (Response<Body>, O
         Error::Database(error) if is_outage(services, &error) => {
             return (unavailable(), Some(error.into()));
         }
-        Error::Missing => return (refuse(StatusCode::NOT_FOUND, "Not found"), None),
+        Error::Missing | Error::NotFound(_) => {
+            return (refuse(StatusCode::NOT_FOUND, "Not found"), None);
+        }
         Error::Client(error) => {
             let message = format!("artifact {action} refused");
             let failure = Failure::new(&error.message).with_code(error.code);

@@ -242,11 +242,10 @@ pub async fn catalog(call: &Call, input: &Value) -> Result<Value, Error> {
             });
         }
     }
-    let chat_apps = &call.services.apps.chat;
     let mut catalog = Vec::new();
     for (id, apps) in join_all(asked).await {
         catalog.extend(apps.into_iter().map(|app| {
-            let is_chat_app = chat_apps.holds([&app.name, &app.slug]);
+            let is_chat_app = call.services.messaging.is_app([&app.name, &app.slug]);
             shown(id, app, is_chat_app)
         }));
     }

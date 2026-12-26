@@ -4,7 +4,6 @@
 
 mod begin;
 pub mod catalog;
-mod chat_apps;
 mod cleanup;
 mod complete;
 mod gate;
@@ -27,7 +26,6 @@ use serde_json::Map;
 
 pub use begin::{Asked, begin};
 pub use catalog::catalog;
-pub use chat_apps::ChatApps;
 pub use complete::{complete, reconnect};
 pub use providers::{Id, Providers};
 pub use revoke::revoke;
@@ -43,17 +41,15 @@ use crate::rpc::error::Error;
 /// What this server keeps to work with the providers.
 pub struct Apps {
     pub providers: Providers,
-    chat: ChatApps,
     gate: gate::Gate,
     health: health::Checks,
 }
 
 impl Apps {
     /// `pool` is how many connections to the database there are.
-    pub fn new(providers: Providers, chat: ChatApps, pool: usize) -> Self {
+    pub fn new(providers: Providers, pool: usize) -> Self {
         Self {
             providers,
-            chat,
             gate: gate::Gate::new(pool),
             health: health::Checks::default(),
         }
@@ -243,7 +239,6 @@ pub async fn list(call: &Call) -> Result<Value, Error> {
         asked.push(async move { (connector, health::of(call, connector, &rows).await) });
     }
     let checks: IndexMap<_, _> = join_all(asked).await.into_iter().collect();
-    let chat_apps = &call.services.apps.chat;
     let shown = rows.iter().map(|row| {
         let mut shown = row.shown(organization.as_deref());
         if row.organization.is_some() {
@@ -252,7 +247,7 @@ pub async fn list(call: &Call) -> Result<Value, Error> {
             if has_ended && row.status == "connected" {
                 shown.insert("status", "error");
             }
-            if chat_apps.holds([&row.app]) {
+            if call.services.messaging.is_app([&row.app]) {
                 shown.insert("chatApp", true);
             }
         }

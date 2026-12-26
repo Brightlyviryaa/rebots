@@ -19,6 +19,7 @@ mod links;
 mod mail;
 mod me;
 mod memory;
+mod messaging;
 mod models;
 pub mod native_device;
 mod onboarding;
@@ -75,6 +76,7 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
         .chain(mail::PROCEDURES)
         .chain(me::PROCEDURES)
         .chain(memory::PROCEDURES)
+        .chain(messaging::all())
         .chain(models::PROCEDURES)
         .chain(native_device::PROCEDURES)
         .chain(onboarding::PROCEDURES)

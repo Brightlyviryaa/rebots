@@ -29,6 +29,7 @@ use crate::favicons::Favicons;
 use crate::integrations::connections::Apps;
 use crate::integrations::plugins::marketplace::Marketplace;
 use crate::integrations::sources::device_flow::DeviceFlows;
+use crate::messaging::Messaging;
 use crate::models::outside::Outside;
 use crate::pages::lists::PageLists;
 use crate::push::portraits::Portraits;
@@ -80,6 +81,8 @@ pub struct Services {
     pub apps: Apps,
     /// The password managers whose logins members may use.
     pub logins: Logins,
+    /// The chat apps in which people write to their bots.
+    pub messaging: Messaging,
 }
 
 /// One procedure call of a signed-in member. Work that goes on after its answer takes a copy.
@@ -256,7 +259,7 @@ const SEALED: [&str; 42] = [
 ];
 
 /// Parts of the contract that read or store such secrets in all they do.
-const SEALED_PARTS: [&str; 9] = [
+const SEALED_PARTS: [&str; 10] = [
     "agentSecrets/",
     "autoReview/",
     "botSecrets/",
@@ -265,6 +268,7 @@ const SEALED_PARTS: [&str; 9] = [
     "mcp/defaultClients/",
     "mcp/oauth/",
     "mcp/servers/",
+    "messaging/",
     "vault/",
 ];
 

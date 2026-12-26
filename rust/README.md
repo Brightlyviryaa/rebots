@@ -254,6 +254,20 @@ saving one at the provider belong to the run engine.
 `api/parity/login-gateway.mjs` stands in for a provider and gives every wrong answer that the
 protocol can refuse; the domain `provider-logins` compares what both sides then say and keep.
 
+## Chat apps
+
+`api/src/messaging` holds what members and administrators set up to write to bots from Slack,
+Telegram and the like: the accounts they linked, the rooms and requests their bots answer, Slack
+workspaces, phone numbers of their own, and the settings of each app. Neither Slack nor Telegram has
+an official client for Rust, and only two calls are needed, so it asks them itself. Receiving and
+sending messages stays with the TypeScript API, which reads the same rows, and so does accepting a
+bot's request to connect, as that sends a message.
+
+`generated/messaging.json` holds the fields of each app;
+`packages/adapters/src/rust-adapter-fixtures.test.ts` writes it. `api/parity/chat-apps.mjs` stands in
+for Slack and Telegram for the domains `messaging-workspaces`, `messaging-apps` and
+`messaging-platforms`.
+
 ## Memory services
 
 `rakazo-memory` checks the settings of a service that bots remember in and tries the connection, as
@@ -398,6 +412,11 @@ All deliberate:
   TypeScript looks them up once and keeps to them for all requests of a check. What Serenity answers
   that is no MCP is described in fewer words, and an empty list fails at once.
 - The end of a sign-in page is read only with its time zone.
+- Connected chat apps are listed in one order. TypeScript puts one that was just saved last until it
+  starts again. Settings that cannot be read are logged once for each call, not twice.
+- Slack and Telegram are not followed when they send the API elsewhere.
+- A request to connect that is taken back twice at once is taken back. TypeScript answers the second
+  that there is none.
 - A `PLUGIN_GITHUB_TOKEN` that cannot be sent as a header stops the start of the API.
 - Deciding on a proposed tool server does not ask for its product's page, which TypeScript reads
   and does not use there. What its tools say of themselves is stored without spaces at the end.

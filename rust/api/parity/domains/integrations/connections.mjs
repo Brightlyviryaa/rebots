@@ -53,7 +53,8 @@ export const steps = [
   call("tools", "ann", { connectorId: "composio", provider: "gmail" }),
   call("tools", "bob", { connectorId: "", provider: "" }),
   // Nobody can say whether the shared ones still work, as no provider is set up.
-  list("ann"),
+  // The one that cannot be read is named by its place, and the list has no order.
+  list("ann", { drawn: /(?<=issues":"|issues\\":\\")\d+/g }),
   list("cat"),
   rename("ann", "own", "  My\n mail "),
   rename("ann", "own", ""),

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as apps from "./app-providers.mjs";
 import { authority, certificate } from "./certificates.mjs";
+import * as chats from "./chat-apps.mjs";
 import * as github from "./github.mjs";
 import * as logins from "./login-gateway.mjs";
 import * as memory from "./memory-services.mjs";
@@ -26,6 +27,7 @@ const HOSTS = [
   ...apps.NAMES,
   ...logins.NAMES,
   ...memory.NAMES,
+  ...chats.NAMES,
 ];
 
 /** Every request, with who asked in its key. */
@@ -213,6 +215,7 @@ function answer(method, host, path, headers, body) {
   if (apps.isProvider(host)) return apps.answer({ method, host, path, headers, body });
   if (logins.isGateway(host)) return logins.answer({ method, host, path, headers, body });
   if (memory.isMemory(host, path)) return memory.answer({ method, host, path, headers, body });
+  if (chats.isChatApp(host)) return chats.answer({ method, host, path, headers, body });
   if (host === "exp.host") {
     const { to } = JSON.parse(body);
     return used({ ...PUSHED, none: PUSHED.missing }, to.match(/-(\w+)]$/)?.[1], to);
@@ -311,6 +314,7 @@ export async function start() {
       const line = JSON.stringify([request.method, host, request.url, kept, body]);
       // Both APIs read the lists of plugins whatever is compared.
       const keeps = [github.isGitHub, apps.isProvider, logins.isGateway, memory.isMemory];
+      keeps.push(chats.isChatApp);
       const isKept = keeps.some((is) => is(host, request.url));
       if (!isKept) asked.push(line);
       if (!status) {

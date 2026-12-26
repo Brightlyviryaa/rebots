@@ -96,7 +96,7 @@ fn limits(until: Option<Instant>) -> Limits {
 fn unanswered(failure: Failure) -> Failure {
     match failure.is(TOO_LONG) {
         true => Failure::new("Pipedream response is too large."),
-        false => crate::http::unreached(failure),
+        false => rakazo_core::fetch::unreached(failure),
     }
 }
 

@@ -16,6 +16,10 @@ import { computerProviders } from "./computers/computer-providers.js";
 import type { MediaModelList } from "./media/media-models.js";
 import { memoryProviderDescriptors } from "./memory/memory-provider-factory.js";
 import { knownMemoryProvider } from "./memory/memory-providers.js";
+import {
+  deploymentMessagingCodecs,
+  deploymentMessagingDescriptor,
+} from "./messaging/deployment-messaging-codecs.js";
 import type { ModelProviderDefinition } from "./models/model-provider-registry.js";
 import { modelProviders } from "./models/model-provider-registry.js";
 import { piBuiltinModels } from "./runtime/pi/models/pi-builtin-models.js";
@@ -251,5 +255,15 @@ it("gives the Rust backend the settings of memory providers", async () => {
   }));
   await expect(`${JSON.stringify(providers, null, 2)}\n`).toMatchFileSnapshot(
     "../../../rust/memory/generated/providers.json",
+  );
+});
+
+it("gives the Rust backend the fields of chat apps", async () => {
+  const apps = deploymentMessagingCodecs.map(({ provider }) => ({
+    provider,
+    ...deploymentMessagingDescriptor(provider),
+  }));
+  await expect(`${JSON.stringify(apps, null, 2)}\n`).toMatchFileSnapshot(
+    `${FOLDER}/messaging.json`,
   );
 });

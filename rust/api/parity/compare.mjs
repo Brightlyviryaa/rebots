@@ -37,6 +37,9 @@ const LIVE = [
     "suggested-apps",
     "favicons",
     "live-models",
+    "messaging-apps",
+    "messaging-platforms",
+    "messaging-workspaces",
     "memory-providers",
     "model-probes",
     "near-memory",
@@ -237,9 +240,14 @@ const LOGGED_ONCE = [
 ];
 /** How long a send took, and what only the TypeScript API measures of it. */
 const TIMING = /^run\.(received|send|pool|setup)_/;
+const UNTOLD = [
+  "Secret change notification failed",
+  // The TypeScript API asks Telegram before that as well, and tells only its console.
+  "best effort failed: resolve messaging link address",
+];
 /** Lines without what differs by nature: moments, ids, and how each language shows a failure. */
 function linesOf(world, events = []) {
-  const told = events.filter(({ message }) => message !== "Secret change notification failed");
+  const told = events.filter(({ message }) => !UNTOLD.includes(message));
   return told.map((event) => {
     const kept = Object.entries(event).filter(
       ([name]) => !LOGGED_ONCE.includes(name) && !TIMING.test(name),
@@ -258,6 +266,12 @@ function linesOf(world, events = []) {
     // The words of the program that reads the JSON.
     if (/^Unexpected (token|end)|^Expected .* in JSON at|at line \d+ column \d+$/.test(line.error))
       line.error = "not valid JSON";
+    // Zod says it as JSON, the Rust API in a sentence.
+    if (
+      line.message === "personal Linq installation unreadable" &&
+      !/^Encrypted|^not valid JSON$/.test(line.error)
+    )
+      line.error = "refused by its schema";
     // And of the one that writes headers.
     if (
       /^Cannot convert argument to a ByteString|^unicode code point out of range$/.test(line.error)
@@ -303,7 +317,8 @@ function same(name, what, read) {
 const sorted = (value) => {
   if (Array.isArray(value)) return value.map((part) => JSON.stringify(sorted(part))).sort();
   if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).map(([key, part]) => [key, sorted(part)]));
+  const parts = Object.entries(value).map(([key, part]) => [key, sorted(part)]);
+  return Object.fromEntries(parts.sort(([one], [two]) => (one < two ? -1 : 1)));
 };
 async function until(ready, wait = 1_500) {
   const end = Date.now() + wait;

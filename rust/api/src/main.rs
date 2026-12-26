@@ -7,7 +7,7 @@ use rakazo_api::realtime::Signals;
 use rakazo_api::rpc::Services;
 use rakazo_api::rpc::labs::Deployment;
 use rakazo_api::server::{App, answer};
-use rakazo_api::{Apps, ChatApps, DeviceFlows, Files, Logins, Outside, Providers};
+use rakazo_api::{Apps, DeviceFlows, Files, Logins, Messaging, Outside, Providers};
 use rakazo_contract::Contract;
 use rakazo_core::environment::Environment;
 use rakazo_core::js::{parse_number, safe_integer};
@@ -83,7 +83,9 @@ async fn run() -> Result<(), StartError> {
     let http = outside.plain.clone();
     let providers = Providers::from_env(&env, http, log.clone(), key.clone())?;
     let variables: Vec<&str> = environment.names().collect();
-    let chat_apps = ChatApps::from_env(&env, &variables, settings.site.models.configured);
+    let site = &settings.site;
+    let (has_model, published) = (site.models.configured, site.inbound_origin.clone());
+    let messaging = Messaging::from_env(&env, &variables, has_model, published, &log)?;
     let services = Services {
         contract,
         warned: Default::default(),
@@ -104,8 +106,9 @@ async fn run() -> Result<(), StartError> {
         outside,
         device_flows: DeviceFlows::new(&settings.auth_secret)?,
         marketplace: Default::default(),
-        apps: Apps::new(providers, chat_apps, pool),
+        apps: Apps::new(providers, pool),
         logins: Logins::from_env(&env),
+        messaging,
     };
     let services = Arc::new(services);
     let warmed = services.clone();

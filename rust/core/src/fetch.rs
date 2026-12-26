@@ -52,6 +52,14 @@ pub(crate) fn failed(error: &(dyn std::error::Error + 'static)) -> Failure {
     Failure::of(error)
 }
 
+/// Why a service gave no answer, as Node's `fetch` says it. A limit on time stays one.
+pub fn unreached(failure: Failure) -> Failure {
+    match failure.is(LATE) {
+        true => failure,
+        false => Failure::new("fetch failed").caused_by(failure),
+    }
+}
+
 /// Sends a request and reads its answer to the end, all of it within `limit`.
 pub async fn fetch(
     client: &HttpClient,

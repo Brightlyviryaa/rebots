@@ -25,7 +25,7 @@ use crate::models::deployment::Models;
 type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 const DEFAULT_WEB_ORIGIN: &str = "http://127.0.0.1:5173";
-const DEFAULT_API_URL: &str = "http://127.0.0.1:3100";
+pub const DEFAULT_API_URL: &str = "http://127.0.0.1:3100";
 const MIB: usize = 1024 * 1024;
 /// A file's default size limit, in MiB.
 const UPLOAD_MIB: usize = 10;

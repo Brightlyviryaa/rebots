@@ -42,10 +42,14 @@ impl Refused {
     }
 }
 
+const MISSING: &str = "Resource not found";
+
 #[derive(Debug)]
 pub enum Error {
     /// What the caller named is gone, or not theirs to see.
     Missing,
+    /// The same, in words of its own.
+    NotFound(&'static str),
     /// The caller can act on it.
     Client(ClientError),
     /// The same, about a service this one asked, and what went wrong there.
@@ -159,7 +163,8 @@ impl Error {
             Self::Upstream(both) => both.1,
             Self::Conflict(message) => Failure::named("TransactionConflictError", message),
             Self::Refused(refused) => Failure::new(refused.message).with_code(refused.code),
-            Self::Missing => Failure::named("IsolationError", "Resource not found"),
+            Self::Missing => Failure::named("IsolationError", MISSING),
+            Self::NotFound(message) => Failure::named("IsolationError", message),
             Self::Output(_) => Failure::new("Output validation failed"),
             Self::Busy => Failure::named("ProviderTransactionBusyError", BUSY),
             Self::Elsewhere => Failure::new("Not answered here"),
@@ -192,8 +197,8 @@ impl Error {
         let failed = format!("rpc {path} failed");
         match self {
             Self::Refused(refused) => *refused,
-            Self::Missing => {
-                let message = "Resource not found";
+            Self::Missing => Self::NotFound(MISSING).answer(services, path),
+            Self::NotFound(message) => {
                 // Where it was missed is what the log calls it; the stack of a handler says no more.
                 let stack = [("error.stack", format!("IsolationError: {message}").into())];
                 log.warn(&format!("rpc {path} not found"), &stack);

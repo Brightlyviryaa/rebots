@@ -86,6 +86,10 @@ pub fn is_builtin(name: &str) -> bool {
     BUILTINS.iter().any(|[own, ..]| own.to_lowercase() == name)
 }
 
+pub fn builtin_names() -> impl Iterator<Item = &'static str> {
+    BUILTINS.iter().map(|[name, ..]| name.as_str())
+}
+
 fn builtins() -> impl Iterator<Item = Skill> {
     BUILTINS.iter().map(|[name, description, content]| Skill {
         id: format!("{BUILTIN}{name}"),
@@ -148,6 +152,11 @@ impl Skill {
     /// Whether only what brought it changes it.
     fn is_fixed(&self) -> bool {
         self.source != Source::User
+    }
+
+    /// Whether a member wrote it for themselves.
+    pub fn is_written_by_member(&self) -> bool {
+        self.source == Source::User && self.organization.is_none()
     }
 
     /// Whether an organization that does without its members' own plugins does without it.
@@ -220,6 +229,11 @@ async fn available(
     ];
     let rows = db.rows(&sql, &params).await?;
     rows.iter().map(Skill::read).collect()
+}
+
+/// What [`available`] finds, with what each skill says.
+pub async fn kept(db: &impl Queries, actor: &Actor) -> Result<Vec<Skill>, Error> {
+    available(db, actor, WITH_CONTENT, None).await
 }
 
 const WITH_CONTENT: &str = r#"skill."content""#;

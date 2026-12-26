@@ -1017,6 +1017,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "json5"
+version = "1.3.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c1d229cedc4e210dd2e2a6cdc59e36ce28e7338fb69367d0d2566e26de7d599"
+dependencies = [
+ "serde",
+ "ucd-trie",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1460,6 +1470,7 @@ dependencies = [
  "rakazo-core",
  "rakazo-db",
  "rakazo-images",
+ "rakazo-imports",
  "rakazo-malloc",
  "rakazo-mcp",
  "rakazo-memory",
@@ -1534,6 +1545,7 @@ dependencies = [
  "jiff-tzdb",
  "markdown",
  "percent-encoding",
+ "regex",
  "regress",
  "rustix",
  "rustls",
@@ -1599,6 +1611,20 @@ dependencies = [
  "serde",
  "serde_json",
  "webp",
+]
+
+[[package]]
+name = "rakazo-imports"
+version = "0.1.0"
+dependencies = [
+ "indexmap",
+ "json5",
+ "rakazo-contract",
+ "rakazo-core",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+ "url",
 ]
 
 [[package]]
@@ -2501,6 +2527,12 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "ucd-trie"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f20bdbfc9915686faa18fb5bbe8b4552778505defbf9f12289beefbc44092a6"
 
 [[package]]
 name = "unicode-bidi"

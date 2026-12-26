@@ -303,6 +303,10 @@ function node(schema: Inner): number {
       case "default":
       case "prefault":
         return { inner: inner("innerType"), default: plain(def.defaultValue) };
+      case "catch": {
+        const instead = def.catchValue as (failed: object) => unknown;
+        return { inner: inner("innerType"), instead: plain(instead({ issues: [], error: {} })) };
+      }
       case "pipe":
         if (traits.has("$ZodCodec")) break;
         return { in: inner("in"), out: inner("out") };

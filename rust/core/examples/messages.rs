@@ -7,7 +7,7 @@ use std::io::{BufRead, Write, stdin, stdout};
 
 use rakazo_core::messages::attached::{File, prompt};
 use rakazo_core::messages::commands::is_stop;
-use rakazo_core::messages::credentials::looks_like_one;
+use rakazo_core::messages::credentials::{has_random_token, looks_like_one};
 use rakazo_core::messages::links::label;
 use rakazo_core::messages::mentions::{Chosen, Named, recipients};
 use rakazo_core::messages::quotes::{Quote, Said, quote};
@@ -24,6 +24,7 @@ fn answer(asked: &Value) -> Value {
     match text("do") {
         "stop" => json!(is_stop(text("text"))),
         "credential" => json!(looks_like_one(text("text"))),
+        "token" => json!(has_random_token(text("text"))),
         "redact" => json!(without_credentials(text("text"))),
         "label" => json!(label(text("text"), text("href"))),
         "prompt" => {

@@ -1,54 +1,52 @@
-//! Bots people on this server share as templates once an admin approves. Mirrors the reviewing half
-//! of `apps/api/src/bots/bot-template-shares.ts`.
+//! Bot templates: those that come with the server, and bots people here share once an admin
+//! approves. Mirrors `apps/api/src/routes/bot-templates.ts` and the reviewing half of
+//! `apps/api/src/bots/bot-template-shares.ts`.
 
-use rakazo_contract::value::{Object, Value};
+use rakazo_contract::value::Value;
 use rakazo_core::client_error::{ClientError, Kind};
-use rakazo_core::failure::Failure;
-use rakazo_core::random;
-use rakazo_db::Row;
 use rakazo_db::query::{Options, Queries};
 use rakazo_db::value::{Param, Timestamp};
 
-use super::super::{given, moment, ok, text};
+use super::super::{given, ok};
 use crate::auth::admins::require_admin;
-use crate::auth::session::Actor;
+use crate::bots::import::templates::{create, list};
+use crate::bots::sharing::{self, SHARE, listed, listing_id, own_bot, required, state};
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
-use crate::stored::StoredShape;
 
-pub const PROCEDURES: [(&str, Handler); 3] = procedures![
+pub const PROCEDURES: [(&str, Handler); 7] = procedures![
+    "bots/createFromTemplate" => create_from,
     "bots/reviewTemplateShare" => review,
+    "bots/shareTemplate" => send,
     "bots/templateShares" => shares,
+    "bots/templateSharing" => sharing,
+    "bots/templates" => templates,
     "bots/unshareTemplate" => unshare,
 ];
 
-const TEMPLATE: StoredShape<'static> = StoredShape {
-    table: "bot_template_shares",
-    name: "template",
-    shape: "bot/template",
-};
 const MOST_LISTED: i64 = 200;
-const SHARE: &str = r#""id", "status", "reason", "template", "createdAt""#;
 
 fn changed(call: &Call) {
     let signals = &call.services.signals;
     signals.space_changed("deployment:model", "botTemplates");
 }
 
-/// The request, unless its template can no longer be read.
-fn share(call: &Call, row: &Row) -> Result<Option<Value>, Error> {
-    let stored: serde_json::Value = row.try_get(3)?;
-    let Some(template) = TEMPLATE.read(&call.services, &stored.into()) else {
-        return Ok(None);
-    };
-    let share = [
-        ("id", text(row, 0)?),
-        ("status", text(row, 1)?),
-        ("reason", text(row, 2)?),
-        ("template", template),
-        ("createdAt", moment(row, 4)?),
-    ];
-    Ok(Some(share.into_iter().collect::<Object>().into()))
+async fn templates(call: Call, _: Value) -> Result<Value, Error> {
+    list(&call).await
+}
+
+async fn create_from(call: Call, input: Value) -> Result<Value, Error> {
+    Box::pin(create(&call, &input)).await
+}
+
+async fn sharing(call: Call, input: Value) -> Result<Value, Error> {
+    state(&call, given(&input, "botId")).await
+}
+
+async fn send(call: Call, input: Value) -> Result<Value, Error> {
+    let share = sharing::send(&call, &input).await?;
+    changed(&call);
+    Ok(share)
 }
 
 /// Requests waiting oldest first, so none is left behind; reviewed ones newest decision first.
@@ -64,56 +62,25 @@ async fn shares(call: Call, input: Value) -> Result<Value, Error> {
     );
     let mut shares = Vec::new();
     for row in call.db.rows(&sql, &[&status, &MOST_LISTED]).await? {
-        match share(&call, &row)? {
-            Some(share) => shares.push(share),
-            None => TEMPLATE.report(
-                &call.services,
-                row.try_get(0)?,
-                "A shared bot template cannot be read; it is left out",
-            ),
-        }
+        shares.extend(listed(&call, &row)?);
     }
     Ok(Value::Array(shares))
-}
-
-/// Refuses anybody but the person who made the bot. A Space's other members can chat with it, but
-/// never list it.
-async fn assert_own(db: &impl Queries, actor: &Actor, bot: &str) -> Result<(), Error> {
-    let sql = r#"SELECT "userId" = $3 FROM "bots" WHERE "id" = $1 AND "spaceId" = $2"#;
-    let row = db
-        .first(sql, &[&bot, &actor.space_id, &actor.user_id])
-        .await?;
-    let (kind, message) = match row.map(|row| row.try_get(0)).transpose()? {
-        Some(true) => return Ok(()),
-        Some(false) => (
-            Kind::Forbidden,
-            "Only the person who made this bot can share it.",
-        ),
-        None => (Kind::NotFound, "That bot no longer exists."),
-    };
-    Err(ClientError::new(kind, message).into())
 }
 
 /// Withdraws the bot's request and takes its listing down. Bots already made from it stay.
 async fn unshare(call: Call, input: Value) -> Result<Value, Error> {
     let bot = given(&input, "botId");
     let tx = call.db.begin(Options::default()).await?;
-    assert_own(&tx, &call.actor, bot).await?;
+    own_bot(&tx, &call.actor, bot, true).await?;
     // Waits for a request being sent, which would otherwise be added under the listing's id.
     let sql = r#"SELECT 1 FROM "bots" WHERE "id" = $1 FOR UPDATE"#;
     tx.rows(sql, &[&bot]).await?;
-    assert_own(&tx, &call.actor, bot).await?;
+    own_bot(&tx, &call.actor, bot, true).await?;
     let sql = r#"DELETE FROM "bot_template_shares" WHERE "botId" = $1"#;
     tx.execute(sql, &[&bot]).await?;
     tx.commit().await?;
     changed(&call);
     Ok(ok())
-}
-
-/// A listing's id, which its later versions keep. One listed again after it was taken down gets
-/// another, so its versions never start over under an id people saw.
-fn listing_id() -> Result<String, Failure> {
-    Ok(format!("shared-{}", hex::encode(random::bytes::<12>()?)))
 }
 
 /// Lists a waiting request as the bot's next version, or turns it down. Turning down one that is
@@ -176,12 +143,7 @@ async fn review(call: Call, input: Value) -> Result<Value, Error> {
     };
     let row = row.ok_or(Error::Missing)?;
     tx.commit().await?;
-    let unreadable = || {
-        let message =
-            format!("Stored bot_template_shares.template of row {id} does not match its schema");
-        Failure::named("JsonColumnMismatchError", message)
-    };
-    let share = share(&call, &row)?.ok_or_else(unreadable)?;
+    let share = required(&call, &row)?;
     changed(&call);
     Ok(share)
 }

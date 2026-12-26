@@ -31,6 +31,7 @@ jiff.workspace = true
 jiff-tzdb = "1.0.0"
 markdown = "1.0.0"
 percent-encoding.workspace = true
+regex.workspace = true
 regress.workspace = true
 rustix.workspace = true
 rustls.workspace = true

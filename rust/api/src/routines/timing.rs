@@ -27,6 +27,14 @@ pub fn next(crons: &[String], zone: &str) -> Result<Timestamp, Error> {
     runs.into_iter().min().map(Timestamp).ok_or_else(invalid)
 }
 
+/// Whether each schedule is a valid one that repeats.
+pub fn all_repeat(crons: &[String]) -> bool {
+    crons.iter().all(|cron| {
+        let cron = std::slice::from_ref(cron);
+        !is_one_shot(cron) && next(cron, "UTC").is_ok()
+    })
+}
+
 pub fn repeats(crons: &[String], watches: bool) -> bool {
     watches || !crons.is_empty() && !is_one_shot(crons)
 }

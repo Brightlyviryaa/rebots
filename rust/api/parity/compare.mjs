@@ -34,8 +34,10 @@ const tagOf = (side, index) => `${side[0]}${run}${index}x`;
 const LIVE = [
   ...[
     "app-connections",
+    "bot-imports",
     "suggested-apps",
     "favicons",
+    "import-apps",
     "live-models",
     "messaging-apps",
     "messaging-platforms",

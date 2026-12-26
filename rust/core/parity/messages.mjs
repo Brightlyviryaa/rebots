@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { workspace } from "../../api/parity/workspace.mjs";
 
-const { looksLikeCredential, parseMessagingCommand, resolveGroupTargets } =
+const { containsRandomToken, looksLikeCredential, parseMessagingCommand, resolveGroupTargets } =
   await workspace("@rakazo/core");
 const { linkLabel } = await workspace("@rakazo/contracts");
 const { deriveMessageQuote } = await workspace("@rakazo/core/message-quote");
@@ -285,6 +285,17 @@ const asks = {
     text: pick(ends) + pick(ends) + pick(stops) + pick(ends) + pick(ends),
   }),
   credential: () => ({ do: "credential", text: secret() }),
+  token: () => ({
+    do: "token",
+    text: some(5, () =>
+      pick([
+        () => pick([" ", "\n", ".", "-", "_", "+", "=", "/", "é", "a", "1", "A", ""]),
+        () => some(50, () => pick([..."abcXYZ019_-"])).join(""),
+        () => "aB1".repeat(8 + below(6)),
+        () => "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z",
+      ])(),
+    ).join(""),
+  }),
   redact: () => ({ do: "redact", text: some(12, () => pick(services)).join("") }),
   label: address,
   prompt: () => ({
@@ -316,6 +327,7 @@ const asked = Array.from({ length: Number(rounds) }, () => {
 const answers = {
   stop: ({ text }) => parseMessagingCommand(text) === "stop",
   credential: ({ text }) => looksLikeCredential(text),
+  token: ({ text }) => containsRandomToken(text),
   redact: ({ text }) => sanitizeIntegrationError(new Error(text)),
   label: ({ text, href }) => linkLabel(text, href),
   prompt: ({ text, files, apps }) => {

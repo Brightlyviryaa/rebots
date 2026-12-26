@@ -20,8 +20,10 @@ use crate::rpc::error::Error;
 pub enum Which<'a> {
     Active,
     Archived,
-    /// One that is not archived, with its instructions.
+    /// One that is not archived.
     One(&'a str),
+    /// The same with its instructions.
+    Whole(&'a str),
 }
 
 struct Bot {
@@ -38,7 +40,8 @@ async fn read(call: &Call, which: Which<'_>, owner: bool) -> Result<Vec<Bot>, Er
     let (archived, one, detail) = match which {
         Which::Active => (false, None, false),
         Which::Archived => (true, None, false),
-        Which::One(id) => (false, Some(id), true),
+        Which::One(id) => (false, Some(id), false),
+        Which::Whole(id) => (false, Some(id), true),
     };
     let sql = format!(
         r#"SELECT bot."id", bot."conversationMode" = 'private', thread."id", bot."userId", bot."name", bot."description",
@@ -112,7 +115,7 @@ pub async fn list(call: &Call, which: Which<'_>) -> Result<Vec<Value>, Error> {
         runs,
         calls,
         previews,
-        detail: matches!(which, Which::One(_)),
+        detail: matches!(which, Which::Whole(_)),
     };
     bots.iter().map(|bot| seen.shown(bot)).collect()
 }
@@ -129,11 +132,11 @@ const LEFT_OUT: [&str; 5] = [
 /// A bot that was just made, or was made before with the same key. One's own is shown as new.
 pub async fn made(call: &Call, id: &str) -> Result<Value, Error> {
     let owner = space_owner(call).await?;
-    let bots = read(call, Which::One(id), owner).await?;
+    let bots = read(call, Which::Whole(id), owner).await?;
     let bot = bots.first().ok_or(Error::Missing)?;
     let maker: String = bot.row.try_get(3)?;
     if bot.private || maker != call.actor.user_id {
-        let bots = list(call, Which::One(id)).await?;
+        let bots = list(call, Which::Whole(id)).await?;
         return bots.into_iter().next().ok_or(Error::Missing);
     }
     let seen = Seen {

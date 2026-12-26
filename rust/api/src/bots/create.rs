@@ -7,12 +7,13 @@ use rakazo_core::failure::Failure;
 use rakazo_core::js::{prefix, trim};
 use rakazo_core::names::is_readable;
 use rakazo_core::random;
-use rakazo_db::query::{Options, Queries};
+use rakazo_db::query::{Options, Queries, Transaction};
 use rakazo_db::row_id;
 use rakazo_db::value::{Name, Param, Timestamp};
 use rakazo_images::avatars::choice::{Asked, organic, seeded};
 
 use super::refused;
+use crate::auth::session::Actor;
 use crate::computers::assign::{self, For};
 use crate::memory;
 use crate::models::bot::Saved;
@@ -27,6 +28,15 @@ const COPIED_NAME: usize = 75;
 
 /// Why a member makes no bots where only the owner may.
 const LOCKED: &str = "Only this Space's owner can create bots here";
+
+/// Refuses a member who makes no bots here, before anything is kept for one.
+pub async fn assert_may(db: &impl Queries, actor: &Actor) -> Result<(), Error> {
+    let policy = Policy::of(db, &actor.space_id).await?;
+    if policy.members_create_bots || is_owner(db, &actor.space_id, &actor.user_id).await? {
+        return Ok(());
+    }
+    Err(refused(Kind::Forbidden, LOCKED))
+}
 
 /// Whether the Space's owner keeps the member from making bots.
 pub fn is_locked(error: &Error) -> bool {
@@ -50,8 +60,9 @@ pub struct New<'a> {
     pub avatar: Option<&'a str>,
     /// The body it is to have.
     pub family: Option<u32>,
-    /// Its style, and whether it keeps that when its maker's default changes.
-    pub style: Option<(&'a str, bool)>,
+    /// Its style, and whether it keeps that when its maker's default changes. Unless that is said,
+    /// it keeps any other style than the default.
+    pub style: Option<(&'a str, Option<bool>)>,
     /// Whether it gets a computer of its own.
     pub dedicated: Option<bool>,
     pub model: Saved,
@@ -111,13 +122,25 @@ async fn again(call: &Call, new: &New<'_>) -> Result<Option<Taken>, Error> {
 }
 
 async fn insert(call: &Call, new: &New<'_>) -> Result<String, Error> {
-    let actor = &call.actor;
-    let (space, user) = (&actor.space_id, &actor.user_id);
     let kind = assign::kind(call).await?;
     let tx = call.db.begin(Options::default()).await?;
-    lock_for_content(&tx, actor).await?;
-    let policy = Policy::held(&tx, space).await?;
-    if !policy.members_create_bots && !is_owner(&tx, space, user).await? {
+    let id = insert_in(call, &tx, &kind, new).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// The same in a transaction that goes on, with the kind of computer that new bots get.
+pub async fn insert_in(
+    call: &Call,
+    tx: &Transaction,
+    kind: &str,
+    new: &New<'_>,
+) -> Result<String, Error> {
+    let actor = &call.actor;
+    let (space, user) = (&actor.space_id, &actor.user_id);
+    lock_for_content(tx, actor).await?;
+    let policy = Policy::held(tx, space).await?;
+    if !policy.members_create_bots && !is_owner(tx, space, user).await? {
         return Err(refused(Kind::Forbidden, LOCKED));
     }
     let sql = r#"SELECT coalesce(max("position"), -1) + 1 FROM "bots" WHERE "spaceId" = $1"#;
@@ -129,7 +152,8 @@ async fn insert(call: &Call, new: &New<'_>) -> Result<String, Error> {
     let maker = tx.first(sql, &[user]).await?.ok_or(Error::Missing)?;
     let usual = avatar_set(maker.try_get::<_, Option<&str>>(0)?.unwrap_or_default());
     let long_replies: bool = maker.try_get(1)?;
-    let (style, pinned) = new.style.unwrap_or((usual, false));
+    let (style, pinned) = new.style.unwrap_or((usual, None));
+    let pinned = pinned.unwrap_or(style != usual);
 
     let asked = Asked {
         id: new.id,
@@ -159,7 +183,7 @@ async fn insert(call: &Call, new: &New<'_>) -> Result<String, Error> {
         .dedicated
         .unwrap_or(call.services.site.computers.dedicated);
     let of = if dedicated { For::Bot(&id) } else { For::Team };
-    let computer = assign::ensure(call, &tx, of, &kind).await?;
+    let computer = assign::ensure(call, tx, of, kind).await?;
     let reply_mode = match new.reply_mode {
         Some(mode) => mode,
         None if long_replies => "chat",
@@ -211,8 +235,7 @@ async fn insert(call: &Call, new: &New<'_>) -> Result<String, Error> {
     tx.execute(sql, &params).await?;
     let content = format!("# {}\n\n", new.name);
     let vault = call.services.db.vault();
-    memory::store::start(vault, &tx, space, user, Some(&id), &content).await?;
-    tx.commit().await?;
+    memory::store::start(vault, tx, space, user, Some(&id), &content).await?;
     Ok(id)
 }
 
@@ -254,7 +277,7 @@ pub async fn duplicate(call: &Call, bot_id: &str) -> Result<Value, Error> {
         private: bot.private,
         avatar: row.try_get(4)?,
         family: None,
-        style: Some((avatar_set(row.try_get(5)?), row.try_get(6)?)),
+        style: Some((avatar_set(row.try_get(5)?), Some(row.try_get(6)?))),
         dedicated: row.try_get(7)?,
         model: Saved {
             provider,

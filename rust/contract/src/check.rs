@@ -449,6 +449,16 @@ impl Contract {
                 }
                 checked
             }
+            Schema::Catch(inner, instead) => {
+                let checked = self.check(*inner, input, Vec::new());
+                let is_right = checked.issues.is_empty();
+                let value = if is_right {
+                    checked.value
+                } else {
+                    instead.clone()
+                };
+                Checked::new(value, issues)
+            }
             Schema::Pipe(first, next) => {
                 let mut checked = self.check(*first, input, issues);
                 let passes = |issue: &Issue| matches!(issue.kind, Kind::Unrecognized { .. });

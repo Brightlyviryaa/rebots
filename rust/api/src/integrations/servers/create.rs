@@ -126,6 +126,9 @@ pub enum Place<'a> {
     Organization(&'a str),
     /// The member's own, in these of their Spaces.
     Member(Availability),
+    /// One that came with a bot, in this Space only. It may be at an address where the organization
+    /// has one too.
+    Bot,
 }
 
 pub struct New<'a> {
@@ -143,16 +146,17 @@ impl New<'_> {
         let endpoint = config.settings.endpoint();
         let organization = match &self.place {
             Place::Organization(id) => Some(*id),
-            Place::Member(_) => None,
+            Place::Member(_) | Place::Bot => None,
         };
         if organization.is_none() {
             permits::assert_personal(tx, &actor.space_id, Own::Server).await?;
         }
-        if let Some(endpoint) = endpoint {
+        if let Some(endpoint) = endpoint.filter(|_| !matches!(self.place, Place::Bot)) {
             assert_unshared(tx, actor, endpoint, None).await?;
         }
         let (owner, all_spaces, further) = match &self.place {
             Place::Organization(id) => (Owner::organization(id), false, Vec::new()),
+            Place::Bot => (Owner::member(actor, false), false, Vec::new()),
             Place::Member(wanted) => {
                 require_free_name(tx, actor, Named::Server, &config.slug, "", wanted).await?;
                 let is_shared = wanted.all_spaces || wanted.spaces.len() > 1;
@@ -257,6 +261,25 @@ pub async fn owner(call: &Call, is_shared: bool) -> Result<Option<String>, Error
 /// Where what a member adds by hand is available: in all of their Spaces.
 pub fn everywhere(actor: &Actor) -> Availability {
     Availability::new(Some(&actor.space_id), true, Vec::new())
+}
+
+/// Adds a server that came with a bot, and lets the Space use it.
+pub async fn bring(
+    call: &Call,
+    tx: &Transaction,
+    config: &Config,
+    sealed: Option<&Sealed>,
+) -> Result<Server, Error> {
+    let new = New {
+        config,
+        sealed,
+        place: Place::Bot,
+        all_bots: false,
+        account_of: None,
+    };
+    let server = new.insert(call, tx).await?;
+    permits::allow(tx, &call.actor, &call.caller, &server.permit().keys()).await?;
+    Ok(server)
 }
 
 pub async fn create(call: &Call, config: &Config, whose: &Whose) -> Result<Value, Error> {

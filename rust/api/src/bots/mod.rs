@@ -4,10 +4,12 @@
 pub mod access;
 pub mod change;
 pub mod create;
+pub mod import;
 pub mod instructions;
 pub mod intro;
 mod intro_prompt;
 pub mod order;
+pub mod sharing;
 pub mod teaching;
 pub mod tools;
 pub mod update;

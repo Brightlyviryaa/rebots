@@ -88,6 +88,15 @@ pub fn mentioned<'a>(prompt: &'a str, names: impl IntoIterator<Item = &'a str>) 
     places.filter_map(|(_, place)| prompt.get(place)).collect()
 }
 
+/// The names of these that a prompt mentions, however it writes them.
+pub fn named<'a>(prompt: &str, names: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    let names = longest_first(names);
+    let places = places(prompt, &names);
+    places
+        .filter_map(|(name, _)| names.get(name).copied())
+        .collect()
+}
+
 /// Points the mentions of skills at their new names. A name that is given with itself is only
 /// looked for, so that it wins over a shorter one.
 pub fn rename(prompt: &str, renames: &[(String, String)]) -> String {
@@ -112,13 +121,33 @@ pub fn rename(prompt: &str, renames: &[(String, String)]) -> String {
     written
 }
 
+/// The same for the prompt of a routine, which may also start with the skill it runs.
+pub fn rename_routine(prompt: &str, renames: &[(String, String)]) -> String {
+    let mut renamed = rename(prompt, renames);
+    let Some((place, _)) = at_start(&renamed) else {
+        return renamed;
+    };
+    let name = key(renamed.get(place.clone()).unwrap_or_default());
+    // Of two that are called the same, the later one counts.
+    let to = renames.iter().rev().find(|(from, _)| key(from) == name);
+    if let Some((_, to)) = to.filter(|(from, to)| from != to && !to.is_empty()) {
+        renamed.replace_range(place, to);
+    }
+    renamed
+}
+
+/// The skill a prompt starts with and so is made to run.
+pub fn forced_name(prompt: &str) -> Option<&str> {
+    prompt.get(at_start(prompt)?.0)
+}
+
 fn without_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
     let (start, rest) = text.split_at_checked(word.len())?;
     start.eq_ignore_ascii_case(word).then_some(rest)
 }
 
-/// The skill a prompt starts with, by its name, and the rest of the prompt.
-fn at_start(prompt: &str) -> Option<(&str, &str)> {
+/// Where the name of the skill stands that a prompt starts with, and the rest of the prompt.
+fn at_start(prompt: &str) -> Option<(Range<usize>, &str)> {
     let text = prompt.trim_start_matches(js::is_space);
     let named = match text.strip_prefix('/') {
         Some(named) => named,
@@ -136,7 +165,10 @@ fn at_start(prompt: &str) -> Option<(&str, &str)> {
         return None;
     }
     let rest = named.get(line.len()..).unwrap_or_default();
-    Some((name, rest.trim_start_matches(js::is_space)))
+    // It ends its line, whatever blanks or slashes come before it.
+    let end = prompt.len() - named.len() + js::trim_end(line).len();
+    let place = end - name.len()..end;
+    Some((place, rest.trim_start_matches(js::is_space)))
 }
 
 /// Whether this is an action of the chat's settings, which start with `/` as well.
@@ -164,7 +196,8 @@ pub fn expand(prompt: &str, skills: &[Skill<'_>]) -> String {
     if prompt.contains(MEETING) {
         return prompt.into();
     }
-    if let Some((name, rest)) = at_start(prompt)
+    if let Some((place, rest)) = at_start(prompt)
+        && let Some(name) = prompt.get(place)
         && let Some(skill) = find(skills, name, |skill| skill.name)
     {
         if has_content(rest, skill.content) {

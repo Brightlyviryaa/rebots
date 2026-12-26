@@ -40,7 +40,7 @@ use crate::organizations::{GUEST, owned_by};
 use crate::rpc::Call;
 use crate::rpc::error::Error;
 use crate::spaces::overrides::{Holder, Setting};
-use catalog::{COMPATIBLE, stored, usable};
+use catalog::{COMPATIBLE, canonical, stored, usable};
 use reads::Reads;
 use secret::{SERVER, Stored, THINKING, enabled, kind};
 
@@ -283,6 +283,13 @@ impl<Q: Queries> Connections<'_, Q> {
         let Actor { space_id, user_id } = self.actor;
         let rows = self.db.rows(&sql, &[space_id, user_id]).await?;
         rows.iter().map(Listed::read).collect()
+    }
+
+    /// The providers that one of them connects.
+    pub async fn providers(&self) -> Result<Vec<String>, Error> {
+        let all = self.all().await?.into_iter();
+        let providers = all.map(|listed| canonical(&listed.connection.provider).to_owned());
+        Ok(providers.collect())
     }
 
     async fn of_provider(&self, provider: &str) -> Result<Vec<Listed>, Error> {

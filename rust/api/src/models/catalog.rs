@@ -181,6 +181,8 @@ pub struct Changelog {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Facts {
+    /// Where the providers themselves answer, without slashes at the end.
+    addresses: HashMap<String, Vec<String>>,
     agents: Vec<Agent>,
     changelog: Changelog,
     computers: HashMap<String, Computer>,
@@ -326,6 +328,14 @@ pub fn canonical(provider: &str) -> &str {
         "azure-openai-responses" => "azure",
         provider => provider,
     }
+}
+
+/// Whether an address is one of the provider itself, rather than of something in front of it.
+pub fn is_at(provider: &str, address: &str) -> bool {
+    let address = trim(address).trim_end_matches('/');
+    let lists = LISTS.as_ref();
+    let own = lists.and_then(|lists| lists.facts.addresses.get(canonical(provider)));
+    own.is_some_and(|own| own.iter().any(|own| own == address))
 }
 
 /// The names a provider's connections may be stored under.

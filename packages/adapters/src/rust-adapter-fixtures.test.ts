@@ -1,6 +1,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import {
+  BOT_TEMPLATES,
   CURATED_SKILL_PACKS,
   HIDDEN_PRODUCT_CHANGELOG_IDS,
   MCP_SOURCE_PRESETS,
@@ -27,6 +28,7 @@ import { liveModelSiblings } from "./runtime/pi/models/pi-live-model.js";
 import { applyPiModelCompatibility } from "./runtime/pi/models/pi-model-compat.js";
 import type { PiCatalogEntry } from "./runtime/pi/models/pi-models.js";
 import {
+  catalogProviderBaseUrls,
   catalogProviderProbeBaseUrl,
   hiddenCatalogModel,
   listPiCatalog,
@@ -149,10 +151,18 @@ it("gives the Rust backend the built-in skills", async () => {
   );
 });
 
+it("gives the Rust backend the bot templates", async () => {
+  await expect(`${JSON.stringify(BOT_TEMPLATES, null, 2)}\n`).toMatchFileSnapshot(
+    `${FOLDER}/bot-templates.json`,
+  );
+});
+
 it("gives the Rust backend what it needs to know about each provider", async () => {
   const catalogued = [...new Set(listPiCatalog().map((entry) => entry.provider))];
   const lists = catalogued.map((id) => [id, catalogProviderProbeBaseUrl(id)] as const);
   const facts = {
+    // Where a provider's own models are, which tells an imported key for it from one for a proxy.
+    addresses: Object.fromEntries(catalogued.map((id) => [id, catalogProviderBaseUrls(id)])),
     changelog: {
       known: PRODUCT_CHANGELOG.map((entry) => entry.id),
       hidden: HIDDEN_PRODUCT_CHANGELOG_IDS,

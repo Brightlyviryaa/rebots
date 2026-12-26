@@ -14,7 +14,7 @@ import {
   LoginSecretValue,
   OneTimeCodeTarget,
 } from "./bots/bot-secrets.js";
-import { BotTemplateContentSchema } from "./bots/bot-template.js";
+import { BotTemplateContentSchema, BotTemplateSchema } from "./bots/bot-template.js";
 import { BuiltinToolNameSchema } from "./bots/builtin-tools.js";
 import { ExternalLoginReference, ProviderCatalogItem } from "./bots/external-credentials.js";
 import { NavLinkSchema } from "./clients/nav-links.js";
@@ -22,6 +22,7 @@ import { ServerUpdateRunSchema } from "./clients/server-updates.js";
 import { ComputerHomeInventorySchema, ComputerSaveLimitSchema } from "./computers/computer.js";
 import { DeviceActionId, DeviceActions } from "./devices/device-actions.js";
 import { RunStatus } from "./ids.js";
+import { RakazoBotImportSchema } from "./integrations/agent-import.js";
 import { ScopedBatchAction } from "./integrations/approvals.js";
 import { McpServerConfigInput, McpServerSchema } from "./integrations/mcp.js";
 import { OutgoingDraftValues } from "./integrations/outgoing-draft.js";
@@ -43,11 +44,25 @@ export const rustShapes: Record<string, ZodType> = {
   "approval/action": ScopedBatchAction,
   "approval/batch": z.array(z.union([z.string(), ScopedBatchAction])),
   "audit/value": AuditEventMetadataSchema.valueType,
+  "bot/listed": BotTemplateSchema,
   "bot/template": BotTemplateContentSchema,
+  "bot/template/routine": BotTemplateSchema.shape.routines.element,
+  "bot/template/skill": BotTemplateSchema.shape.skills.element,
   "computer/inventory": ComputerHomeInventorySchema.nullable(),
   "computer/save-limit": ComputerSaveLimitSchema.nullable(),
   "draft/answer": z.strictObject({ outgoingDraft: OutgoingDraftValues }),
   "email/attachments": StoredEmailAttachmentsSchema,
+  "import/rakazo": RakazoBotImportSchema,
+  "import/record": z.object({
+    mcpServers: z.array(
+      z.object({
+        id: z.string(),
+        credentials: z.array(z.string()).optional(),
+        env: z.array(z.string()).optional(),
+        unverifiable: z.boolean().optional(),
+      }),
+    ),
+  }),
   "mcp/config": McpServerConfigInput,
   "mcp/server": McpServerSchema,
   "meeting/turns": MeetingTurnSchema.array(),

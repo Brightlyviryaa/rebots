@@ -125,6 +125,10 @@ enum RawSchema {
         inner: NodeId,
         default: Literal,
     },
+    Catch {
+        inner: NodeId,
+        instead: Literal,
+    },
     Pipe {
         r#in: NodeId,
         out: NodeId,
@@ -235,6 +239,8 @@ pub(crate) enum Schema {
     Nullable(NodeId),
     NonOptional(NodeId),
     Default(NodeId, Value),
+    /// What the value is instead of one that is wrong.
+    Catch(NodeId, Value),
     Pipe(NodeId, NodeId),
     Transform(Transform, Object),
     Lazy(NodeId),
@@ -424,6 +430,7 @@ impl RawSchema {
             Self::Nullable { inner } => Schema::Nullable(inner),
             Self::NonOptional { inner } => Schema::NonOptional(inner),
             Self::Default { inner, default } => Schema::Default(inner, default.value),
+            Self::Catch { inner, instead } => Schema::Catch(inner, instead.value),
             Self::Pipe { r#in, out } => Schema::Pipe(r#in, out),
             Self::Transform { rule, given } => Schema::Transform(
                 rules::transform(&rule).ok_or_else(|| missing(&rule))?,

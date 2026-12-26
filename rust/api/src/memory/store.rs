@@ -199,14 +199,7 @@ async fn save_once(call: &Call, save: &Save<'_>) -> Result<Option<Document>, Err
         _ => user.clone(),
     };
     let (document, history) = models(save.scope);
-    let content = Content::Text(save.content.to_owned());
-    let given = [("content", content)];
     let vault = call.services.db.vault();
-    let sealed = async |model, at: &RowRef<'_>, write| {
-        let sealed = vault.seal(model, at, write, &given).await?;
-        let missing = || Failure::new("The memory was not sealed");
-        sealed.values.into_iter().next().ok_or_else(missing)
-    };
     let at = RowRef {
         id: &id,
         owner: &owner,
@@ -217,7 +210,7 @@ async fn save_once(call: &Call, save: &Save<'_>) -> Result<Option<Document>, Err
     } else {
         Write::Create
     };
-    let content = sealed(document, &at, write).await?;
+    let content = sealed(vault, document, &at, write, save.content).await?;
     let now = Timestamp::now();
     let revision = live + 1;
     let row = match (found.is_some(), member) {
@@ -263,23 +256,12 @@ async fn save_once(call: &Call, save: &Save<'_>) -> Result<Option<Document>, Err
         }
     };
     let stored: String = row.ok_or(Error::Missing)?.try_get(0)?;
-    let entry = row_id::create()?;
-    let at = RowRef {
-        id: &entry,
-        owner: &id,
-        space_id: Some(space),
+    let entry = Entry {
+        document: &id,
+        revision,
+        content: save.content,
     };
-    let content = sealed(history, &at, Write::Create).await?;
-    let sql = format!(
-        r#"INSERT INTO "{}" ("id", "documentId", "revision", "content", "createdAt") VALUES ($1, $2, $3, $4, $5)"#,
-        if member {
-            "member_memory_revisions"
-        } else {
-            "memory_revisions"
-        },
-    );
-    tx.execute(&sql, &[&entry, &id, &revision, &content, &now])
-        .await?;
+    entry.insert(vault, &tx, space, history).await?;
     tx.commit().await?;
     let mut saved = Document {
         id,
@@ -293,6 +275,107 @@ async fn save_once(call: &Call, save: &Save<'_>) -> Result<Option<Document>, Err
     };
     saved.content = open(call, &saved, stored).await?;
     Ok(Some(saved))
+}
+
+async fn sealed(
+    vault: &Vault,
+    model: &Model,
+    at: &RowRef<'_>,
+    write: Write,
+    text: &str,
+) -> Result<Content, Failure> {
+    let given = [("content", Content::Text(text.to_owned()))];
+    let sealed = vault.seal(model, at, write, &given).await?;
+    let missing = || Failure::new("The memory was not sealed");
+    sealed.values.into_iter().next().ok_or_else(missing)
+}
+
+/// What a document said at one time.
+struct Entry<'a> {
+    document: &'a str,
+    revision: i32,
+    content: &'a str,
+}
+
+impl Entry<'_> {
+    async fn insert(
+        &self,
+        vault: &Vault,
+        tx: &Transaction,
+        space: &str,
+        history: &Model,
+    ) -> Result<(), Error> {
+        let id = row_id::create()?;
+        let at = RowRef {
+            id: &id,
+            owner: self.document,
+            space_id: Some(space),
+        };
+        let content = sealed(vault, history, &at, Write::Create, self.content).await?;
+        let sql = format!(
+            r#"INSERT INTO "{}" ("id", "documentId", "revision", "content", "createdAt") VALUES ($1, $2, $3, $4, $5)"#,
+            history.source.table
+        );
+        let now = Timestamp::now();
+        let params: [&dyn Param; 5] = [&id, &self.document, &self.revision, &content, &now];
+        tx.execute(&sql, &params).await?;
+        Ok(())
+    }
+}
+
+/// A document that comes with a new bot, as one of its own or for the Space.
+pub struct Brought<'a> {
+    pub bot: Option<&'a str>,
+    pub path: &'a str,
+    pub content: &'a str,
+    /// Bots read the newest first, as far as they get.
+    pub at: Timestamp,
+}
+
+/// Adds the document with its history. The index that every bot starts with gets its text.
+pub async fn bring(call: &Call, tx: &Transaction, brought: &Brought<'_>) -> Result<(), Error> {
+    let (space, user) = (&call.actor.space_id, &call.actor.user_id);
+    let Brought {
+        bot,
+        path,
+        content,
+        at: now,
+    } = brought;
+    let vault = call.services.db.vault();
+    let sql = r#"SELECT "id", "revision" FROM "memory_documents" WHERE "spaceId" = $1 AND "userId" = $2
+        AND "scope" = 'bot' AND "botId" = $3 AND "path" = $4"#;
+    let started = match bot {
+        Some(bot) if *path == INDEX => tx.first(sql, &[space, user, bot, path]).await?,
+        _ => None,
+    };
+    let (id, revision, write) = match &started {
+        Some(row) => (row.try_get(0)?, row.try_get(1)?, Write::Update),
+        None => (row_id::create()?, 1, Write::Create),
+    };
+    let at = RowRef {
+        id: &id,
+        owner: user,
+        space_id: Some(space),
+    };
+    let text = sealed(vault, &MEMORY_DOCUMENT, &at, write, content).await?;
+    if started.is_some() {
+        let sql =
+            r#"UPDATE "memory_documents" SET "content" = $2, "updatedAt" = $3 WHERE "id" = $1"#;
+        tx.execute(sql, &[&id, &text, now]).await?;
+    } else {
+        let sql = r#"INSERT INTO "memory_documents"
+            ("id", "spaceId", "userId", "botId", "scope", "path", "content", "updatedAt")
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"#;
+        let scope = if bot.is_some() { "bot" } else { "user" };
+        let params: [&dyn Param; 8] = [&id, space, user, bot, &scope, path, &text, now];
+        tx.execute(sql, &params).await?;
+    }
+    let entry = Entry {
+        document: &id,
+        revision,
+        content,
+    };
+    entry.insert(vault, tx, space, &MEMORY_REVISION).await
 }
 
 /// Starts the memory of a new Space, or of a new bot in it.
@@ -310,12 +393,7 @@ pub async fn start(
         owner: user,
         space_id: Some(space),
     };
-    let given = [("content", Content::Text(content.to_owned()))];
-    let sealed = vault
-        .seal(&MEMORY_DOCUMENT, &at, Write::Create, &given)
-        .await?;
-    let missing = || Failure::new("The memory was not sealed");
-    let content = sealed.values.into_iter().next().ok_or_else(missing)?;
+    let content = sealed(vault, &MEMORY_DOCUMENT, &at, Write::Create, content).await?;
     let scope = if bot.is_some() { "bot" } else { "user" };
     let sql = r#"INSERT INTO "memory_documents"
         ("id", "spaceId", "userId", "botId", "scope", "path", "content", "createdAt", "updatedAt")

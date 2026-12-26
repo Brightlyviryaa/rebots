@@ -170,6 +170,28 @@ async fn insert(call: &Call, resolved: &Resolved, shared: bool) -> Result<Skill,
     Ok(skill)
 }
 
+/// Adds a skill that came with a bot, which its member has in this Space only. Answers its name.
+pub async fn bring(
+    tx: &Transaction,
+    actor: &Actor,
+    (name, description, content): (&str, &str, &str),
+) -> Result<String, Error> {
+    let sql = r#"INSERT INTO "agent_skills"
+            ("id", "spaceId", "userId", "name", "description", "content", "source", "updatedAt")
+        VALUES ($1, $2, $3, $4, $5, $6, 'user', $7) RETURNING "name""#;
+    let params: [&dyn Param; 7] = [
+        &row_id::create()?,
+        &actor.space_id,
+        &actor.user_id,
+        &Name(name),
+        &description,
+        &content,
+        &Timestamp::now(),
+    ];
+    let row = tx.first(sql, &params).await?.ok_or(Error::Missing)?;
+    Ok(row.try_get(0)?)
+}
+
 /// Holds for a row the member can change here: their own, and what the organization shares when
 /// they manage it. The parameters are the member, the Space and that organization.
 fn changeable() -> String {

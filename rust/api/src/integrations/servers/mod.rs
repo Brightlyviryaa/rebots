@@ -91,8 +91,8 @@ pub struct Server {
     pub organization: Option<String>,
     /// The tools the organization lets its members' bots use; nothing stands for all.
     tools: Option<Json>,
-    slug: String,
-    name: String,
+    pub slug: String,
+    pub name: String,
     description: String,
     transport: String,
     pub endpoint: Option<String>,

@@ -23,6 +23,7 @@ use crate::bots::{self, Control};
 use crate::jobs::{self, Job};
 use crate::rpc::error::{Error, Refused};
 use crate::rpc::{Call, Services};
+pub use timing::all_repeat;
 
 /// A routine as it is stored.
 pub struct Routine {

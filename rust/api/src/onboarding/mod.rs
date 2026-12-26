@@ -23,7 +23,7 @@ use crate::threads::{Event, Note, append, blocks::kind, hold, locking, note};
 const DISMISSED: &str = "_dismissed";
 
 /// How long providers may take to list their apps.
-const LISTING: Duration = Duration::from_secs(15);
+pub const LISTING: Duration = Duration::from_secs(15);
 
 /// What a bot can be wanted for.
 struct Focus {

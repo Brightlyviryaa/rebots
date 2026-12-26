@@ -3,9 +3,12 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, Write, stdin, stdout};
 
-use rakazo_core::skills::{Skill, SkillFile, expand, mentioned, rename, write};
+use rakazo_core::skills::{
+    Skill, SkillFile, expand, forced_name, mentioned, named, rename, rename_routine, write,
+};
 use serde_json::{Value, json};
 
 fn answer(asked: &Value) -> Value {
@@ -36,6 +39,16 @@ fn answer(asked: &Value) -> Value {
             pairs.iter().map(|(name, _)| name.as_str())
         )),
         "rename" => json!(rename(text("text"), &pairs)),
+        "rename_routine" => json!(rename_routine(text("text"), &pairs)),
+        "forced" => json!(forced_name(text("text"))),
+        "named" => {
+            let found = named(text("text"), pairs.iter().map(|(name, _)| name.as_str()));
+            let found = found.into_iter().map(str::to_lowercase);
+            // In JavaScript's order, which goes by UTF-16 units.
+            let found = found.map(|name| (name.encode_utf16().collect::<Vec<_>>(), name));
+            let found: BTreeMap<_, _> = found.collect();
+            json!(found.values().collect::<Vec<_>>())
+        }
         _ => {
             let skills = pairs.iter().map(|(name, content)| Skill { name, content });
             json!(expand(text("text"), &skills.collect::<Vec<_>>()))

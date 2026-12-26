@@ -72,6 +72,12 @@ impl Procedure<'_> {
         }
     }
 
+    /// Checks a value against one field of what the procedure takes. Nothing when it does not match.
+    pub fn field(&self, name: &str, value: &Value) -> Option<Value> {
+        let id = self.contract.property_of(self.sides.input?, name)?;
+        self.check(id, value).ok()
+    }
+
     /// Checks a value against one part of the answer, which lists and optional values on the way
     /// do not count for. Nothing when it does not match.
     pub fn part(&self, path: &[&str], value: &Value) -> Option<Value> {

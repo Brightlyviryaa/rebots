@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
-use super::{DEEPEST, Map, Value, compose, read_with};
+use super::{DEEPEST, MOST_NAMES, Map, Value, compose, read_with};
 use crate::js;
 
 struct Json;
@@ -87,7 +87,7 @@ pub fn read_any(text: &str) -> Option<Value> {
         text_keys: false,
         unique_keys: false,
     };
-    let value = read_with(text, options).ok()?;
+    let value = read_with(text, options, MOST_NAMES).ok()?;
     value.levels(&mut HashMap::new())?;
     Some(value)
 }

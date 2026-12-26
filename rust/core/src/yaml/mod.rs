@@ -79,23 +79,30 @@ pub fn read(text: &str) -> Result<Value, Error> {
             text_keys: true,
             unique_keys: false,
         },
+        MOST_NAMES,
     )
 }
 
 /// Whether a text is YAML, with keys of any kind but each of them once.
 pub fn is_valid(text: &str) -> bool {
+    read_strictly(text, MOST_NAMES).is_ok()
+}
+
+/// Reads a text with keys of any kind but each of them once, in which at most this many names
+/// stand for values that are written elsewhere.
+pub fn read_strictly(text: &str, most_names: usize) -> Result<Value, Error> {
     let options = compose::Options {
         text_keys: false,
         unique_keys: true,
     };
-    read_with(text, options).is_ok()
+    read_with(text, options, most_names)
 }
 
-fn read_with(text: &str, options: compose::Options) -> Result<Value, Error> {
+fn read_with(text: &str, options: compose::Options, most_names: usize) -> Result<Value, Error> {
     let text: Vec<u16> = text.encode_utf16().collect();
     let parsed = parser::parse(&text, lexer::lex(&text)).ok_or(Error::TooDeep)?;
     let Some(value) = compose::compose(&text, parsed, options)? else {
         return Ok(Value::Null);
     };
-    values::Values::new(MOST_NAMES).of(&value)
+    values::Values::new(most_names).of(&value)
 }

@@ -27,6 +27,9 @@ pub struct Preset {
     /// Whether it needs nothing to sign in with.
     #[serde(default)]
     pub no_auth: bool,
+    /// Whether one signs in to it in a browser.
+    #[serde(default)]
+    pub sign_in: bool,
     logo: Option<String>,
     /// Whether the logo is of everything its host serves.
     #[serde(default)]
@@ -99,18 +102,18 @@ fn is_at_host(preset: &Preset, url: &Url) -> bool {
 pub fn logo(address: Option<&str>) -> Option<&'static str> {
     let address = address.filter(|address| !address.is_empty())?;
     let url = Url::parse(address).ok()?;
-    let all = &PRESETS.all;
-    let of_host = all
-        .iter()
-        .find(|preset| preset.host_logo && is_at_host(preset, &url));
-    let page_of = page(address);
-    let at_page = || {
-        all.iter().find(|preset| {
-            let own = [&preset.url, &preset.default_url].into_iter().flatten();
-            own.into_iter().any(|own| page(own) == page_of)
-        })
-    };
-    of_host.or_else(at_page)?.logo.as_deref()
+    let mut all = PRESETS.all.iter();
+    let of_host = all.find(|preset| preset.host_logo && is_at_host(preset, &url));
+    of_host.or_else(|| at(Some(address)))?.logo.as_deref()
+}
+
+/// The preset whose server has this address.
+pub fn at(address: Option<&str>) -> Option<&'static Preset> {
+    let wanted = page(address?)?;
+    PRESETS.all.iter().find(|preset| {
+        let mut own = [&preset.url, &preset.default_url].into_iter().flatten();
+        own.any(|own| page(own).as_ref() == Some(&wanted))
+    })
 }
 
 /// Whether the server takes only clients that were registered with it beforehand.

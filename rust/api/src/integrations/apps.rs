@@ -5,6 +5,7 @@ use rakazo_connectors::App;
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::js::{length, one_line, prefix, trim, trim_end};
 
+use super::presets::Preset;
 use crate::threads::blocks::kind;
 
 /// Whose app a card is about that does not say so.
@@ -52,6 +53,38 @@ pub fn called<'a, T>(
         slug.to_lowercase() == name || title.to_lowercase() == name
     });
     exact.or_else(|| apps.iter().find(|app| is_same(names(app).0, &name)))
+}
+
+/// The same, for whichever provider an app is of. One that is already connected comes first.
+pub fn wanted<'a, T>(apps: &'a [T], name: &str, app: impl Fn(&T) -> &App) -> Option<&'a T> {
+    let names = |one: &T| {
+        let App { slug, name, .. } = app(one);
+        (slug.to_lowercase(), name.to_lowercase())
+    };
+    let name = trim(name).to_lowercase();
+    let find = |of: &dyn Fn(&T) -> bool| apps.iter().find(|one| of(one));
+    let exact = |one: &T| {
+        let (slug, title) = names(one);
+        slug == name || title == name
+    };
+    let same = |one: &T| is_same(&names(one).0, &name);
+    let connected = |one: &T| app(one).connected;
+    find(&|one| connected(one) && exact(one))
+        .or_else(|| find(&|one| connected(one) && same(one)))
+        .or_else(|| find(&exact))
+        .or_else(|| find(&same))
+}
+
+/// The app that a server offered by name leads to, one that is already connected first.
+pub fn of_preset<'a, T>(apps: &'a [T], preset: &Preset, app: impl Fn(&T) -> &App) -> Option<&'a T> {
+    let names = [preset.id.as_str(), preset.name.as_str()];
+    let fits = |one: &&T| {
+        let slug = &app(one).slug;
+        let mut names = names.iter();
+        names.any(|name| key(slug) == key(name) || is_same(slug, name))
+    };
+    let mut connected = apps.iter().filter(|one| app(one).connected);
+    connected.find(fits).or_else(|| apps.iter().find(fits))
 }
 
 /// What the apps are for that people are asked to connect first.

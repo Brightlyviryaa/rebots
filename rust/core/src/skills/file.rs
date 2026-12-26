@@ -2,6 +2,7 @@
 //! and then what to do.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::client_error::{ClientError, Kind};
@@ -30,6 +31,7 @@ impl SkillFile {
         let Some((fields, body)) = split(text) else {
             return Err("SKILL.md must start with YAML frontmatter (--- ... ---).".into());
         };
+        let fields = text.get(fields).unwrap_or_default();
         let Value::Map(fields) = read_fields(&format!("{fields}\n"))? else {
             return Err("SKILL.md frontmatter must be a YAML object.".into());
         };
@@ -111,15 +113,22 @@ fn after_fence(text: &str) -> Option<&str> {
     broken.or_else(|| rest.is_empty().then_some(rest))
 }
 
-/// What is known about the skill, and what comes after it.
-fn split(text: &str) -> Option<(&str, &str)> {
+/// Where a skill's file tells what is known about it, without the lines of `---` around that.
+pub fn front(text: &str) -> Option<Range<usize>> {
+    split(text).map(|(front, _)| front)
+}
+
+/// Where what is known about the skill is, and what comes after it.
+fn split(text: &str) -> Option<(Range<usize>, &str)> {
     let start = text.trim_start_matches(js::is_space);
     // Without a further line there is only the first fence.
     let rest = after_fence(start).filter(|_| start.contains('\n'))?;
+    let from = text.len() - rest.len();
     rest.match_indices('\n').find_map(|(at, _)| {
         let (fields, after) = rest.split_at_checked(at)?;
         let after = after_fence(after.strip_prefix('\n')?)?;
-        Some((fields.strip_suffix('\r').unwrap_or(fields), after))
+        let fields = fields.strip_suffix('\r').unwrap_or(fields);
+        Some((from..from + fields.len(), after))
     })
 }
 

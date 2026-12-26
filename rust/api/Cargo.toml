@@ -27,6 +27,7 @@ rakazo-contract.workspace = true
 rakazo-core.workspace = true
 rakazo-db.workspace = true
 rakazo-images.workspace = true
+rakazo-imports.workspace = true
 rakazo-malloc.workspace = true
 rakazo-mcp.workspace = true
 rakazo-memory.workspace = true

@@ -264,6 +264,12 @@ pub struct Offering<'a> {
 }
 
 impl Catalog {
+    /// The name people know a provider of these models by.
+    pub fn provider_name(&self, provider: &str) -> Option<&str> {
+        let first = self.entries.get(*self.first.get(provider)?)?;
+        first.get("providerName").as_str()
+    }
+
     pub fn from_env(env: Env, offering: &Offering) -> Result<Self, String> {
         let local = local_entries(env, offering.local)?;
         let known = local.iter();

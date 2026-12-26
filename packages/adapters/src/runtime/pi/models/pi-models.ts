@@ -134,6 +134,12 @@ export function isCatalogProviderBaseUrl(provider: string, url: string): boolean
   return catalogBaseUrls.get(canonicalPiProviderId(provider))?.has(trimBaseUrl(url)) ?? false;
 }
 
+/** Every address the model registry uses for a catalog provider's models. */
+export function catalogProviderBaseUrls(provider: string): string[] {
+  listPiCatalog();
+  return [...(catalogBaseUrls.get(canonicalPiProviderId(provider)) ?? [])];
+}
+
 /** Pinned models-list URL for a catalog provider, taken from the model registry. */
 export function catalogProviderProbeBaseUrl(provider: string): string | null {
   listPiCatalog();

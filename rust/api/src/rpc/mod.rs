@@ -141,10 +141,12 @@ const BILLED: [&str; 5] = [
 /// Parts of the contract the TypeScript API still answers wherever organizations pay.
 const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
 /// Events for a product analytics provider, which the TypeScript API still sends.
-const TRACKED: [&str; 19] = [
+const TRACKED: [&str; 21] = [
     "analytics/",
     "bots/create",
     "bots/duplicate",
+    "bots/importCreate",
+    "bots/importMany",
     "bots/update",
     "connections/begin",
     "connections/catalog",
@@ -192,9 +194,12 @@ const OFFERS: [&str; 4] = [
 ];
 /// Parts of the contract about which model runs for whom, which the TypeScript API still knows
 /// where members pay for models.
-const SOLD: [&str; 9] = [
+const SOLD: [&str; 12] = [
     "autoReview/",
     "bots/create",
+    "bots/importCreate",
+    "bots/importMany",
+    "bots/importPreview",
     "bots/update",
     "models/",
     "routines/create",
@@ -213,10 +218,15 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 42] = [
+const SEALED: [&str; 47] = [
     "bootstrap",
     "bots/create",
+    "bots/createFromTemplate",
     "bots/ensureWebhookSecret",
+    "bots/importCreate",
+    "bots/importMany",
+    "bots/importPreview",
+    "bots/importSetupState",
     "bots/revealWebhookSecret",
     "bots/rotateWebhookSecret",
     "bots/update",
@@ -271,6 +281,10 @@ const SEALED_PARTS: [&str; 10] = [
     "messaging/",
     "vault/",
 ];
+
+/// Procedures that may add a server which runs as a command, which the TypeScript API still does
+/// where that is allowed.
+const COMMANDS: [&str; 3] = ["bots/importCreate", "bots/importMany", "bots/importPreview"];
 
 /// Files in object storage, which the TypeScript API still reads and writes.
 const STORED: &str = "artifacts/";
@@ -365,6 +379,7 @@ impl Rpc {
             || site.meetings && MEETING.contains(&path)
             || site.protected_browser && path == PROTECTED
             || site.object_storage && path.starts_with(STORED)
+            || site.command_servers && COMMANDS.contains(&path)
             || site.secrets_elsewhere && sealed();
         self.handlers.contains_key(path) && !elsewhere
     }

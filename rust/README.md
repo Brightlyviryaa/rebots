@@ -17,6 +17,7 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 | Tool servers (MCP): sign-in, their tools   | `packages/adapters/src/mcp`, MCP SDK    | `mcp`        |
 | Apps connected through a provider          | `packages/adapters/src/providers`       | `connectors` |
 | Memory services: settings, connecting      | `packages/adapters/src/memory`          | `memory`     |
+| Agents of other assistants, read as bots   | `packages/core/src/agent-import`        | `imports`    |
 | Bots' pictures, marks drawn on pictures    | `packages/core/src/avatars`, sharp      | `images`     |
 | Sessions and the front of the API          | `apps/api/src/{auth,http}`              | `api`        |
 | Procedures named in `api/src/routes`       | `apps/api/src/routes`                   | `api`        |
@@ -166,8 +167,8 @@ leaves them, so use a database made for this. Names after the folder run only th
 `outage` runs only when named, because it closes the database to everyone, and so do `live-models`,
 `model-probes`, `plan-limits`, `phone-alerts`, `favicons`, `tool-servers`, `tool-sign-ins`,
 `tool-accounts`, `tool-sources`, `plugins`, `app-connections`, `suggested-apps`, `provider-logins`,
-`memory-providers` and `near-memory`, because both APIs then reach only the services that
-`api/parity/providers.mjs` stands in for.
+`memory-providers`, `near-memory`, `bot-imports` and `import-apps`, because both APIs then reach only
+the services that `api/parity/providers.mjs` stands in for.
 
 Requests to providers go through `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` when they are set, and
 the address is checked first, as in `packages/adapters/src/network`. The deployment's own services
@@ -284,6 +285,25 @@ The domain `near-memory` runs where the operator allows servers on the deploymen
 ```sh
 cargo build -p rakazo-memory --example memory_settings
 node --import tsx memory/parity/settings.mjs target/debug
+```
+
+## Importing agents
+
+`rakazo-imports` reads what an OpenClaw or Hermes home, a Grok Bot or Rakazo export, or a document an
+assistant wrote about itself offers for a bot. It keeps, follows and sends nothing;
+`api/src/bots/import` makes the bot out of what was chosen, and `api/src/bots/sharing.rs` offers
+templates of bots to others. An import that brings API keys or workspace files goes to the TypeScript
+API, because connecting a provider and writing to a computer are not ported yet, and so do all where
+tool servers may be started as commands.
+
+`generated/assistants.json` holds the providers' key names and the files the other assistants write
+for a new agent; `packages/core/src/agent-import/rust-import-fixtures.test.ts` writes it.
+`parity/agents.mjs` compares what the two read in random agents, and `RANDOM_AGENTS=300` adds as many
+to the domain `bot-imports`:
+
+```sh
+cargo build -p rakazo-imports --example agent_imports
+node --import tsx imports/parity/agents.mjs target/debug 20000
 ```
 
 ## Logging
@@ -418,6 +438,12 @@ All deliberate:
 - A request to connect that is taken back twice at once is taken back. TypeScript answers the second
   that there is none.
 - A `PLUGIN_GITHUB_TOKEN` that cannot be sent as a header stops the start of the API.
+- Half of an emoji written as an escape in `openclaw.json`, or a hexadecimal number over 128 bits,
+  makes the file one that cannot be read. TypeScript takes both.
+- An imported agent may name a variable in `.env` like something every JavaScript object has, such
+  as `toString`. TypeScript fails when keys are to be read too. A provider's name given as a list of
+  one is no name, and a variable that only the settings of the other kind of home refer to is not
+  mentioned.
 - Deciding on a proposed tool server does not ask for its product's page, which TypeScript reads
   and does not use there. What its tools say of themselves is stored without spaces at the end.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one

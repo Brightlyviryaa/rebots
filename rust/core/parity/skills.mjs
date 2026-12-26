@@ -12,7 +12,10 @@ import { below, block, broken, pick, real, root, scalars } from "./yaml-texts.mj
 const {
   buildSkillMd,
   expandSkillReferencesInPrompt,
+  extractForcedSkillName,
+  extractRoutineSkillMentions,
   parseSkillMd,
+  renameRoutineSkills,
   renameRoutineSkillMentions,
   routineSkillMentionSequence,
 } = await workspace("@rakazo/core");
@@ -190,11 +193,12 @@ const asked = real.map((one) => ({ do: "read", text: `---\n${one}\n---\n` }));
 for (let round = 0; round < Number(rounds); round += 1) {
   asked.push({ do: "read", text: file().toWellFormed() });
   asked.push({ do: "mentioned", text: prompt(), pairs: pairs(String) });
-  asked.push({
-    do: "rename",
-    text: prompt(),
-    pairs: pairs((name) => pick([name, name, "New name", "", "Daily"])),
-  });
+  for (const job of ["rename", "rename_routine", "named", "forced"])
+    asked.push({
+      do: job,
+      text: prompt(),
+      pairs: pairs((name) => pick([name, name, "New name", "", "Daily"])),
+    });
   asked.push({ do: "expand", text: prompt(), pairs: pairs(() => pick(contents)) });
 }
 
@@ -205,6 +209,14 @@ function own({ do: job, text, pairs = [] }) {
       pairs.map(([name]) => name),
     );
   if (job === "rename") return renameRoutineSkillMentions(text, new Map(pairs));
+  if (job === "rename_routine") return renameRoutineSkills(text, new Map(pairs));
+  if (job === "forced") return extractForcedSkillName(text)?.name ?? null;
+  if (job === "named") {
+    const names = pairs.map(([name]) => name);
+    // Without names it looks for anything like one, which nothing asks Rust for.
+    const found = names.length ? extractRoutineSkillMentions(text, names) : [];
+    return [...new Set(found.map((name) => name.toLowerCase()))].sort();
+  }
   if (job === "expand")
     return expandSkillReferencesInPrompt(
       text,

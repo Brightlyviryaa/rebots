@@ -1,5 +1,5 @@
 [workspace]
-members = ["api", "connectors", "contract", "core", "db", "images", "malloc", "mcp", "memory", "supervisor", "updater", "web"]
+members = ["api", "connectors", "contract", "core", "db", "images", "imports", "malloc", "mcp", "memory", "supervisor", "updater", "web"]
 resolver = "3"
 
 [workspace.package]
@@ -27,6 +27,7 @@ rakazo-contract = { path = "contract" }
 rakazo-core = { path = "core" }
 rakazo-db = { path = "db" }
 rakazo-images = { path = "images" }
+rakazo-imports = { path = "imports" }
 rakazo-malloc = { path = "malloc" }
 rakazo-mcp = { path = "mcp" }
 rakazo-memory = { path = "memory" }

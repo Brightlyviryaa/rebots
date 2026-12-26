@@ -1,6 +1,7 @@
 //! What a bot's page shows apart from the bot. Mirrors `apps/api/src/routes/bot-details.ts`.
 
 mod email;
+mod imports;
 mod settings;
 mod templates;
 mod webhook_keys;
@@ -21,6 +22,7 @@ use crate::rpc::{Call, Handler, procedures};
 
 pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
     let own = PROCEDURES.into_iter().chain(email::PROCEDURES);
+    let own = own.chain(imports::PROCEDURES);
     let own = own.chain(settings::PROCEDURES);
     let own = own.chain(templates::PROCEDURES);
     own.chain(webhook_keys::PROCEDURES)
@@ -122,7 +124,7 @@ async fn get(call: Call, input: Value) -> Result<Value, Error> {
 
 /// One bot as the member sees it, with its settings.
 async fn shown(call: &Call, id: &str) -> Result<Object, Error> {
-    let bots = roster::list(call, Which::One(id)).await?;
+    let bots = roster::list(call, Which::Whole(id)).await?;
     match bots.into_iter().next() {
         Some(Value::Object(bot)) => Ok(bot),
         _ => Err(Error::Missing),

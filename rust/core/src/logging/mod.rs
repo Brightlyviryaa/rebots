@@ -134,6 +134,13 @@ impl Logger {
         Ok(logger)
     }
 
+    /// Leaves out the lines that matter less than this.
+    #[must_use]
+    pub fn from_level(mut self, level: Level) -> Self {
+        self.level = level;
+        self
+    }
+
     /// Hands every line to `sink` instead, as JSON.
     pub fn to_sink(service: &'static str, sink: impl Fn(&str) + Send + Sync + 'static) -> Self {
         Self {

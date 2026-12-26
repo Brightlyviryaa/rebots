@@ -14,7 +14,7 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 | Updater                                    | `infra/updater`                         | `updater`    |
 | API contract: validation, wire format      | `packages/contracts`, oRPC, Zod         | `contract`   |
 | Database connections, scopes, encryption   | `packages/db/src/{database,encryption}` | `db`         |
-| Asking tool servers (MCP) for their tools  | `packages/adapters/src/mcp`, MCP SDK    | `mcp`        |
+| Tool servers (MCP): sign-in, their tools   | `packages/adapters/src/mcp`, MCP SDK    | `mcp`        |
 | Bots' pictures, marks drawn on pictures    | `packages/core/src/avatars`, sharp      | `images`     |
 | Sessions and the front of the API          | `apps/api/src/{auth,http}`              | `api`        |
 | Procedures named in `api/src/routes`       | `apps/api/src/routes`                   | `api`        |
@@ -171,11 +171,12 @@ are reached without a proxy.
 
 ## Tool servers
 
-`rakazo-mcp` connects to tool servers over HTTP and reads their tools. It takes the place of the MCP
-SDK and of `packages/adapters/src/mcp/{mcp-transport,remote-mcp,mcp-request-mode}.ts`. Nothing uses
-it yet, and calling a tool, signing in and starting a server as a command are not in it. Addresses,
-redirects, sizes and times have the limits TypeScript has. Dropping a session ends its connections
-and everything that runs beside them.
+`rakazo-mcp` signs in to tool servers with OAuth, connects to them over HTTP and reads their tools.
+It takes the place of the MCP SDK, of `packages/adapters/src/mcp/{mcp-transport,remote-mcp,
+mcp-request-mode}.ts` and of the files in `oauth` beside them, except for the one that talks to the
+database. Nothing uses it yet, and calling a tool and starting a server as a command are not in it.
+Addresses, redirects, sizes and times have the limits TypeScript has. Dropping a session ends its
+connections and everything that runs beside them.
 
 `parity/sessions.mjs` connects both sides to the same good and hostile servers and compares the
 tools or the failure, every request the servers saw, and the log:
@@ -185,6 +186,17 @@ cd rust
 cargo build -p rakazo-mcp --example mcp_sessions
 node --import tsx mcp/parity/sessions.mjs target/debug/examples/mcp_sessions
 WRONG=1000 node --import tsx mcp/parity/sessions.mjs target/debug/examples/mcp_sessions
+```
+
+`parity/sign-ins.mjs` does so for signing in, and also compares where people are sent and what is
+kept. `parity/materials.mjs` compares how what a sign-in holds goes together with what is stored:
+
+```sh
+cd rust
+cargo build -p rakazo-mcp --example mcp_sign_ins
+node --import tsx mcp/parity/sign-ins.mjs target/debug/examples/mcp_sign_ins
+WRONG=1000 node --import tsx mcp/parity/sign-ins.mjs target/debug/examples/mcp_sign_ins
+node --import tsx mcp/parity/materials.mjs target/debug/examples/mcp_sign_ins
 ```
 
 ## Logging
@@ -275,6 +287,11 @@ All deliberate:
 - Opening a tool server's own event stream signs in at most once. TypeScript signs in again for as
   long as the server refuses and signing in works. At most 8 answers to the server's own requests are
   under way at once.
+- Extra sign-in parameters whose names are numbers keep their place. JavaScript puts them first. An
+  address with a password in it is refused without repeating the password.
+- What goes wrong at the end of a sign-in, or in one for a server that is started as a command, is
+  shown without any secret the sign-in holds. TypeScript hides fewer of them there.
+- The MCP SDK's hint on the console about tokens stored before they named their issuer is left out.
 - The log does not yet tell when a tool's output schema cannot be used to check its results, because
   nothing checks them yet.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one

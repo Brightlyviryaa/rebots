@@ -26,6 +26,9 @@ use crate::request_mode::VERSION;
 /// How long a host that may be unreachable gets before its copy is asked.
 const FIRST_ATTEMPT: Duration = Duration::from_secs(4);
 
+/// More than the requests of one sign-in can fail with.
+const MOST_FAILURES: usize = 64;
+
 /// Headers that a request may always carry.
 const USUAL: [&str; 4] = ["accept", "content-type", "authorization", "user-agent"];
 
@@ -56,8 +59,8 @@ pub struct Told {
     /// The refusal of the last answer, which an earlier one must not explain.
     pub last: Option<Rejection>,
     pub request: Option<Failed>,
-    /// The last failure that is no answer.
-    pub unanswered: Option<Failure>,
+    /// The failures that were no answers, each once.
+    pub unanswered: Vec<Failure>,
 }
 
 /// What a [`Fetcher`] does beside sending.
@@ -103,6 +106,11 @@ impl Fetcher {
             options,
             told: Mutex::default(),
         })
+    }
+
+    /// The tool server's address.
+    pub fn resource(&self) -> &Url {
+        &self.resource
     }
 
     pub fn network(&self) -> &Network {
@@ -231,7 +239,13 @@ impl Fetcher {
             Err(failure) => {
                 let mut told = hold(&self.told);
                 told.last = None;
-                told.unanswered = Some(failure.clone());
+                let is_known = told
+                    .unanswered
+                    .iter()
+                    .any(|known| known.message == failure.message);
+                if !is_known && told.unanswered.len() < MOST_FAILURES {
+                    told.unanswered.push(failure.clone());
+                }
                 return Err(failure);
             }
         };

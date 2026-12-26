@@ -3,7 +3,7 @@ import { EVENTS, event, json, said, text } from "./server.mjs";
 // Servers whose answers are right but for a few places, chosen at random.
 
 /** Numbers that are the same for the same seed. */
-function random(seed) {
+export function random(seed) {
   let state = seed >>> 0;
   return (below) => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -13,7 +13,7 @@ function random(seed) {
   };
 }
 
-const VALUES = [
+export const VALUES = [
   null,
   0,
   1,
@@ -107,7 +107,7 @@ const list = () => ({
 });
 
 /** Changes one place somewhere in a value. */
-function change(value, pick) {
+export function change(value, pick, values = VALUES, names = NAMES) {
   const holders = [];
   const walk = (at) => {
     if (!at || typeof at !== "object") return;
@@ -117,11 +117,11 @@ function change(value, pick) {
   walk(value);
   const holder = holders[pick(holders.length)];
   const keys = Object.keys(holder);
-  const other = structuredClone(VALUES[pick(VALUES.length)]);
+  const other = structuredClone(values[pick(values.length)]);
   const key = keys[pick(keys.length || 1)];
   if (!keys.length || pick(5) === 0) {
     if (Array.isArray(holder)) holder.push(other);
-    else holder[NAMES[pick(NAMES.length)]] = other;
+    else holder[names[pick(names.length)]] = other;
   } else if (pick(4) === 0 && !Array.isArray(holder)) delete holder[key];
   else holder[key] = other;
 }

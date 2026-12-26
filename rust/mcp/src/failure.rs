@@ -5,9 +5,10 @@ use std::error::Error;
 use std::io;
 use std::sync::LazyLock;
 
+use crate::oauth::CREDENTIAL;
 use rakazo_core::egress::{Refused, TooSlow, Unreached};
-use rakazo_core::failure::Failure;
-use rakazo_core::fetch::REFUSED;
+use rakazo_core::failure::{Failure, Kind};
+use rakazo_core::fetch::{LATE, REFUSED};
 use rakazo_core::js;
 use rakazo_core::logging::{UNKNOWN, error_code};
 use rakazo_core::messages::redaction::redact;
@@ -28,6 +29,8 @@ pub const SSE: &str = "SseError";
 pub const PROTOCOL: &str = "McpError";
 /// The server wants a sign-in.
 pub const UNAUTHORIZED: &str = "UnauthorizedError";
+/// What JavaScript calls most failures of a request.
+pub const TYPE: &str = "TypeError";
 
 /// Something the person who set up the connection can put right.
 pub fn setup(message: impl Into<String>) -> Failure {
@@ -66,6 +69,75 @@ pub fn not_http(message: impl AsRef<str>) -> Failure {
 pub fn protocol(code: i64, message: impl AsRef<str>) -> Failure {
     let message = format!("MCP error {code}: {}", message.as_ref());
     Failure::named(PROTOCOL, message).with_code(code.to_string())
+}
+
+/// The name JavaScript gives an error. Some kinds have none of their own there.
+pub fn name(failure: &Failure) -> &'static str {
+    match failure.kind {
+        Kind::Named(REFUSED) => SETUP,
+        Kind::Named(HTTP | SSE | UNAUTHORIZED | CREDENTIAL) => "Error",
+        Kind::Named(name) => name,
+        _ => failure.name(),
+    }
+}
+
+/// How far to look for what caused a failure.
+const DEEPEST: usize = 5;
+
+/// Codes of a host that could not be reached, or that broke the connection.
+const UNREACHABLE: [&str; 24] = [
+    "ENOTFOUND",
+    "EAI_AGAIN",
+    "EAI_FAIL",
+    "ENODATA",
+    "ECONNREFUSED",
+    "ECONNRESET",
+    "ETIMEDOUT",
+    "EHOSTUNREACH",
+    "ENETUNREACH",
+    "EPIPE",
+    "UND_ERR_SOCKET",
+    "UND_ERR_CONNECT_TIMEOUT",
+    "UND_ERR_HEADERS_TIMEOUT",
+    "UND_ERR_BODY_TIMEOUT",
+    "CERT_HAS_EXPIRED",
+    "CERT_NOT_YET_VALID",
+    "CERT_REVOKED",
+    "CERT_UNTRUSTED",
+    "CERT_SIGNATURE_FAILURE",
+    "DEPTH_ZERO_SELF_SIGNED_CERT",
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "UNABLE_TO_GET_ISSUER_CERT",
+    "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+];
+
+/// A failure and those that caused it.
+pub fn causes(failure: &Failure) -> impl Iterator<Item = &Failure> {
+    let all = std::iter::successors(Some(failure), |failure| failure.cause.as_deref());
+    all.take(DEEPEST + 1)
+}
+
+/// Whether the host gave no answer, which another time it may.
+pub fn is_unreachable(failure: &Failure) -> bool {
+    causes(failure).any(|failure| {
+        let code = failure.code.as_deref().unwrap_or_default();
+        let is_name = code == "ERR_TLS_CERT_ALTNAME_INVALID";
+        failure.is(SENT) || failure.is(LATE) || is_name || UNREACHABLE.contains(&code)
+    })
+}
+
+/// What a failure says, or else what caused it, so that nobody reads an empty text.
+pub fn said(failure: &Failure) -> String {
+    let spoken = causes(failure).take(4).find(|it| !it.message.is_empty());
+    if let Some(failure) = spoken {
+        return failure.message.clone();
+    }
+    let last = causes(failure).take(4).last().unwrap_or(failure);
+    match &last.code {
+        Some(code) => format!("{} {code}", name(last)),
+        None => format!("{} without a message", name(last)),
+    }
 }
 
 /// The code of a [`PROTOCOL`] failure.
@@ -144,9 +216,8 @@ fn certificate(error: &CertificateError) -> (String, &'static str) {
     (message.into(), code)
 }
 
-/// What JavaScript calls most failures of a request.
 pub fn of_type(message: impl Into<String>) -> Failure {
-    Failure::named("TypeError", message)
+    Failure::named(TYPE, message)
 }
 
 pub fn wrong_address() -> Failure {

@@ -142,6 +142,8 @@ export const steps = [
   list("ann", {
     ...{ name: "one of another kind" },
     before: (world) => install(world, "odd kind", { kind: "later" }),
+    // Which place it has in the list is by chance.
+    drawn: /\d+(?=\.kind: )/g,
   }),
 ];
 export const tables = [

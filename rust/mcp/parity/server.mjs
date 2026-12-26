@@ -55,44 +55,31 @@ export function usual(own = {}) {
   };
 }
 
-/** Starts the servers, over TLS with a certificate. `asked` lists what each side was asked in each
- * scenario. */
-export async function start(scenarios, host, certificate) {
-  const states = new Map();
-  const asked = new Map();
+const UNSAID = new Set([
+  "connection",
+  "host",
+  "content-length",
+  "accept-language",
+  "accept-encoding",
+  "sec-fetch-mode",
+]);
+
+/** Listens, over TLS with a certificate. `handle` answers what was asked, and gets a way to write
+ * to the open answer. */
+export async function listen(handle, host, certificate) {
   const serve = async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = Buffer.concat(chunks).toString();
-    const [, side, name, ...rest] = request.url.split(/[/?]/);
-    const key = `${side}/${name}`;
     let message;
     try {
       message = JSON.parse(body);
     } catch {}
-    const path = request.url.slice(key.length + 1);
-    const {
-      connection: _connection,
-      host: _host,
-      "content-length": _length,
-      "accept-language": _language,
-      "accept-encoding": _encoding,
-      "sec-fetch-mode": _mode,
-      ...headers
-    } = request.headers;
-    const list = asked.get(key) ?? [];
-    asked.set(key, list);
-    list.push({
-      method: request.method,
-      path,
-      headers: Object.fromEntries(Object.entries(headers).sort()),
-      body: message ?? body,
-    });
-    const state = states.get(key) ?? { base: `/${key}`, count: {} };
-    states.set(key, state);
-    const { serve } = scenarios[name];
-    const at = { method: request.method, path, rest, message, headers: request.headers, body };
-    const answer = await serve(at, state, (more) => response.write(more));
+    const { method, url, headers } = request;
+    const told = Object.entries(headers).filter(([name]) => !UNSAID.has(name));
+    const asked = { method, url, headers, body, message };
+    asked.record = { method, headers: Object.fromEntries(told.sort()), body: message ?? body };
+    const answer = await handle(asked, response);
     if (!answer) return request.socket.destroy();
     if (answer === "open") return;
     response.writeHead(answer.status, answer.headers);
@@ -108,11 +95,30 @@ export async function start(scenarios, host, certificate) {
       setTimeout(() => request.socket.destroy(), 20);
     } else if (answer.open) response.write(answer.body);
     else response.end(answer.body);
-    state.streams ??= [];
-    if (answer.open) state.streams.push(response);
   };
   const server = certificate ? createSecureServer(certificate, serve) : createServer(serve);
   server.keepAliveTimeout = 60_000;
   await new Promise((resolve) => server.listen(0, host, resolve));
-  return { port: server.address().port, asked, close: () => server.closeAllConnections() };
+  return { port: server.address().port, close: () => server.closeAllConnections(), server };
+}
+
+/** Starts the servers. `asked` lists what each side was asked in each scenario. */
+export async function start(scenarios, host, certificate) {
+  const states = new Map();
+  const asked = new Map();
+  const handle = async ({ url, record, method, message, headers, body }, response) => {
+    const [, side, name, ...rest] = url.split(/[/?]/);
+    const key = `${side}/${name}`;
+    const path = url.slice(key.length + 1);
+    const list = asked.get(key) ?? [];
+    asked.set(key, list);
+    list.push({ ...record, path });
+    const state = states.get(key) ?? { base: `/${key}`, count: {}, streams: [] };
+    states.set(key, state);
+    const at = { method, path, rest, message, headers, body };
+    const answer = await scenarios[name].serve(at, state, (more) => response.write(more));
+    if (answer?.open) state.streams.push(response);
+    return answer;
+  };
+  return { ...(await listen(handle, host, certificate)), asked };
 }

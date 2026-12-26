@@ -26,7 +26,9 @@ use crate::failure::{SSE, http, not_http, protocol, unauthorized, wrong_address}
 use crate::fetcher::Fetcher;
 use crate::header_params::can_be_sent;
 use crate::message::{self, Message};
-use crate::oauth::sign_in::{Ask, SignIn};
+use crate::oauth::endpoint::Asks;
+use crate::oauth::flow::{self, Ask, Outcome, Wanted};
+use crate::oauth::sign_in::SignIn;
 use crate::remote::{Asked, header_value};
 use crate::request_mode::Decoration;
 
@@ -276,7 +278,7 @@ impl Wire {
     async fn headers(&self) -> Result<HeaderMap, Failure> {
         let mut headers = HeaderMap::new();
         if let Some(sign_in) = &self.sign_in
-            && let Some(token) = sign_in.token().await?
+            && let Some(token) = sign_in.token().await
         {
             let bearer = header_value(&format!("Bearer {}", token.reveal()))?;
             headers.insert(AUTHORIZATION, bearer);
@@ -296,8 +298,19 @@ impl Wire {
     /// Has the person signed in again, or fails when that takes the person.
     async fn sign_in(&self, sign_in: &SignIn, with_given: bool) -> Result<(), Failure> {
         let ask = self.state().ask.clone();
-        let is_done = sign_in.authorize(&self.fetcher, &ask, with_given).await?;
-        is_done.then_some(()).ok_or_else(unauthorized)
+        let asks = Asks {
+            fetcher: &self.fetcher,
+            with_given,
+        };
+        let wanted = Wanted {
+            server: &self.endpoint,
+            ask: &ask,
+            code: None,
+        };
+        match flow::sign_in(sign_in, &asks, &wanted).await? {
+            Outcome::SignedIn => Ok(()),
+            Outcome::Sent => Err(unauthorized()),
+        }
     }
 
     async fn post(self: &Arc<Self>, message: &Value) -> Result<(), Failure> {

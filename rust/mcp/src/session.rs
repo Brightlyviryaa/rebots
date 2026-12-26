@@ -104,13 +104,33 @@ fn check_welcome(result: &Map<String, Value>) -> Result<&'static str, Failure> {
 
 impl Session {
     async fn open(wire: Arc<Wire>, until: Instant) -> Result<Self, Failure> {
+        let (session, version) = Self::begin(wire, until).await?;
+        if session.wire.kind() == Transport::Streamable {
+            discover(&session.wire, until, version).await;
+        }
+        Ok(session)
+    }
+
+    /// Only makes a server's acquaintance, to see whether it wants a sign-in.
+    pub(crate) async fn greet(
+        fetcher: Arc<Fetcher>,
+        sign_in: Arc<SignIn>,
+        limit: Duration,
+    ) -> Result<Self, Failure> {
+        let url = fetcher.resource().clone();
+        let who = Decoration::new("rakazo-oauth", false);
+        let wire = Wire::new(fetcher, url, Transport::Streamable, who, Some(sign_in));
+        let (session, _) = Self::begin(wire, Instant::now() + limit).await?;
+        Ok(session)
+    }
+
+    async fn begin(wire: Arc<Wire>, until: Instant) -> Result<(Self, &'static str), Failure> {
         let session = Self {
             _closes: wire.stop().drop_guard(),
             wire,
         };
         let Self { wire, .. } = &session;
-        let is_streamable = wire.kind() == Transport::Streamable;
-        if !is_streamable {
+        if wire.kind() == Transport::Events {
             wire.start().await?;
         }
         let who = &wire.decoration;
@@ -123,10 +143,7 @@ impl Session {
         let version = check_welcome(&welcome.await?)?;
         wire.speaks(version);
         wire.notify("notifications/initialized", until).await?;
-        if is_streamable {
-            discover(wire, until, version).await;
-        }
-        Ok(session)
+        Ok((session, version))
     }
 
     pub async fn connect(
@@ -148,7 +165,7 @@ impl Session {
             local_credentials: server.local_credentials,
             falls_back: true,
             notes_challenges: server.sign_in.is_some(),
-            listens: server.sign_in.is_some(),
+            listens: false,
         };
         let fetcher = Fetcher::new(url.clone(), server.headers, network, options)?;
         let fetcher = Arc::new(fetcher);

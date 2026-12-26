@@ -1,14 +1,22 @@
-import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
-import { isDeepStrictEqual } from "node:util";
 import { authority, certificate } from "../../api/parity/certificates.mjs";
-import { workspace } from "../../api/parity/workspace.mjs";
+import {
+  differences,
+  each,
+  folder,
+  logs,
+  NEAR,
+  runWithLogContext,
+  rust,
+  same,
+  sorted,
+  typescript,
+} from "./bench.mjs";
 import { places, scenarios as told } from "./scenarios.mjs";
 import { start } from "./server.mjs";
+import { toldByNode, toldByRust } from "./told.mjs";
 import { wrong } from "./wrong.mjs";
 
 // Connects to the same tool servers, good and bad, with the Rust client and with TypeScript's,
@@ -21,47 +29,14 @@ import { wrong } from "./wrong.mjs";
 // `SLOW=1` adds those that keep people waiting for a minute, and `SHOW=1` prints each outcome.
 
 const [program, ...only] = process.argv.slice(2);
-const NEAR = "192.0.2.2";
-const { PARITY_CERTIFICATES, SHOW, SLOW, WRONG, SEED = 1 } = process.env;
-const folder = PARITY_CERTIFICATES ?? mkdtempSync(join(tmpdir(), "rakazo-mcp-"));
-if (!PARITY_CERTIFICATES) {
-  // Node reads whom to trust as it starts.
-  const env = { ...process.env, PARITY_CERTIFICATES: folder };
-  env.NODE_EXTRA_CA_CERTS = authority(folder);
-  const again = [...process.execArgv, ...process.argv.slice(1)];
-  const { status } = spawnSync(process.execPath, again, { env, stdio: "inherit" });
-  rmSync(folder, { recursive: true, force: true });
-  process.exit(status ?? 1);
-}
+const { SHOW, SLOW, WRONG, SEED = 1 } = process.env;
 const near = certificate(folder, [`IP:${NEAR}`]);
 const other = certificate(folder, ["DNS:a.test", "IP:192.0.2.3"]);
 const elsewhere = join(folder, "elsewhere");
 mkdirSync(elsewhere);
 authority(elsewhere, "Unknown");
 const unknown = certificate(elsewhere, [`IP:${NEAR}`]);
-// Neither side takes the way out of the machine that these name.
-for (const name of Object.keys(process.env)) if (/_proxy$/i.test(name)) delete process.env[name];
-const adapters = new URL("../../../packages/adapters/src/mcp/", import.meta.url);
-const { McpSession } = await import(new URL("mcp-transport.ts", adapters).href);
-const logging = await workspace("@rakazo/logging");
-
-const logs = { ts: new Map(), rust: new Map() };
-const note = (side, line) => {
-  const {
-    timestamp: _time,
-    "service.name": _service,
-    scenario,
-    ...rest
-  } = JSON.parse(JSON.stringify(line));
-  logs[side].set(scenario, [...(logs[side].get(scenario) ?? []), rest]);
-};
-logging.installLogger(
-  logging.createLogger({
-    service: "parity",
-    level: "debug",
-    sinks: [{ write: (line) => note("ts", line) }],
-  }),
-);
+const { McpSession } = await typescript("mcp-transport.ts");
 
 const scenarios = WRONG ? wrong(Number(WRONG), Number(SEED)) : told;
 const servers = {
@@ -131,86 +106,18 @@ async function ask({ url, transport, headers, allowPrivate, localCredentials, as
   }
 }
 
-/** A message without what only Node says: the parts of a wrong answer, where JSON goes wrong,
- * the unused end of a connection, and how to make Node trust more. */
-function plainly(name, message) {
-  if (name.endsWith("ZodError")) return "wrong";
-  if (name === "SyntaxError" && !/^Unexpected (?:token|end)|^"[^"]*" is/.test(message))
-    return "wrong";
-  return message.replace(/ - Local \(.*\)$|; if the root CA is installed locally.*$/, "");
-}
-
-/** What people and callers can tell of a failure. */
-function toldByNode(error) {
-  const code = error.code === undefined ? null : String(error.code);
-  const isStatus = ["StreamableHTTPError", "SseError"].includes(error.constructor.name);
-  const { name } = error.constructor;
-  const known = {
-    Error: error.name,
-    $ZodError: "ZodError",
-    UrlElicitationRequiredError: "McpError",
-  };
-  return {
-    name: known[name] ?? name,
-    message: plainly(error.name, error.message),
-    code: isStatus ? null : code,
-    status: isStatus && Number(code) > 0 ? Number(code) : null,
-  };
-}
-function toldByRust({ name, message, code, status }) {
-  const isRefused = name === "EgressRefused";
-  return {
-    name: isRefused ? "ConnectionSetupError" : name,
-    message: plainly(name, message),
-    code: isRefused ? null : code,
-    status,
-  };
-}
-
 const answers = { ts: new Map(), rust: new Map() };
-const { PATH, HOME, NODE_EXTRA_CA_CERTS } = process.env;
-const child = spawn(program, { env: { PATH, HOME, NODE_EXTRA_CA_CERTS } });
-child.stderr.pipe(process.stderr);
-const lines = createInterface({ input: child.stdout });
-const waiting = new Map();
-const ended = new Promise((resolve) => lines.on("close", resolve));
-lines.on("line", (text) => {
-  const line = JSON.parse(text);
-  if (line.log) note("rust", line.log);
-  else if (line.done !== undefined) {
-    answers.rust.set(line.done, line.answer);
-    waiting.get(line.done)?.();
-  }
-});
-/** Asks one server with both clients. */
-async function askBoth(one) {
+const client = rust(program);
+await each(chosen, WRONG ? 16 : chosen.length, async (one) => {
   const { url, ...rest } = one;
-  const done = new Promise((resolve) => waiting.set(one.name, resolve));
-  child.stdin.write(`${JSON.stringify({ ...rest, url: url("rust") })}\n`);
+  const answered = client.ask({ ...rest, url: url("rust") });
   const context = { scenario: one.name, "user.id": "u" };
-  answers.ts.set(one.name, await logging.runWithLogContext(context, () => ask(one)));
-  await done;
-}
-// So few at once that none runs out of time for the others.
-const queue = [...chosen];
-const AT_ONCE = WRONG ? 16 : queue.length;
-const worker = async () => {
-  for (let one = queue.shift(); one; one = queue.shift()) await askBoth(one);
-};
-await Promise.all(Array.from({ length: AT_ONCE }, worker));
-child.stdin.end();
-await ended;
+  answers.ts.set(one.name, await runWithLogContext(context, () => ask(one)));
+  answers.rust.set(one.name, await answered);
+});
+await client.end();
 
-let different = 0;
 const seen = {};
-const same = (name, what, ts, rust) => {
-  const plain = (value) => JSON.parse(JSON.stringify(value ?? null));
-  if (isDeepStrictEqual(plain(ts), plain(rust))) return;
-  different += 1;
-  const show = (value) => JSON.stringify(value)?.slice(0, 1_500);
-  console.log(`${name}: ${what}\n  ts   ${show(ts)}\n  rust ${show(rust)}`);
-};
-const sorted = (list) => (list ?? []).map((one) => JSON.stringify(one)).sort();
 for (const { name, host } of chosen) {
   const ts = answers.ts.get(name);
   const rust = answers.rust.get(name);
@@ -231,5 +138,5 @@ for (const { name, host } of chosen) {
       ?.filter(({ body }) => body?.method !== "notifications/cancelled");
   same(name, "asked", sorted(asked("ts")), sorted(asked("rust")));
 }
-console.log(`${chosen.length} servers, ${JSON.stringify(seen)}, ${different} different`);
-process.exit(different ? 1 : 0);
+console.log(`${chosen.length} servers, ${JSON.stringify(seen)}, ${differences.count} different`);
+process.exit(differences.count ? 1 : 0);

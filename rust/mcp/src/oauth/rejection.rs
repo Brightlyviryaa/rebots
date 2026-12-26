@@ -42,7 +42,7 @@ pub async fn read(answer: &mut Answer) -> Option<Rejection> {
 impl Rejection {
     /// Whether the server registers no client like this one, whatever else is tried.
     pub fn registers_none(&self) -> bool {
-        let said = self.description.to_ascii_lowercase();
+        let said = js::trim(&self.description).to_ascii_lowercase();
         let said = said.strip_suffix('.').unwrap_or(&said);
         self.code == "invalid_client_metadata"
             && [

@@ -140,7 +140,7 @@ fn is_understood(value: &Value) -> bool {
 async fn is_supported(wire: &Wire) -> Option<bool> {
     // Asking must not begin a new sign-in, only use the one there is.
     let token = match &wire.sign_in {
-        Some(sign_in) => sign_in.token().await.ok()?,
+        Some(sign_in) => sign_in.token().await,
         None => None,
     };
     let mut headers: HeaderMap = wire.fetcher.given().iter().cloned().collect();

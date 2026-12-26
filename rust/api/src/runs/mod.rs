@@ -2,6 +2,7 @@
 //! `run-wakeup.ts` beside it.
 
 pub mod ended;
+pub mod stop;
 pub mod superseded;
 
 use rakazo_core::failure::Failure;

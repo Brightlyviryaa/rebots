@@ -141,8 +141,9 @@ const BILLED: [&str; 5] = [
 /// Parts of the contract the TypeScript API still answers wherever organizations pay.
 const BILLED_PARTS: [&str; 3] = ["accessGrants/", "billing/", "cloudComputers/"];
 /// Events for a product analytics provider, which the TypeScript API still sends.
-const TRACKED: [&str; 21] = [
+const TRACKED: [&str; 22] = [
     "analytics/",
+    "bots/archive",
     "bots/create",
     "bots/duplicate",
     "bots/importCreate",
@@ -180,8 +181,9 @@ const PUSHED: [&str; 4] = [
     "notifications/registerWorkActivityStarts",
     "notifications/unregisterPush",
 ];
-/// Says what a bot may do in meetings, which the TypeScript API still knows where they are on.
-const MEETING: [&str; 2] = ["bots/get", "bots/setAccess"];
+/// Says or changes what a bot does in meetings, which the TypeScript API still knows where they
+/// are on.
+const MEETING: [&str; 3] = ["bots/archive", "bots/get", "bots/setAccess"];
 /// Signs in to a site in a protected browser, which only the TypeScript API can open.
 const PROTECTED: &str = "organizations/vault/signIn";
 /// Procedures that answer what this server offers the person. The TypeScript API still knows it
@@ -218,7 +220,7 @@ const NOT_SOLD: [&str; 4] = [
 
 /// Procedures that read or store a secret where another store than the database keeps them, which
 /// the TypeScript API still does.
-const SEALED: [&str; 47] = [
+const SEALED: [&str; 48] = [
     "bootstrap",
     "bots/create",
     "bots/createFromTemplate",
@@ -236,6 +238,7 @@ const SEALED: [&str; 47] = [
     "capabilities/pluginPreview",
     "capabilities/remove",
     "externalConversations/answer",
+    "groups/remove",
     "me",
     "memory/connectProvider",
     "memory/disconnectProvider",
@@ -288,6 +291,8 @@ const COMMANDS: [&str; 3] = ["bots/importCreate", "bots/importMany", "bots/impor
 
 /// Files in object storage, which the TypeScript API still reads and writes.
 const STORED: &str = "artifacts/";
+/// Procedures that delete such files with what they are of.
+const STORED_WITH: [&str; 2] = ["groups/remove", "threads/clear"];
 
 /// Procedures that may set what a routine watches, for which the TypeScript API still asks the
 /// bot's apps and its computer.
@@ -367,6 +372,7 @@ impl Rpc {
             let part = SOLD.iter().any(|part| path.starts_with(part));
             part && !NOT_SOLD.contains(&path)
         };
+        let stored = path.starts_with(STORED) || STORED_WITH.contains(&path);
         let sells = site.billing || site.sells_models;
         let offers = OFFERS.contains(&path) && (sells || site.meetings || site.payment_wallet);
         let elsewhere = site.billing && billed()
@@ -378,7 +384,7 @@ impl Rpc {
             || site.apns && PUSHED.contains(&path)
             || site.meetings && MEETING.contains(&path)
             || site.protected_browser && path == PROTECTED
-            || site.object_storage && path.starts_with(STORED)
+            || site.object_storage && stored
             || site.command_servers && COMMANDS.contains(&path)
             || site.secrets_elsewhere && sealed();
         self.handlers.contains_key(path) && !elsewhere

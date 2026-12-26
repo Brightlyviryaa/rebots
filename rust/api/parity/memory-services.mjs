@@ -1,7 +1,9 @@
 // Stands in for the services that bots can remember in, in their clouds and as servers that members
 // run. What one does is the last word of the key it is sent, or of the bank it is asked for.
+
 import { plainlyAsked } from "../../mcp/parity/asked.mjs";
 import { failed, json, said, text, usual } from "../../mcp/parity/server.mjs";
+import { ago } from "./world.mjs";
 
 const CLOUDS = {
   "api.supermemory.ai": "supermemory",
@@ -175,4 +177,15 @@ export function askedOf(world) {
   const answered = others.filter(({ headers }) => headers.accept !== "text/event-stream");
   const all = [...answered, ...plainlyAsked(brains)].map((line) => JSON.stringify(line));
   return all.map((line) => line.replace(PROBE, "<uuid>").replaceAll(world.tag, "world")).sort();
+}
+
+/** Has the bots of `space` remember in a service whose keys nobody can read. */
+export async function remembers(world, space, person) {
+  const of = { spaceId: world.id(space), userId: world.id(person) };
+  const id = world.id(`memory-of-${space}`);
+  await world.insert("secrets", { id, ...of, kind: "memory-provider", ciphertext: "x" });
+  await world.insert("space_memory_configs", {
+    ...{ id: world.id(`memory-config-of-${space}`), ...of, secretId: id },
+    ...{ provider: "supermemory", settings: "{}", updatedAt: ago(1) },
+  });
 }

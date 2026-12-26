@@ -14,6 +14,7 @@ use crate::models::outside::Asker;
 use crate::rpc::Call;
 use crate::rpc::error::{Error, Refused};
 use crate::spaces::overrides::Holder;
+pub use kept::serves;
 use kept::{Changes, Saved, Unread};
 
 /// The copy that a call is about, which only the owner of a Space may change there: it holds what

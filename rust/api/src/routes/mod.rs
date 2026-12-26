@@ -124,6 +124,13 @@ pub fn given<'a>(input: &'a Value, name: &str) -> &'a str {
     input.at(name).as_str().unwrap_or_default()
 }
 
+/// The texts of a list the contract says holds text.
+pub fn texts<'a>(list: &'a Value, part: impl Fn(&'a Value) -> &'a Value) -> Vec<String> {
+    let texts = list.as_array().unwrap_or_default().iter();
+    let texts = texts.filter_map(|item| part(item).as_str());
+    texts.map(str::to_owned).collect()
+}
+
 /// The pattern that finds text holding these words as they are.
 fn holding(words: &str) -> String {
     let words = words.replace('\\', r"\\");

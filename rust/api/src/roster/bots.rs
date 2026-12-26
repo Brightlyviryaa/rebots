@@ -9,7 +9,7 @@ use rakazo_db::Row;
 use rakazo_db::query::Queries;
 use rakazo_db::value::{Param, Timestamp};
 
-use super::{Run, STATE, State, active_runs, avatar_set, busy, may_edit, previews};
+use super::{NO_THREAD, Run, STATE, State, active_runs, avatar_set, busy, may_edit, previews};
 use crate::bots::instructions::HISTORY;
 use crate::bots::{self, tools};
 use crate::routes::{moment, space_owner, text};
@@ -215,7 +215,7 @@ fn computer_mode(scope: Option<&str>) -> Result<&'static str, Failure> {
 impl Seen<'_> {
     fn shown(&self, bot: &Bot) -> Result<Value, Error> {
         let row = &bot.row;
-        let thread = bot.thread.as_deref().ok_or(Error::Missing)?;
+        let thread = bot.thread.as_deref().ok_or(NO_THREAD)?;
         let flag = |at: usize| Ok::<Value, Error>(row.try_get::<_, bool>(at)?.into());
         let runs = self.runs.get(&bot.id).map_or(&[][..], Vec::as_slice);
         let here = || runs.iter().filter(|run| run.thread == thread);

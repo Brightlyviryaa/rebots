@@ -1,25 +1,30 @@
-//! Group chats. Mirrors part of `groups` in `apps/api/src/routes/bots.ts`; what reads messages or
-//! stops work stays with the TypeScript API until runs and chats are answered here.
+//! Group chats. Mirrors `groups` in `apps/api/src/routes/bots.ts`.
 
 use rakazo_contract::value::Value;
 use rakazo_core::js::{prefix, trim};
 use rakazo_core::names::is_readable;
 use rakazo_db::query::Queries;
 
-use super::given;
+use super::{given, ok, texts};
+use crate::memory::providers;
+use crate::roster::group_changes as changes;
 use crate::roster::groups::{self, Which};
 use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 use crate::threads::messages::Reader;
 use crate::threads::pages::{self, Asked};
 
-pub const PROCEDURES: [(&str, Handler); 6] = procedures![
+pub const PROCEDURES: [(&str, Handler); 10] = procedures![
+    "groups/archive" => archive,
     "groups/create" => create,
     "groups/duplicate" => duplicate,
     "groups/exists" => exists,
     "groups/get" => get,
     "groups/list" => list,
     "groups/listArchived" => list_archived,
+    "groups/remove" => remove,
+    "groups/restore" => restore,
+    "groups/update" => update,
 ];
 
 async fn list(call: Call, _: Value) -> Result<Value, Error> {
@@ -49,13 +54,6 @@ async fn exists(call: Call, input: Value) -> Result<Value, Error> {
     Ok(call.db.first(sql, &params).await?.is_some().into())
 }
 
-/// The texts of a list the contract says holds text.
-fn texts<'a>(list: &'a Value, part: impl Fn(&'a Value) -> &'a Value) -> Vec<String> {
-    let texts = list.as_array().unwrap_or_default().iter();
-    let texts = texts.filter_map(|item| part(item).as_str());
-    texts.map(str::to_owned).collect()
-}
-
 async fn create(call: Call, input: Value) -> Result<Value, Error> {
     let bots = texts(input.at("botIds"), |bot| bot);
     groups::create(&call, given(&input, "name"), &bots).await
@@ -71,4 +69,26 @@ async fn duplicate(call: Call, input: Value) -> Result<Value, Error> {
         false => String::new(),
     };
     groups::create(&call, &name, &bots).await
+}
+
+async fn update(call: Call, input: Value) -> Result<Value, Error> {
+    Box::pin(changes::update(&call, &input)).await
+}
+
+async fn archive(call: Call, input: Value) -> Result<Value, Error> {
+    changes::archive(&call, given(&input, "groupId")).await?;
+    Ok(ok())
+}
+
+async fn restore(call: Call, input: Value) -> Result<Value, Error> {
+    changes::restore(&call, given(&input, "groupId")).await?;
+    Ok(ok())
+}
+
+async fn remove(call: Call, input: Value) -> Result<Value, Error> {
+    if providers::serves(&call).await? {
+        return Err(Error::Elsewhere);
+    }
+    Box::pin(changes::remove(&call, given(&input, "groupId"))).await?;
+    Ok(ok())
 }

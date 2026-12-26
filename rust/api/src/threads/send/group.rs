@@ -10,10 +10,11 @@ use rakazo_db::value::{Param, Timestamp};
 
 use super::bot::Active;
 use super::files::{Files, Place};
-use super::{Done, Given, Post, no_model};
+use super::{Done, Given, Post, Run, Said, no_model};
 use crate::roster::ACTIVE;
 use crate::rpc::Call;
 use crate::rpc::error::Error;
+use crate::runs::stop::{Part, stop};
 use crate::runs::superseded;
 use crate::threads::asks::question;
 use crate::threads::target::Target;
@@ -71,16 +72,25 @@ pub async fn recipients_of(
     Ok(found.bots)
 }
 
-/// Whether one of the group's bots, or a helper one started, is at work.
-async fn is_at_work(post: &Post<'_>, bots: &[String]) -> Result<bool, Error> {
+/// A run of one of the group's bots, or of a helper one started, that is under way, and its bot.
+async fn at_work(post: &Post<'_>, bots: &[String]) -> Result<Option<(Run, String)>, Error> {
     let sql = format!(
-        r#"SELECT 1 FROM "runs" AS run WHERE run."status" IN {ACTIVE}
+        r#"SELECT run."id", run."taskId", run."botId" FROM "runs" AS run WHERE run."status" IN {ACTIVE}
             AND (run."threadId" = $1 AND run."botId" = ANY($2) OR run."trigger" = 'helper'
                 AND EXISTS (SELECT 1 FROM "messages" AS source
-                    WHERE source."id" = run."sourceMessageId" AND source."threadId" = $1)) LIMIT 1"#
+                    WHERE source."id" = run."sourceMessageId" AND source."threadId" = $1))
+        ORDER BY run."createdAt", run."id" LIMIT 1"#
     );
     let params: [&dyn Param; 2] = [&post.reader.thread, &bots];
-    Ok(post.tx.first(&sql, &params).await?.is_some())
+    let Some(row) = post.tx.first(&sql, &params).await? else {
+        return Ok(None);
+    };
+    let run = Run {
+        id: row.try_get(0)?,
+        task: row.try_get(1)?,
+        is_due: false,
+    };
+    Ok(Some((run, row.try_get(2)?)))
 }
 
 /// The sender's latest run that waits for words. A message to nobody answers only that one.
@@ -146,9 +156,24 @@ pub async fn send(post: &Post<'_>, id: &str) -> Result<Option<Done>, Error> {
     if routines.is_empty()
         && given.quotes.is_none()
         && given.stops()
-        && is_at_work(post, &bots).await?
+        && let Some((run, bot)) = at_work(post, &bots).await?
     {
-        return Err(Error::Elsewhere);
+        // As the button does, for everyone.
+        group::touch(tx, id).await?;
+        let said = Said {
+            people: None,
+            ..said
+        };
+        let runs = vec![run];
+        let event = post.tell(&said, &bot, None, Some(&runs)).await?;
+        let stopped = stop(call, tx, reader.thread, Part::All(&bots, Some(&bot))).await?;
+        return Ok(Some(Done {
+            said,
+            event,
+            runs,
+            routines,
+            stopped: Some(stopped),
+        }));
     }
     if post.lacks_model {
         return Err(no_model());
@@ -230,5 +255,6 @@ pub async fn send(post: &Post<'_>, id: &str) -> Result<Option<Done>, Error> {
         event,
         runs,
         routines,
+        stopped: None,
     }))
 }

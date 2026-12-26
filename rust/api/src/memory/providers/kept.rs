@@ -172,6 +172,16 @@ pub async fn has_own(call: &Call) -> Result<bool, Error> {
     Ok(row.is_some())
 }
 
+/// Whether what is said in the Space is kept with a provider too: its own, or its owner's.
+pub async fn serves(call: &Call) -> Result<bool, Error> {
+    let system = call.services.db.system("find a Space's memory provider");
+    let sql = r#"SELECT 1 WHERE EXISTS (SELECT 1 FROM "space_memory_configs" WHERE "spaceId" = $1)
+        OR EXISTS (SELECT 1 FROM "secrets" AS secret JOIN "space_members" AS owner ON owner."userId" = secret."userId"
+            WHERE owner."spaceId" = $1 AND owner."role" = 'owner' AND secret."kind" = $2)"#;
+    let params: [&dyn Param; 2] = [&call.actor.space_id, &OF_ACCOUNT];
+    Ok(system.first(sql, &params).await?.is_some())
+}
+
 /// The account's connection, or its row where that holds none.
 pub async fn of_account(call: &Call) -> Result<Result<Option<Saved>, Unread>, Error> {
     let sql = format!(

@@ -96,6 +96,16 @@ impl Signals {
         }));
     }
 
+    /// Has a person's open apps look again at who is calling them.
+    pub fn calls_changed(&self, user_id: &str) {
+        let signals = self.clone();
+        let topic = format!("incoming-calls:{user_id}");
+        self.tasks.spawn(inherit(async move {
+            // They look again by themselves too.
+            let _ = signals.publish(&topic, "").await;
+        }));
+    }
+
     /// Shows an alert in a person's open apps.
     pub async fn alert(&self, user_id: &str, alert: &serde_json::Value) -> Result<(), Error> {
         let topic = format!("chat-alerts:{user_id}");

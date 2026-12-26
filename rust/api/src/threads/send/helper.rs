@@ -104,5 +104,6 @@ pub async fn send(post: &Post<'_>, target: &Target) -> Result<Done, Error> {
         event,
         runs,
         routines: Vec::new(),
+        stopped: None,
     })
 }

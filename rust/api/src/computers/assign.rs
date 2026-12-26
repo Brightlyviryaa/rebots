@@ -91,7 +91,12 @@ async fn team_owner(call: &Call, tx: &Transaction) -> Result<String, Error> {
 
 /// Refuses one more computer than a person may have in use, in all their Spaces together. Holds
 /// off anything else that would bring one into use until the transaction ends.
-async fn assert_room(tx: &Transaction, person: &str, key: &str, most: i64) -> Result<(), Error> {
+pub async fn assert_room(
+    tx: &Transaction,
+    person: &str,
+    key: &str,
+    most: i64,
+) -> Result<(), Error> {
     // Another seed than the one Spaces are locked with.
     let lock = "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))::text";
     tx.rows(lock, &[&person]).await?;

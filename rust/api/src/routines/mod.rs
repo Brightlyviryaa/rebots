@@ -8,6 +8,7 @@ pub mod from_page;
 pub mod history;
 pub mod notice;
 pub mod press;
+pub mod resume;
 mod timing;
 pub mod views;
 
@@ -15,7 +16,7 @@ use rakazo_contract::value::Value;
 use rakazo_core::client_error::{ClientError, Kind};
 use rakazo_db::Row;
 use rakazo_db::error::Error as DatabaseError;
-use rakazo_db::query::{Options, Queries};
+use rakazo_db::query::{Options, Queries, Transaction};
 use rakazo_db::value::{Param, Timestamp};
 use serde_json::Map;
 
@@ -231,17 +232,22 @@ fn job(routine: &str) -> String {
 
 /// Asks for the routine's next run, in place of the one asked for before.
 pub async fn wake(services: &Services, routine: &str, at: Timestamp) -> Result<(), DatabaseError> {
+    let system = services.db.system("wake a routine");
+    let tx = system.begin(Options::default()).await?;
+    wake_in(&tx, routine, at).await?;
+    tx.commit().await
+}
+
+/// The same with what else a transaction changes.
+async fn wake_in(tx: &Transaction, routine: &str, at: Timestamp) -> Result<(), DatabaseError> {
     let payload: Map<String, serde_json::Value> = [
         ("routineId".into(), routine.into()),
         ("scheduledFor".into(), at.iso().into()),
     ]
     .into_iter()
     .collect();
-    let system = services.db.system("wake a routine");
-    let tx = system.begin(Options::default()).await?;
     let key = job(routine);
-    jobs::enqueue(&tx, Job::new("routine.wakeup", payload, &key, at)).await?;
-    tx.commit().await
+    jobs::enqueue(tx, Job::new("routine.wakeup", payload, &key, at)).await
 }
 
 /// Takes back the run that waits, if one does.

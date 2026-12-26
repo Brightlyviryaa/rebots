@@ -26,11 +26,6 @@ pub const PROCEDURES: [(&str, Handler); 7] = procedures![
 
 const MOST_LISTED: i64 = 200;
 
-fn changed(call: &Call) {
-    let signals = &call.services.signals;
-    signals.space_changed("deployment:model", "botTemplates");
-}
-
 async fn templates(call: Call, _: Value) -> Result<Value, Error> {
     list(&call).await
 }
@@ -45,7 +40,7 @@ async fn sharing(call: Call, input: Value) -> Result<Value, Error> {
 
 async fn send(call: Call, input: Value) -> Result<Value, Error> {
     let share = sharing::send(&call, &input).await?;
-    changed(&call);
+    sharing::changed(&call);
     Ok(share)
 }
 
@@ -79,7 +74,7 @@ async fn unshare(call: Call, input: Value) -> Result<Value, Error> {
     let sql = r#"DELETE FROM "bot_template_shares" WHERE "botId" = $1"#;
     tx.execute(sql, &[&bot]).await?;
     tx.commit().await?;
-    changed(&call);
+    sharing::changed(&call);
     Ok(ok())
 }
 
@@ -144,6 +139,6 @@ async fn review(call: Call, input: Value) -> Result<Value, Error> {
     let row = row.ok_or(Error::Missing)?;
     tx.commit().await?;
     let share = required(&call, &row)?;
-    changed(&call);
+    sharing::changed(&call);
     Ok(share)
 }

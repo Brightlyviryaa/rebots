@@ -33,6 +33,7 @@ macro_rules! screenshots {
         'image/webp;profile=step-screenshot', 'image/gif;profile=step-screenshot'"
     };
 }
+pub const SCREENSHOTS: &str = screenshots!();
 /// What people manage.
 pub const OWN: &str = concat!(r#"file."mimeType" NOT IN ("#, screenshots!(), ")");
 /// What lists show. The page of an app in a chat is a file only for its card there.
@@ -132,7 +133,7 @@ fn elsewhere() -> Failure {
 }
 
 /// Deletes what a file holds. A transcript goes with its meeting.
-async fn discard(call: &Call, key: &str) -> Result<(), Failure> {
+pub async fn discard(call: &Call, key: &str) -> Result<(), Failure> {
     if key.starts_with(TRANSCRIPT) {
         return Ok(());
     }

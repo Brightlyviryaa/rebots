@@ -39,6 +39,7 @@ use crate::routes::native_device::device_of;
 use crate::rpc::Call;
 use crate::rpc::error::{Error, Refused};
 use crate::runs;
+use crate::runs::stop::Stopped;
 use crate::spaces::assert_works;
 
 /// How much text one message takes, in UTF-16 units.
@@ -212,6 +213,8 @@ struct Done {
     event: i32,
     runs: Vec<Run>,
     routines: Vec<String>,
+    /// The work it stopped.
+    stopped: Option<Stopped>,
 }
 
 fn no_model() -> Error {
@@ -431,6 +434,16 @@ async fn dispatch(
             return sent.map(Some).ok_or(error);
         }
     };
+    let sent = Sent {
+        seq: done.said.message.seq,
+        runs: (done.runs.iter())
+            .map(|run| (run.id.clone(), run.task.clone()))
+            .collect(),
+    };
+    if let Some(stopped) = done.stopped {
+        stopped.finish(call).await?;
+        return Ok(Some(sent));
+    }
     let signals = &call.services.signals;
     signals.thread_changed(reader.thread, done.event);
     for run in &done.routines {
@@ -443,9 +456,5 @@ async fn dispatch(
         signals.space_changed(reader.space, "runs");
     }
     alerts::tell(call, &reader, given, &done.said);
-    let runs = done.runs.into_iter().map(|run| (run.id, run.task));
-    Ok(Some(Sent {
-        seq: done.said.message.seq,
-        runs: runs.collect(),
-    }))
+    Ok(Some(sent))
 }

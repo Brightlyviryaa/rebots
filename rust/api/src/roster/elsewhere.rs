@@ -12,7 +12,7 @@ use rakazo_db::Row;
 use rakazo_db::query::{Queries, Scoped};
 use rakazo_db::value::Param;
 
-use super::{STATE, State, active_runs, avatar_set, busy, may_edit, previews};
+use super::{NO_THREAD, STATE, State, active_runs, avatar_set, busy, may_edit, previews};
 use crate::bots::{add_member_threads, visible};
 use crate::routes::{moment, text};
 use crate::rpc::Call;
@@ -108,7 +108,7 @@ pub async fn bots(call: &Call, db: &Scoped, places: &Places<'_>) -> Result<Vec<V
     )?;
     let shown = bots.iter().map(|bot| {
         let row = &bot.row;
-        let thread = bot.thread.as_deref().ok_or(Error::Missing)?;
+        let thread = bot.thread.as_deref().ok_or(NO_THREAD)?;
         let runs = runs.get(&bot.id).map_or(&[][..], Vec::as_slice);
         let here = || busy(runs.iter().filter(|run| run.thread == thread));
         let status = if bot.private { here() } else { busy(runs) };
@@ -187,7 +187,7 @@ pub async fn conversations(
             held."automatedSenderPolicies", held."updatedAt", thread."id", coalesce(state."unread", false)
         FROM "external_conversations" AS held
         JOIN "bots" AS bot ON bot."id" = held."botId" AND bot."archivedAt" IS NULL
-        JOIN "threads" AS thread ON thread."externalConversationId" = held."id"
+        LEFT JOIN "threads" AS thread ON thread."externalConversationId" = held."id"
         LEFT JOIN "thread_reads" AS state ON state."threadId" = thread."id" AND state."userId" = $2
         WHERE held."spaceId" = ANY($1) AND (held."spaceId" = ANY($3) OR {})
         ORDER BY held."updatedAt" DESC, held."id""#,
@@ -195,9 +195,15 @@ pub async fn conversations(
     );
     let params: [&dyn Param; 3] = [&places.ids, user, &places.owned];
     let rows = db.rows(&sql, &params).await?;
-    let column = |at: usize| rows.iter().map(move |row| Ok(row.try_get(at)?));
-    let ids = column(0).collect::<Result<Vec<String>, Error>>()?;
-    let threads = column(10).collect::<Result<Vec<String>, Error>>()?;
+    let ids = rows.iter().map(|row| Ok(row.try_get(0)?));
+    let ids = ids.collect::<Result<Vec<String>, Error>>()?;
+    let threads = rows.iter().map(|row| {
+        let thread: Option<String> = row.try_get(10)?;
+        thread.ok_or(Error::NotFound(
+            "External conversation is missing its thread",
+        ))
+    });
+    let threads = threads.collect::<Result<Vec<_>, _>>()?;
     let (mut senders, mut newest) = tokio::try_join!(
         automated(db, &ids),
         previews::newest(&call.services, db, &threads),

@@ -595,7 +595,8 @@ export const steps = [
   end("azure", 2),
   end("xai", 5),
   call("models/disconnect", "leaver", { provider: "groq" }),
-  call("models/disconnect", "leaver", { provider: "openai-codex" }),
+  // Several sign-ins end, in no particular order.
+  call("models/disconnect", "leaver", { provider: "openai-codex" }, { unorderedLog: true }),
   call("models/disconnect", "leaver", { provider: "openai" }),
   call("models/disconnect", "leaver", {}),
   call("models/credentials", "leaver", undefined, { name: "what is left", unorderedLog: true }),

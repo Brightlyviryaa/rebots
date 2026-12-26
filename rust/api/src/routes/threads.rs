@@ -1,4 +1,4 @@
-//! Chats. Stopping work and the live chat itself are still the TypeScript API's.
+//! Chats. The live chat itself is still the TypeScript API's.
 
 use rakazo_contract::value::{Object, Value};
 use rakazo_core::js::json_text;
@@ -10,8 +10,11 @@ use rakazo_db::row_id;
 use rakazo_db::value::{Param, Timestamp};
 
 use super::{given, ok};
+use crate::bots::assert_changeable;
+use crate::memory::providers;
 use crate::rpc::error::{Error, Refused};
 use crate::rpc::{Call, Handler, procedures};
+use crate::runs::stop::{Part, stop_now};
 use crate::stored::StoredShape;
 use crate::threads::answer::{self, Answer};
 use crate::threads::blocks::{Blocks, kind, may_read, present};
@@ -19,15 +22,16 @@ use crate::threads::messages::Reader;
 use crate::threads::pages::{self, Asked};
 use crate::threads::target::{Chat, Target};
 use crate::threads::{
-    cart, diagnosis, export, follow_up, pictures, pins, react, reads, retry, send, snapshot,
+    cart, clear, diagnosis, export, follow_up, pictures, pins, react, reads, retry, send, snapshot,
     tool_questions,
 };
 
-pub const PROCEDURES: [(&str, Handler); 25] = procedures![
+pub const PROCEDURES: [(&str, Handler); 28] = procedures![
     "threads/addCartItem" => add_cart_item,
     "threads/answer" => answer,
     "threads/answerToolQuestion" => answer_tool_question,
     "threads/cart" => cart,
+    "threads/clear" => clear,
     "threads/clearCart" => clear_cart,
     "threads/codeModeActivity" => code_mode_activity,
     "threads/diagnose" => diagnose,
@@ -49,6 +53,8 @@ pub const PROCEDURES: [(&str, Handler); 25] = procedures![
     "threads/skipImage" => skip_image,
     "threads/snooze" => snooze,
     "threads/startSideChat" => start_side_chat,
+    "threads/stop" => stop,
+    "threads/stopHelper" => stop_helper,
 ];
 
 const SCRIPTS: StoredShape<'static> = StoredShape {
@@ -405,4 +411,42 @@ async fn retry(call: Call, input: Value) -> Result<Value, Error> {
     let target = Target::get(&call, &input).await?;
     let run = retry::again(&call, &target, given(&input, "runId")).await?;
     Ok(present([("runId", run.into())]).into())
+}
+
+/// Empties a chat. Where it is everyone's, that takes who may change its bot.
+async fn clear(call: Call, input: Value) -> Result<Value, Error> {
+    let target = Target::get(&call, &input).await?;
+    let sql = r#"SELECT "memberUserId" FROM "threads" WHERE "id" = $1"#;
+    let row = call.db.first(sql, &[&target.thread]).await?;
+    let member: Option<String> = row.ok_or(Error::Missing)?.try_get(0)?;
+    if member.is_none() {
+        if let Chat::Bot(bot) = &target.chat {
+            assert_changeable(&call.db, &call.actor, &bot.id).await?;
+        }
+        // Another service has to forget it too, which only the TypeScript API can ask it to.
+        if providers::serves(&call).await? {
+            return Err(Error::Elsewhere);
+        }
+    }
+    Box::pin(clear::clear(&call, &target, member.as_deref())).await?;
+    Ok(ok())
+}
+
+/// Stops all that goes on in a chat.
+async fn stop(call: Call, input: Value) -> Result<Value, Error> {
+    let target = Target::get(&call, &input).await?;
+    let bots = match &target.chat {
+        Chat::Bot(bot) => vec![bot.id.clone()],
+        Chat::Group { members, .. } => members.iter().map(|member| member.bot.clone()).collect(),
+    };
+    stop_now(&call, &target.thread, Part::All(&bots, None)).await?;
+    Ok(ok())
+}
+
+/// Stops the helper whose card this is.
+async fn stop_helper(call: Call, input: Value) -> Result<Value, Error> {
+    let target = Target::get(&call, &input).await?;
+    let card = given(&input, "messageId");
+    stop_now(&call, &target.thread, Part::Helper(card)).await?;
+    Ok(ok())
 }

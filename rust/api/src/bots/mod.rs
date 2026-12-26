@@ -2,6 +2,7 @@
 //! `packages/db/src/bots/bot-repository.ts`, `bot-access.ts` and `member-threads.ts`.
 
 pub mod access;
+pub mod archive;
 pub mod change;
 pub mod create;
 pub mod import;
@@ -227,6 +228,27 @@ pub async fn assert_can_change(
         return Ok(());
     } else {
         "You don't have permission to edit this bot."
+    };
+    Err(refused(Kind::Forbidden, message))
+}
+
+/// Refuses a member who may not decide about the bot as a whole: anyone but its creator and the
+/// Space's owners. A bot they cannot see is missing.
+pub async fn assert_manageable(
+    db: &impl Queries,
+    actor: &Actor,
+    bot_id: &str,
+    bot: &Control,
+) -> Result<(), Error> {
+    if bot.user_id == actor.user_id || is_owner(db, &actor.space_id, &actor.user_id).await? {
+        return Ok(());
+    }
+    if bot.selected {
+        bot.role_of(db, actor, bot_id).await?;
+    }
+    let message = match bot.private {
+        true => "Only this bot's creator or a Space owner can change this bot's settings.",
+        false => "Only this bot's owner or a Space owner can perform this action.",
     };
     Err(refused(Kind::Forbidden, message))
 }

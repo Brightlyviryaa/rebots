@@ -5,6 +5,7 @@ pub mod answer;
 pub mod asks;
 pub mod blocks;
 pub mod cart;
+pub mod clear;
 pub mod diagnosis;
 pub mod export;
 pub mod follow_up;
@@ -91,6 +92,24 @@ pub async fn is_visible(db: &impl Queries, actor: &Actor, thread: &str) -> Resul
 /// Adds an event, and answers its place in the chat. The chat stays locked until the transaction
 /// ends, so that events commit in their order.
 pub async fn append(db: &Database, tx: &Transaction, event: Event<'_>) -> Result<i32, Error> {
+    add(db, tx, event, false).await
+}
+
+/// The same for what a run left behind, which may have been cancelled since.
+pub async fn append_after_end(
+    db: &Database,
+    tx: &Transaction,
+    event: Event<'_>,
+) -> Result<i32, Error> {
+    add(db, tx, event, true).await
+}
+
+async fn add(
+    db: &Database,
+    tx: &Transaction,
+    event: Event<'_>,
+    is_over: bool,
+) -> Result<i32, Error> {
     let Event {
         space_id,
         thread_id,
@@ -118,10 +137,10 @@ pub async fn append(db: &Database, tx: &Transaction, event: Event<'_>) -> Result
     // A run that was cancelled meanwhile adds nothing more, except that it was.
     let sql = r#"INSERT INTO "events" ("id", "spaceId", "threadId", "botId", "seq", "type", "payload", "createdAt", "runId")
         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9 WHERE $9::text IS NULL OR EXISTS (SELECT 1 FROM "runs"
-            WHERE "id" = $9 AND ("status" = 'cancelled') = ($6 = 'run.cancelled'))"#;
+            WHERE "id" = $9 AND ($10 OR ("status" = 'cancelled') = ($6 = 'run.cancelled')))"#;
     let now = Timestamp::now();
-    let params: [&dyn Param; 9] = [
-        &id, &space_id, &thread_id, &bot_id, &seq, &kind, &payload, &now, &run_id,
+    let params: [&dyn Param; 10] = [
+        &id, &space_id, &thread_id, &bot_id, &seq, &kind, &payload, &now, &run_id, &is_over,
     ];
     if tx.execute(sql, &params).await? == 0 {
         let message = "Run cannot write thread history";

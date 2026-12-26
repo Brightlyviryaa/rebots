@@ -270,7 +270,11 @@ async fn choose<'a>(
 
 /// Ends that a bot joins the meetings of anyone who may no longer use it, but `kept`. A provider of
 /// meetings that is off now still cleans up what it booked once it is back, so that waits as a job.
-async fn release_calendars(tx: &Transaction, bot_id: &str, kept: &[String]) -> Result<(), Error> {
+pub async fn release_calendars(
+    tx: &Transaction,
+    bot_id: &str,
+    kept: &[String],
+) -> Result<(), Error> {
     let system = tx
         .elevate("release calendar rules for members losing bot access")
         .await?;

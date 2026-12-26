@@ -12,9 +12,9 @@ use rakazo_db::query::Queries;
 use rakazo_db::value::Timestamp;
 use uuid::Uuid;
 
-use super::{given, text};
+use super::{given, ok, text};
 use crate::auth::session::Actor;
-use crate::bots;
+use crate::bots::{self, archive, sharing};
 use crate::inbox::GROUP_MIN;
 use crate::roster::bots::{self as roster, Which};
 use crate::rpc::error::Error;
@@ -28,14 +28,30 @@ pub fn all() -> impl Iterator<Item = (&'static str, Handler)> {
     own.chain(webhook_keys::PROCEDURES)
 }
 
-const PROCEDURES: [(&str, Handler); 6] = procedures![
+const PROCEDURES: [(&str, Handler); 8] = procedures![
+    "bots/archive" => archive,
     "bots/browserEgress" => browser_egress,
     "bots/clearBrowserEgress" => clear_browser_egress,
     "bots/get" => get,
     "bots/list" => list,
     "bots/listArchived" => list_archived,
     "bots/removePreview" => remove_preview,
+    "bots/restore" => restore,
 ];
+
+async fn archive(call: Call, input: Value) -> Result<Value, Error> {
+    let bot = given(&input, "botId");
+    archive::archive(&call, bot).await?;
+    sharing::tell_of(&call, &[bot.to_owned()]).await?;
+    Ok(ok())
+}
+
+async fn restore(call: Call, input: Value) -> Result<Value, Error> {
+    let bot = given(&input, "botId");
+    archive::restore(&call, bot).await?;
+    sharing::tell_of(&call, &[bot.to_owned()]).await?;
+    Ok(ok())
+}
 
 /// Whether the bot's websites can go through its owner's computer, and how they are set to.
 async fn browser_egress(call: Call, input: Value) -> Result<Value, Error> {

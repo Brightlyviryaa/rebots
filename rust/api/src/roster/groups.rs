@@ -140,7 +140,7 @@ pub async fn read(
         }
         let space: &str = row.try_get(13)?;
         let thread: Option<String> = row.try_get(7)?;
-        let thread = thread.ok_or(Error::Missing)?;
+        let thread = thread.ok_or(Error::NotFound("Group is missing its thread"))?;
         let preview = previews::of_row(&call.services, row, 8, &thread, space).await?;
         let state = State::read(row, 10)?;
         let group = [
@@ -176,7 +176,7 @@ fn restricted() -> Error {
 }
 
 /// Refuses bots the member cannot see, archived ones, and ones only chosen people reach.
-async fn assert_open(call: &Call, bots: &[String]) -> Result<(), Error> {
+pub async fn assert_open(call: &Call, bots: &[String]) -> Result<(), Error> {
     let owner = space_owner(call).await?;
     let sql = format!(
         r#"SELECT bot."access" = 'selected' FROM "bots" AS bot
@@ -201,11 +201,24 @@ fn assert_each_open(rows: &[rakazo_db::Row], bots: &[String]) -> Result<(), Erro
 }
 
 /// Holds the bots, always in the same order, so none is archived or restricted meanwhile.
-async fn lock_bots(tx: &Transaction, actor: &Actor, bots: &[String]) -> Result<(), Error> {
+pub async fn lock_bots(tx: &Transaction, actor: &Actor, bots: &[String]) -> Result<(), Error> {
     let sql = r#"SELECT "access" = 'selected' FROM "bots"
         WHERE "id" = ANY($1) AND "spaceId" = $2 AND "archivedAt" IS NULL ORDER BY "id" FOR UPDATE"#;
     let rows = tx.rows(sql, &[&bots, &actor.space_id]).await?;
     assert_each_open(&rows, bots)
+}
+
+/// Puts the bots into the group in the order they are given.
+pub async fn add_members(tx: &Transaction, group: &str, bots: &[String]) -> Result<(), Error> {
+    let ids = bots.iter().map(|_| row_id::create());
+    let ids = ids.collect::<Result<Vec<_>, _>>()?;
+    // A millisecond apart, which keeps their order.
+    let sql = r#"INSERT INTO "chat_group_members" ("id", "groupId", "botId", "createdAt")
+        SELECT member."id", $2, member."bot", $4::timestamp + (member."at" - 1) * interval '1 millisecond'
+        FROM unnest($1::text[], $3::text[]) WITH ORDINALITY AS member("id", "bot", "at")"#;
+    let params: [&dyn Param; 4] = [&ids, &group, &bots, &Timestamp::now()];
+    tx.execute(sql, &params).await?;
+    Ok(())
 }
 
 /// Makes a group of the bots, in the order they are given: the first answers a message that names
@@ -228,13 +241,7 @@ pub async fn create(call: &Call, name: &str, bots: &[String]) -> Result<Value, E
         VALUES ($1, $2, $3, $4, $5, $5)"#;
     let params: [&dyn Param; 5] = [&id, space_id, user_id, &Name(name), &now];
     tx.execute(sql, &params).await?;
-    let ids = bots.iter().map(|_| row_id::create());
-    let ids = ids.collect::<Result<Vec<_>, _>>()?;
-    // A millisecond apart, which keeps their order.
-    let sql = r#"INSERT INTO "chat_group_members" ("id", "groupId", "botId", "createdAt")
-        SELECT member."id", $2, member."bot", $4::timestamp + (member."at" - 1) * interval '1 millisecond'
-        FROM unnest($1::text[], $3::text[]) WITH ORDINALITY AS member("id", "bot", "at")"#;
-    tx.execute(sql, &[&ids, &id, &bots, &now]).await?;
+    add_members(&tx, &id, bots).await?;
     let sql =
         r#"INSERT INTO "threads" ("id", "spaceId", "groupId", "userId") VALUES ($1, $2, $3, $4)"#;
     let params: [&dyn Param; 4] = [&row_id::create()?, space_id, &id, user_id];

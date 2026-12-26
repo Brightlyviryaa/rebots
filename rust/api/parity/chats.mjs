@@ -347,6 +347,11 @@ export const chats = ({ space, owner, all }) => {
 
 export const tables = ["runs", "tasks", "external_effects"];
 const OF = `JOIN "threads" AS chat ON chat."id" = m."threadId" WHERE chat."spaceId" LIKE $1`;
+const events = (
+  seq,
+) => `SELECT to_jsonb(m) - 'id' - 'payload' - 'runId' || jsonb_build_object('seq', ${seq}, 'run',
+      (SELECT jsonb_build_array(run."trigger", run."status", run."userId", run."createdAt") FROM "runs" AS run
+        WHERE run."id" = m."runId")) AS row FROM "events" AS m WHERE m."spaceId" LIKE $1`;
 export const queries = {
   // What was drawn is told apart by what it belongs to. How many tokens the id of a file gives
   // depends on the world's tag.
@@ -355,9 +360,7 @@ export const queries = {
         ELSE cardinality(m."searchTokens") END, 'run', (SELECT jsonb_build_array(run."trigger", run."status",
         run."sourceMessageId" = m."id", run."clientNonce" = 'send:' || m."id", run."userId", run."createdAt")
         FROM "runs" AS run WHERE run."id" = m."runId")) AS row FROM "messages" AS m ${OF}`,
-  events: `SELECT to_jsonb(m) - 'id' - 'payload' - 'runId' || jsonb_build_object('run',
-      (SELECT jsonb_build_array(run."trigger", run."status", run."userId", run."createdAt") FROM "runs" AS run
-        WHERE run."id" = m."runId")) AS row FROM "events" AS m WHERE m."spaceId" LIKE $1`,
+  events: events('m."seq"'),
   steering: `SELECT to_jsonb(m) - 'id' - 'messageId' || jsonb_build_object('seq', said."seq", 'chat', said."threadId")
       AS row FROM "steering_messages" AS m JOIN "messages" AS said ON said."id" = m."messageId"
       WHERE m."botId" LIKE $1`,
@@ -370,3 +373,15 @@ export const requests = (world) => [
   world.open("event", "payload"),
   world.open("task", "prompt"),
 ];
+/** The same where several runs of a chat end at once: which of them is told first is up to the
+ * database in the TypeScript API. */
+export const endingTogether = {
+  queries: {
+    ...queries,
+    events: events(`CASE WHEN m."type" <> 'run.cancelled' THEN m."seq" END`),
+  },
+  requests: (world) => {
+    const [messages, payloads, prompts] = requests(world);
+    return [messages, payloads.map((one) => JSON.stringify(one)).sort(), prompts];
+  },
+};

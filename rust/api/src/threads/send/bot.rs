@@ -13,6 +13,7 @@ use super::files::{Files, Place};
 use super::{Done, Post, Run, Said, no_model, points};
 use crate::roster::ACTIVE;
 use crate::rpc::error::Error;
+use crate::runs::stop::{Part, stop};
 use crate::runs::{APART, HOLDING, HOLDS_CHAT, Queued, superseded};
 use crate::threads::answer::{Answer, commit};
 use crate::threads::asks::{Typed, answered};
@@ -75,9 +76,14 @@ impl Active {
         self.is_own && self.status == "waiting_input"
     }
 
+    /// Whether messages can go into it.
+    fn listens(&self) -> bool {
+        self.talks && self.status != "waiting_input"
+    }
+
     /// Whether the sender's message goes into it.
     pub fn joins(&self) -> bool {
-        self.is_own && self.talks && self.status != "waiting_input"
+        self.is_own && self.listens()
     }
 
     fn at_screen(&self) -> bool {
@@ -253,14 +259,33 @@ pub async fn send(post: &Post<'_>, bot: &str) -> Result<Option<Done>, Error> {
             event,
             runs,
             routines,
+            stopped: None,
         }))
     };
     if given.passes(bot) {
         let event = post.tell(&said, bot, None, Some(&[])).await?;
         return done(said, event, Vec::new());
     }
-    if !active.is_empty() && is_free && given.stops() {
-        return Err(Error::Elsewhere);
+    if is_free
+        && given.stops()
+        && let Some(run) = active
+            .iter()
+            .min_by_key(|run| (!run.joins(), !run.listens()))
+    {
+        // As the button does. What was kept for a run goes with it, so the message is not.
+        let own = run.is_own.then_some(run.id.as_str());
+        if let Some(own) = own {
+            link(tx, &said.message.id, own).await?;
+        }
+        let event = post.tell(&said, bot, own, None).await?;
+        let stopped = stop(call, tx, reader.thread, Part::All(&bots, Some(bot))).await?;
+        return Ok(Some(Done {
+            said,
+            event,
+            runs: vec![run.taken(false)],
+            routines: Vec::new(),
+            stopped: Some(stopped),
+        }));
     }
     if post.lacks_model {
         return Err(no_model());

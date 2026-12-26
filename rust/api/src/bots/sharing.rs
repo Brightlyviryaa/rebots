@@ -34,6 +34,21 @@ const MOST_ROUTINES: usize = 5;
 const MOST_LISTED: i64 = 100;
 const UNREADABLE: &str = "A shared bot template cannot be read; it is left out";
 
+/// Has open apps read the templates again.
+pub fn changed(call: &Call) {
+    let signals = &call.services.signals;
+    signals.space_changed("deployment:model", "botTemplates");
+}
+
+/// The same where one of these bots is shared or asked to be: an archived one is not offered.
+pub async fn tell_of(call: &Call, bots: &[String]) -> Result<(), Error> {
+    let sql = r#"SELECT 1 FROM "bot_template_shares" WHERE "botId" = ANY($1) LIMIT 1"#;
+    if call.db.first(sql, &[&bots]).await?.is_some() {
+        changed(call);
+    }
+    Ok(())
+}
+
 const TEMPLATE: StoredShape<'static> = StoredShape {
     table: "bot_template_shares",
     name: "template",

@@ -142,6 +142,10 @@ account that may not sign in. The TypeScript API has to trust the address `rakaz
 Files are kept in `DATA_DIR`, so both have to see the same folder there. A deployment that keeps
 them in object storage passes everything about files on.
 
+Stopping work, emptying a chat and archiving are passed on where a computer that is on has to be
+stopped too, where a lesson is being shown on its screen, or where a memory service has to forget
+the chat. Nothing is changed before that is known.
+
 `api/generated` holds the model catalog, what each provider of models and computers needs, the
 built-in skills and connector names; `packages/adapters/src/rust-adapter-fixtures.test.ts` writes all
 but the last, so run it with `vitest -u` after changing those lists.
@@ -438,6 +442,8 @@ All deliberate:
 - A request to connect that is taken back twice at once is taken back. TypeScript answers the second
   that there is none.
 - A `PLUGIN_GITHUB_TOKEN` that cannot be sent as a header stops the start of the API.
+- Work that is stopped together is told of in the order it began. TypeScript leaves that to the
+  database, and with it which run a "stop" in a group answers with.
 - Half of an emoji written as an escape in `openclaw.json`, or a hexadecimal number over 128 bits,
   makes the file one that cannot be read. TypeScript takes both.
 - An imported agent may name a variable in `.env` like something every JavaScript object has, such

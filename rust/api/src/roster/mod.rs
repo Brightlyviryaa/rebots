@@ -4,6 +4,7 @@
 
 pub mod bots;
 pub mod elsewhere;
+pub mod group_changes;
 pub mod groups;
 mod previews;
 
@@ -16,6 +17,8 @@ use crate::rpc::error::Error;
 
 /// Runs that go on, and those that wait for a person.
 pub const ACTIVE: &str = "('queued', 'leased', 'running', 'waiting_input', 'waiting_takeover')";
+/// A list with a bot that has no chat is refused as a whole.
+const NO_THREAD: Error = Error::NotFound("Bot is missing its thread");
 pub const AVATARS: [&str; 5] = ["organic", "graphic", "matte", "birds", "rakazo"];
 
 /// The avatar style, or the default for one this release does not know.

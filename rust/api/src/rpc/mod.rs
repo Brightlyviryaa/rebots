@@ -21,6 +21,7 @@ use rakazo_db::Database;
 use rakazo_db::outage::Outage;
 use rakazo_db::query::Scoped;
 
+use crate::artifacts::Markups;
 use crate::auth::audit::{self, Caller, Change, procedure_event};
 use crate::auth::session::{Actor, Member};
 use crate::config::Site;
@@ -61,6 +62,7 @@ pub struct Services {
     pub page_lists: PageLists,
     /// How bots look in notifications.
     pub portraits: Portraits,
+    pub markups: Markups,
     pub favicons: Favicons,
     /// Asks other services.
     pub client: HttpClient,

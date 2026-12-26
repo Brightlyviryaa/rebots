@@ -91,6 +91,7 @@ async fn run() -> Result<(), StartError> {
         sealer: Arc::new(Sealer::new(encryption_key(&env)?)),
         page_lists: Default::default(),
         portraits: Default::default(),
+        markups: Default::default(),
         favicons: Default::default(),
         client: client.clone(),
         releases: Default::default(),

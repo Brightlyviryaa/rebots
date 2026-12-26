@@ -10,11 +10,14 @@ workspace = true
 
 [dependencies]
 base64.workspace = true
+gif = "0.14.2"
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 jpeg-encoder = "0.7.1"
+moxcms = "0.8.2"
 png = "0.18.1"
 quantizr = "1.4.3"
 rakazo-core.workspace = true
 resvg = { version = "0.49.0", default-features = false }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+webp = { version = "0.3.1", default-features = false }

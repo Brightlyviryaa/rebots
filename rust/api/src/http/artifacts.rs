@@ -170,6 +170,7 @@ pub async fn upload(call: &Call, request: Request<Incoming>) -> Result<Response<
         description: None,
         nonce,
         expected,
+        alone: pointed,
         pointed,
     };
     if pointed {

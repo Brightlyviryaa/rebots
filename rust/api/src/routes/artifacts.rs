@@ -1,5 +1,4 @@
 //! Files members and bots keep. Mirrors the `artifacts` part of `apps/api/src/routes/content.ts`.
-//! Drawing on a picture (`artifacts/markUp`) is still the TypeScript API's.
 
 use base64::Engine;
 use base64::alphabet::STANDARD;
@@ -14,6 +13,7 @@ use rakazo_core::js::{json_text, length, parse_json, trim};
 use rakazo_core::sealed::digest;
 use rakazo_db::query::Queries;
 use rakazo_db::value::{Param, Timestamp};
+use rakazo_images::markup::{Mark, Point};
 
 use super::{given, moment, text};
 use crate::artifacts::{
@@ -25,11 +25,12 @@ use crate::rpc::error::Error;
 use crate::rpc::{Call, Handler, procedures};
 use crate::threads::target::Target;
 
-pub const PROCEDURES: [(&str, Handler); 8] = procedures![
+pub const PROCEDURES: [(&str, Handler); 9] = procedures![
     "artifacts/list" => list,
     "artifacts/listSpace" => list_space,
     "artifacts/listVersions" => list_versions,
     "artifacts/create" => create,
+    "artifacts/markUp" => mark_up,
     "artifacts/get" => get,
     "artifacts/getById" => get_by_id,
     "artifacts/remove" => remove,
@@ -239,6 +240,7 @@ async fn create(call: Call, input: Value) -> Result<Value, Error> {
         description: named("description"),
         nonce: named("clientNonce"),
         expected: named("expectedThreadId"),
+        alone: false,
         pointed: false,
     };
     let begun = begin(&call, &upload).await?;
@@ -263,6 +265,45 @@ async fn create(call: Call, input: Value) -> Result<Value, Error> {
     };
     let kept = keep(&call, &upload, begun.member.as_deref(), stored).await?;
     Ok(kept.file.shown().into())
+}
+
+/// Keeps a copy of a picture of the chat with marks drawn on it. The original stays as it was.
+async fn mark_up(call: Call, input: Value) -> Result<Value, Error> {
+    let target = Target::get(&call, &input).await?;
+    let bot = target.first_bot()?;
+    target.assert_shown(&input)?;
+    let named = |name| {
+        input
+            .at(name)
+            .as_str()
+            .filter(|given: &&str| !given.is_empty())
+    };
+    let upload = Upload {
+        bot,
+        group: named("groupId"),
+        name: "",
+        description: None,
+        nonce: named("clientNonce"),
+        expected: named("expectedThreadId"),
+        alone: true,
+        pointed: false,
+    };
+    let point = |point: &Value| -> Point {
+        let place = |index| point.as_array().and_then(|point| point.get(index));
+        [0, 1].map(|index| place(index).and_then(Value::as_number).unwrap_or_default())
+    };
+    let marks = input.at("marks").as_array().unwrap_or_default().iter();
+    let marks = marks.map(|mark| match mark.at("kind").as_str() {
+        Some("stroke") => {
+            let points = mark.at("points").as_array().unwrap_or_default();
+            Mark::Stroke(points.iter().map(point).collect())
+        }
+        Some("box") => Mark::Region(point(mark.at("from")), point(mark.at("to"))),
+        _ => Mark::Pin(point(mark.at("at"))),
+    });
+    let marks = marks.collect();
+    let copy = artifacts::mark_up(&call, &upload, given(&input, "artifactId"), marks).await?;
+    Ok(copy.shown().into())
 }
 
 /// The file with all it holds.

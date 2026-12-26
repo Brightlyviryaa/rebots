@@ -14,7 +14,7 @@ answer alike. The database schema and its Prisma migrations do not change: both 
 | Updater                                    | `infra/updater`                         | `updater`    |
 | API contract: validation, wire format      | `packages/contracts`, oRPC, Zod         | `contract`   |
 | Database connections, scopes, encryption   | `packages/db/src/{database,encryption}` | `db`         |
-| Bots' pictures                             | `packages/core/src/avatars`, sharp      | `images`     |
+| Bots' pictures, marks drawn on pictures    | `packages/core/src/avatars`, sharp      | `images`     |
 | Sessions and the front of the API          | `apps/api/src/{auth,http}`              | `api`        |
 | Procedures named in `api/src/routes`       | `apps/api/src/routes`                   | `api`        |
 | Other procedures, webhooks, bot API, MCP   | `apps/api`                              | not started  |
@@ -243,6 +243,9 @@ All deliberate:
 - A bot's small picture looks the same but is not the same file. A colorful drawing can be larger, up
   to 64 pixels where TypeScript has room for 40, and comes with the picture for an open notification
   more often.
+- A picture copied with marks on it looks the same but is not the same file. Near the size limit it can
+  be kept in another format or scale. Colors of a photo made for print (CMYK) differ slightly, and a
+  few damaged pictures are refused by only one of the two. An empty file is refused; TypeScript fails.
 - Statements of a database transaction stop when its time is up. TypeScript lets the running one
   finish first.
 

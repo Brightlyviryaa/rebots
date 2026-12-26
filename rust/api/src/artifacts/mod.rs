@@ -2,6 +2,7 @@
 //! `packages/db/src/artifacts/artifact-versions.ts`.
 
 mod create;
+mod markup;
 mod remove;
 
 use rakazo_contract::value::{Object, Value};
@@ -16,6 +17,7 @@ use rakazo_db::query::Queries;
 use rakazo_db::value::{Param, Timestamp};
 
 pub use self::create::{Stored, Upload, begin, invalid, keep, too_large, unsupported};
+pub use self::markup::{Markups, mark_up};
 pub use self::remove::remove;
 use crate::bots;
 use crate::routes::space_owner;

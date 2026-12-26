@@ -19,6 +19,7 @@ use crate::threads::point;
 const ATTEMPTS: usize = 5;
 
 /// A file as the member names it and the chat it is for.
+#[derive(Clone, Copy)]
 pub struct Upload<'a> {
     /// The bot, or the group's first one.
     pub bot: &'a str,
@@ -29,7 +30,9 @@ pub struct Upload<'a> {
     pub nonce: Option<&'a str>,
     /// The chat the client shows.
     pub expected: Option<&'a str>,
-    /// Whether it shows something picked on screen, which stays a file of its own.
+    /// Whether it is a file of its own, not the next version of the one with its name.
+    pub alone: bool,
+    /// Whether it shows something picked on screen. Such a file is alone.
     pub pointed: bool,
 }
 
@@ -205,6 +208,8 @@ async fn attempt(
     if upload.pointed {
         assert_works(tx, space).await?;
         point::assert_upload(tx, call, upload).await?;
+    }
+    if upload.alone {
         (root, version) = (None, 1);
     }
     // A bot that switches between shared and private chats waits for this upload.
@@ -254,7 +259,7 @@ async fn attempt(
         &stored.key,
         &root,
         &version,
-        &upload.pointed,
+        &upload.alone,
         &upload.nonce,
         &Timestamp::now(),
     ];

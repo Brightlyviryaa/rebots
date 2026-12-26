@@ -4,8 +4,10 @@
 use std::io::Cursor;
 
 use image::imageops::{FilterType, replace, resize};
-use image::{DynamicImage, ImageFormat, ImageReader, Rgba, Rgba32FImage, RgbaImage};
+use image::{DynamicImage, ImageFormat, Rgba, Rgba32FImage, RgbaImage};
 use rakazo_core::failure::Failure;
+
+use crate::photo::{Photo, format};
 
 const SIDE: u32 = 64;
 /// A larger icon is refused before its pixels are read.
@@ -14,13 +16,6 @@ const MOST_PIXELS: u64 = 1_048_576;
 const MOST_ACROSS: u32 = 256;
 const MOST_ENTRIES: usize = 32;
 const ENTRY: usize = 16;
-const FORMATS: [ImageFormat; 4] = [
-    ImageFormat::Png,
-    ImageFormat::Jpeg,
-    ImageFormat::Gif,
-    ImageFormat::WebP,
-];
-
 fn bytes<const N: usize>(from: &[u8], at: usize) -> Option<[u8; N]> {
     from.get(at..at.checked_add(N)?)?.try_into().ok()
 }
@@ -35,11 +30,6 @@ fn long(from: &[u8], at: usize) -> Option<u32> {
 
 fn size(from: &[u8], at: usize) -> Option<usize> {
     long(from, at).and_then(|size| usize::try_from(size).ok())
-}
-
-fn format(picture: &[u8]) -> Option<ImageFormat> {
-    let format = image::guess_format(picture).ok()?;
-    FORMATS.contains(&format).then_some(format)
 }
 
 /// A bitmap as an ICO holds one: without a file's head, its rows from the bottom up, and under
@@ -178,25 +168,23 @@ fn largest(ico: &[u8]) -> Option<&[u8]> {
     largest.map(|(_, picture)| picture)
 }
 
-fn decoded(picture: &[u8], format: ImageFormat) -> Result<Option<DynamicImage>, Failure> {
-    let reader = || ImageReader::with_format(Cursor::new(picture), format);
-    let failed = |error: image::ImageError| Failure::of(&error);
-    let (width, height) = reader().into_dimensions().map_err(failed)?;
-    if u64::from(width) * u64::from(height) > MOST_PIXELS {
+fn decoded(picture: &[u8]) -> Result<Option<DynamicImage>, Failure> {
+    let photo = Photo::open(picture)?;
+    if photo.pixels() > MOST_PIXELS {
         return Ok(None);
     }
-    reader().decode().map(Some).map_err(failed)
+    photo.read().map(Some)
 }
 
 fn read(icon: &[u8]) -> Result<Option<DynamicImage>, Failure> {
     if !icon.starts_with(&[0, 0, 1, 0]) {
-        return format(icon).map_or(Ok(None), |format| decoded(icon, format));
+        return format(icon).map_or(Ok(None), |_| decoded(icon));
     }
     let Some(picture) = largest(icon) else {
         return Ok(None);
     };
     if format(picture) == Some(ImageFormat::Png) {
-        return decoded(picture, ImageFormat::Png);
+        return decoded(picture);
     }
     let bitmap = Bitmap::of(picture).and_then(|bitmap| bitmap.picture());
     Ok(bitmap.map(DynamicImage::from))

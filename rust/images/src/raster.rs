@@ -1,16 +1,15 @@
 //! Turning drawings and photos into small pictures. Nothing here reads a file or a font, and a
 //! photo is refused before its pixels are read when it has too many.
 
-use std::io::Cursor;
-
 use image::imageops::FilterType;
-use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
+use image::{DynamicImage, RgbaImage};
 use jpeg_encoder::{ColorType, QuantizationTableType, SamplingFactor};
 use quantizr::{Image, Options, QuantizeResult};
 use rakazo_core::failure::Failure;
-use resvg::tiny_skia::{Pixmap, Transform};
+use resvg::tiny_skia::{Color, Pixmap, Transform};
 use resvg::usvg::{self, Tree};
+
+use crate::photo::{Photo, on_white};
 
 /// The most pixels a photo may have. They may take 64 MiB while it is read.
 const MOST_PIXELS: u64 = 16_777_216;
@@ -45,30 +44,69 @@ pub fn draw(svg: &str, side: u32) -> Result<Square, Failure> {
     Ok(Square { pixels })
 }
 
+/// How much of a picture is drawn over at once.
+const DRAWN_AT_ONCE: usize = 4 * 1024 * 1024;
+
+/// Draws an SVG the size of a picture over it, a few rows at a time.
+pub fn draw_over(svg: &str, photo: &mut DynamicImage) -> Result<(), Failure> {
+    let tree = Tree::from_str(svg, &usvg::Options::default());
+    let tree = tree.map_err(|error| Failure::of(&error))?;
+    let width = photo.width();
+    let across = usize::try_from(width).unwrap_or(0).max(1);
+    let (parts, pixels) = match photo {
+        DynamicImage::ImageRgb8(photo) => (3, photo.as_flat_samples_mut().samples),
+        DynamicImage::ImageRgba8(photo) => (4, photo.as_flat_samples_mut().samples),
+        _ => return Err(Failure::new("a picture of another kind")),
+    };
+    let rows = (DRAWN_AT_ONCE / across).clamp(1, 256);
+    let high = u32::try_from(rows).unwrap_or(1);
+    let mut drawn = Pixmap::new(width, high).ok_or_else(|| Failure::new("no picture"))?;
+    let mut top = 0.0;
+    for band in pixels.chunks_mut(rows * across * parts) {
+        drawn.fill(Color::TRANSPARENT);
+        resvg::render(
+            &tree,
+            Transform::from_translate(0.0, top),
+            &mut drawn.as_mut(),
+        );
+        #[allow(clippy::cast_precision_loss)]
+        let next = top - rows as f32;
+        top = next;
+        for (under, over) in band.chunks_exact_mut(parts).zip(drawn.pixels()) {
+            if over.alpha() > 0 {
+                blend(under, [over.red(), over.green(), over.blue(), over.alpha()]);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Lays a pixel, whose colors are multiplied by its alpha, over one with or without alpha.
+fn blend(under: &mut [u8], [red, green, blue, alpha]: [u8; 4]) {
+    let (alpha, below) = (
+        u32::from(alpha),
+        under.get(3).map_or(255, |alpha| (*alpha).into()),
+    );
+    // The share of what is below that still shows, and all of what then shows, times 255.
+    let shows = below * (255 - alpha);
+    let all = 255 * alpha + shows;
+    for (under, over) in under.iter_mut().zip([red, green, blue]) {
+        let seen = u32::from(over) * 65_025 + u32::from(*under) * shows;
+        *under = u8::try_from((seen + all / 2) / all).unwrap_or(255);
+    }
+    if let Some(under) = under.get_mut(3) {
+        *under = u8::try_from((all + 127) / 255).unwrap_or(255);
+    }
+}
+
 /// A photo the right way up, on white.
 pub fn photo(bytes: &[u8]) -> Result<DynamicImage, Failure> {
-    let failed = |error: image::ImageError| Failure::of(&error);
-    let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format();
-    let reader = reader.map_err(|error| Failure::of(&error))?;
-    let mut decoder = reader.into_decoder().map_err(failed)?;
-    let (width, height) = decoder.dimensions();
-    let pixels = u64::from(width) * u64::from(height);
-    if pixels > MOST_PIXELS || decoder.total_bytes() > MOST_PIXELS * 4 {
+    let photo = Photo::open(bytes)?;
+    if photo.pixels() > MOST_PIXELS || photo.bytes() > MOST_PIXELS * 4 {
         return Err(Failure::new("Input image exceeds pixel limit"));
     }
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut photo = DynamicImage::from_decoder(decoder).map_err(failed)?;
-    if photo.color().has_alpha() {
-        let mut pixels = photo.into_rgba8();
-        for pixel in pixels.pixels_mut() {
-            let alpha = u32::from(pixel[3]);
-            let on_white = |part: u8| (u32::from(part) * alpha + 255 * (255 - alpha) + 127) / 255;
-            let [red, green, blue, _] = pixel.0;
-            let seen = [red, green, blue, 255].map(|part| u8::try_from(on_white(part)));
-            pixel.0 = seen.map(|part| part.unwrap_or(255));
-        }
-        photo = pixels.into();
-    }
+    let orientation = photo.orientation;
+    let mut photo = DynamicImage::from(on_white(photo.read()?));
     photo.apply_orientation(orientation);
     Ok(photo)
 }
